@@ -1,4 +1,4 @@
-import test02
+# import test02
 import machine
 import network
 import time
@@ -53,7 +53,11 @@ reset_cause = machine.reset_cause()
 wake_reason = machine.wake_reason()
 print('reset cause: %s wake_reason: %s' % (reset_cause, wake_reason))
 
-node = test02.Test02()
+# node = test02.Test02()
+door_sensor_pin = machine.Pin(32, machine.Pin.IN, machine.Pin.PULL_DOWN)
+infrared_sensor_pin = machine.Pin(33, machine.Pin.IN, machine.Pin.PULL_DOWN)
+light_switch_pin = machine.Pin(27, machine.Pin.IN, machine.Pin.PULL_DOWN)
+
 gc.collect()
 logging.debug(gc.mem_free())
 
@@ -98,9 +102,9 @@ pin_state_infrared = PinState('infrared')
 pin_state_light = PinState('light')
 
 pin_states = {
-    id(node.door_sensor.pin): pin_state_door,
-    id(node.infrared_sensor.pin): pin_state_infrared,
-    id(node.light_switch.pin): pin_state_light,
+    id(door_sensor_pin): pin_state_door,
+    id(infrared_sensor_pin): pin_state_infrared,
+    id(light_switch_pin): pin_state_light,
 }
 
 
@@ -110,14 +114,14 @@ def wake_from_light_sleep(pin):
     pin_states[id(pin)].set()
 
 
-node.door_sensor.pin.irq(trigger=machine.Pin.IRQ_FALLING, handler=wake_from_light_sleep)
-node.infrared_sensor.pin.irq(trigger=machine.Pin.IRQ_RISING, handler=wake_from_light_sleep)
-node.light_switch.pin.irq(trigger=machine.Pin.IRQ_RISING, handler=wake_from_light_sleep)
+door_sensor_pin.irq(trigger=machine.Pin.IRQ_FALLING, handler=wake_from_light_sleep)
+infrared_sensor_pin.irq(trigger=machine.Pin.IRQ_RISING, handler=wake_from_light_sleep)
+light_switch_pin.irq(trigger=machine.Pin.IRQ_RISING, handler=wake_from_light_sleep)
 
-wake_on_ext0_pin = node.door_sensor.pin
+wake_on_ext0_pin = door_sensor_pin
 print('set wake_on_ext0 pin')
 esp32.wake_on_ext0(wake_on_ext0_pin, esp32.WAKEUP_ALL_LOW)
-wake_on_ext1_pins = [node.infrared_sensor.pin, node.light_switch.pin]
+wake_on_ext1_pins = [infrared_sensor_pin, light_switch_pin]
 print('set wake_on_ext1 pins')
 esp32.wake_on_ext1(wake_on_ext1_pins, esp32.WAKEUP_ANY_HIGH)
 gc.collect()
@@ -127,17 +131,17 @@ door_open_sender = DelayedSender(delay_time=10)
 infrared_activity_sender = DelayedSender(delay_time=10)
 switch_activated_sender = DelayedSender(delay_time=3)
 
-previous_door_state = node.door_sensor.pin.value()
+previous_door_state = door_sensor_pin.value()
 
 while True:
     if ping_sender.send(peer, b'ping'):
-        print('States: d %d ir %d sw %d' % (node.door_sensor.pin.value(),
-                                            node.infrared_sensor.pin.value(),
-                                            node.light_switch.pin.value()))
+        print('States: d %d ir %d sw %d' % (door_sensor_pin.value(),
+                                            infrared_sensor_pin.value(),
+                                            light_switch_pin.value()))
 
     sensor_activity = False
 
-    door_state = node.door_sensor.pin.value()
+    door_state = door_sensor_pin.value()
     print('ds %d pds %d' % (door_state, previous_door_state))
     if door_state != previous_door_state:
         sensor_activity = True
@@ -165,9 +169,9 @@ while True:
 
     if not sensor_activity:
         # If we get here the sensor is LOW – nothing else to do.
-        print('Sleep - States: d %d ir %d sw %d' % (node.door_sensor.pin.value(),
-                                                    node.infrared_sensor.pin.value(),
-                                                    node.light_switch.pin.value()))
+        print('Sleep - States: d %d ir %d sw %d' % (door_sensor_pin.value(),
+                                                    infrared_sensor_pin.value(),
+                                                    light_switch_pin.value()))
         time.sleep_ms(100)
 
         machine.lightsleep(60 * 1000)
