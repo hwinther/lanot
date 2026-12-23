@@ -23,10 +23,12 @@ jobs:
   publish-docker-image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -34,9 +36,9 @@ jobs:
 
       - name: Build the docker image with ESP-IDF version ${{ env.ESP_IDF_VERSION }}
         run: |
-          tag=ghcr.io/hwinther/lanot/esp-idf-5:${{ env.ESP_IDF_VERSION }}
+          tag=ghcr.io/hwinther/lanot/esp-idf-5:$ESP_IDF_VERSION
           tag_latest=ghcr.io/hwinther/lanot/esp-idf-5:latest
           echo tag=$tag tag_latest=$tag_latest
-          docker build tools/build-ports/esp32 --build-arg ESP_IDF_VERSION=v${{ env.ESP_IDF_VERSION }} -t $tag -t $tag_latest -f tools/build-ports/esp32/Dockerfile
+          docker build tools/build-ports/esp32 --build-arg ESP_IDF_VERSION=v$ESP_IDF_VERSION -t $tag -t $tag_latest -f tools/build-ports/esp32/Dockerfile
           docker push $tag
           docker push $tag_latest
