@@ -14,7 +14,8 @@ set(prometheus_drivers_sources
     src/neopixel.c
     src/ssd1306.c)
 
-if(ESP_PLATFORM)
+# Not ESP_PLATFORM: ESP8266_RTOS_SDK does not set it yet when it scans the requirements of components
+if(COMMAND idf_component_register)
     idf_component_register(SRCS ${prometheus_drivers_sources} INCLUDE_DIRS include REQUIRES prometheus_core)
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
     return()
