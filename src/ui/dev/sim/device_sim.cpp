@@ -1,0 +1,209 @@
+// A device without the hardware: the real node tree, dispatcher and HTTP server, with made-up pins and sensors.
+//
+//   device_sim           serves HTTP on port 8080
+//   device_sim --schema  prints the body of /schema/v2, for test/schema.json
+#include <signal.h>
+#include <time.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "prometheus/config.hpp"
+#include "prometheus/dispatcher.hpp"
+#include "prometheus/modules.hpp"
+#include "prometheus/network_server.hpp"
+#include "prometheus/schema.hpp"
+
+using namespace prometheus;
+
+namespace {
+
+double seconds() {
+  static timespec first = {};
+  timespec now = {};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  if (first.tv_sec == 0) first = now;
+  return static_cast<double>(now.tv_sec - first.tv_sec) + static_cast<double>(now.tv_nsec - first.tv_nsec) / 1e9;
+}
+
+NetworkServer* g_server = nullptr;
+
+void stop(int) {
+  if (g_server != nullptr) g_server->request_stop();
+}
+
+class SimPlatform final : public Platform {
+ public:
+  const SystemInfo& info() override { return info_; }
+  uint64_t uptime_seconds() override { return static_cast<uint64_t>(seconds()); }
+  bool free_space(uint64_t* filesystem, uint64_t* memory) override {
+    *filesystem = 900 * 1024;
+    *memory = 180 * 1024;
+    return true;
+  }
+  void request_reset() override { log(LANOT_LOG_WARN, "a real device would restart now"); }
+  void request_stop() override { stop(0); }
+  void log(lanot_log_level_t, const char* message) override { fprintf(stderr, "%s\n", message); }
+
+ private:
+  SystemInfo info_ = {"linux", "0.0.0", "v0.0.0", "Simulated device", "lanot", "0.0.0", "0.0.0"};
+};
+
+class SimHal final : public Hal {
+ public:
+  lanot_err_t gpio_mode(int, lanot_gpio_mode_t) override { return LANOT_OK; }
+  lanot_err_t gpio_write(int gpio, bool level) override {
+    if (gpio < 0 || gpio >= kPins) return LANOT_ERR_INVALID_ARG;
+    levels_[gpio] = level;
+    return LANOT_OK;
+  }
+  lanot_err_t gpio_read(int gpio, bool* level) override {
+    if (gpio < 0 || gpio >= kPins) return LANOT_ERR_INVALID_ARG;
+    *level = levels_[gpio];
+    return LANOT_OK;
+  }
+  lanot_err_t adc_read(int gpio, int32_t* value) override {
+    *value = static_cast<int32_t>(2048 + 900 * std::sin(seconds() / 20 + gpio));
+    return LANOT_OK;
+  }
+
+ private:
+  static constexpr int kPins = 64;
+  bool levels_[kPins] = {};
+};
+
+// --- Modules with the kinds of methods that the built-in ones do not have -------------------------------------------
+
+lanot_err_t temperature(lanot_node_t*, const lanot_args_t*, lanot_reply_t* reply) {
+  lanot_reply_float(reply, static_cast<float>(21.5 + 1.5 * std::sin(seconds() / 30)));
+  return LANOT_OK;
+}
+
+lanot_err_t humidity(lanot_node_t*, const lanot_args_t*, lanot_reply_t* reply) {
+  lanot_reply_int(reply, 43 + static_cast<int>(4 * std::cos(seconds() / 40)));
+  return LANOT_OK;
+}
+
+lanot_err_t missing(lanot_node_t*, const lanot_args_t*, lanot_reply_t* reply) {
+  lanot_reply_none(reply);
+  return LANOT_OK;
+}
+
+std::string g_text = "hello";
+int32_t g_brightness = 40;
+
+lanot_err_t display_text(lanot_node_t*, const lanot_args_t* args, lanot_reply_t* reply) {
+  const char* text = lanot_args_str(args, "text");
+  if (text != nullptr) g_text = text;
+  lanot_reply_str(reply, g_text.c_str());
+  return LANOT_OK;
+}
+
+lanot_err_t display_brightness(lanot_node_t*, const lanot_args_t* args, lanot_reply_t* reply) {
+  int32_t value = g_brightness;
+  const lanot_err_t error = lanot_args_int(args, "value", &value);
+  if (error != LANOT_OK && error != LANOT_ERR_NOT_FOUND) return error;
+  if (value < 0 || value > 100) return LANOT_ERR_INVALID_ARG;
+  g_brightness = value;
+  lanot_reply_int(reply, value);
+  return LANOT_OK;
+}
+
+lanot_err_t display_clear(lanot_node_t*, const lanot_args_t*, lanot_reply_t*) {
+  g_text.clear();
+  return LANOT_OK;
+}
+
+lanot_err_t buzzer_beep(lanot_node_t*, const lanot_args_t* args, lanot_reply_t* reply) {
+  int32_t frequency = 0;
+  const lanot_err_t error = lanot_args_int(args, "frequency", &frequency);
+  if (error != LANOT_OK) return error;
+  lanot_reply_str(reply, "beep");
+  return LANOT_OK;
+}
+
+const lanot_command_t kClimate[] = {
+    {"temperature", "t", true, temperature, LANOT_READ, LANOT_TYPE_FLOAT, "\xc2\xb0" "C", nullptr},
+    {"humidity", "h", true, humidity, LANOT_READ, LANOT_TYPE_INT, "%", nullptr},
+    {"dew_point", "d", true, missing, LANOT_READ, LANOT_TYPE_FLOAT, "\xc2\xb0" "C", nullptr},
+    LANOT_COMMAND_END};
+
+const lanot_arg_t kTextArgs[] = {{"text", LANOT_TYPE_STRING, false, nullptr}, LANOT_ARG_END};
+const lanot_arg_t kBrightnessArgs[] = {{"value", LANOT_TYPE_INT, false, "%"}, LANOT_ARG_END};
+const lanot_command_t kDisplay[] = {
+    {"text", "t", true, display_text, LANOT_WRITE, LANOT_TYPE_STRING, nullptr, kTextArgs},
+    {"brightness", "b", true, display_brightness, LANOT_WRITE, LANOT_TYPE_INT, "%", kBrightnessArgs},
+    {"clear", "c", false, display_clear, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr},
+    LANOT_COMMAND_END};
+
+const lanot_arg_t kBeepArgs[] = {{"frequency", LANOT_TYPE_INT, true, "Hz"},
+                                 {"duration", LANOT_TYPE_INT, false, "ms"},
+                                 {"repeat", LANOT_TYPE_BOOL, false, nullptr},
+                                 LANOT_ARG_END};
+const lanot_command_t kBuzzer[] = {
+    {"beep", "b", true, buzzer_beep, LANOT_ACTION, LANOT_TYPE_STRING, nullptr, kBeepArgs}, LANOT_COMMAND_END};
+
+const char kConfig[] = R"(device = simulated
+
+[Led blue_led]
+prefix = b
+pin = gpio2
+
+[Led red_led]
+prefix = r
+pin = gpio4
+state = true
+
+[Digital door]
+prefix = o
+pin = gpio5
+
+[Adc light]
+prefix = a
+pin = gpio36
+)";
+
+void add(Node& parent, const char* prefix, const char* name, Node& node) {
+  if (parent.register_child(prefix, name, node) != LANOT_OK) abort();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  static SimPlatform platform;
+  static SimHal hal;
+  core_init(&platform, &hal);
+  if (lanot_register_builtin_modules() != LANOT_OK) return 1;
+
+  static Node root("Simulated");
+  static ModuleManager modules(root);
+  static DeviceConfig config;
+  if (config.parse(kConfig, strlen(kConfig), nullptr) != LANOT_OK) return 1;
+  if (modules.load(config, BoardProfile()) != LANOT_OK) return 1;
+  static Node climate("Climate", kClimate);
+  static Node display("Display", kDisplay);
+  static Node buzzer("Buzzer", kBuzzer);
+  add(root, "c", "climate", climate);
+  add(root, "d", "display", display);
+  add(root, "z", "buzzer", buzzer);
+
+  static Dispatcher dispatcher(root, platform);
+  if (argc == 2 && strcmp(argv[1], "--schema") == 0) {
+    class : public TextSink {
+      void write(const char* data, size_t length) override { fwrite(data, 1, length, stdout); }
+    } sink;
+    write_extended_schema(dispatcher.table(), root, sink);
+    printf("\n");
+    return 0;
+  }
+
+  ServerOptions options;
+  options.udp_port = options.tcp_port = -1;
+  static NetworkServer server(dispatcher, root, options);
+  g_server = &server;
+  signal(SIGINT, stop);
+  signal(SIGTERM, stop);
+  return server.run() ? 0 : 1;
+}

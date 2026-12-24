@@ -2,7 +2,8 @@
 
 The part of the firmware that does not know what it runs on: node tree, commands, frame parser, replies,
 schema, configuration and modules. No ESP-IDF, FreeRTOS or sockets. C11 and C++17, no exceptions or RTTI,
-and fixed buffers for everything that comes from the network (sizes in `limits.hpp`).
+and fixed buffers for everything that comes from the network (sizes in `limits.hpp`). `snprintf` has to support
+64-bit integers and floats, which newlib's "nano" variant does not.
 
 | Header | Content |
 |---|---|

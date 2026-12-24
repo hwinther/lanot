@@ -8,7 +8,8 @@ set(prometheus_server_sources
     src/socket_util.cpp
     src/tcp_client.cpp)
 
-if(ESP_PLATFORM)
+# Not ESP_PLATFORM: ESP8266_RTOS_SDK does not set it yet when it scans the requirements of components
+if(COMMAND idf_component_register)
     idf_component_register(
         SRCS ${prometheus_server_sources} src/server_task.cpp
         INCLUDE_DIRS include
