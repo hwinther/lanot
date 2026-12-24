@@ -64,8 +64,8 @@ functions work at any time; they are for the console, a button or a display.
 console: whoever can type there can also read or replace the flash. `lanot_net_hides_input()` tells the console which
 characters to hide. Never connect either to input from the network.
 
-Arguments are not URL-decoded, so a
-password with `&` has to be sent with `connect <ssid>:<password>`.
+Over HTTP, names and passwords are percent-encoded. UDP and TCP do not decode, so there a password with `&` has to be
+sent with `connect <ssid>:<password>`.
 
 ## Using it
 

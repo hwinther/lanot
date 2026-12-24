@@ -11,6 +11,7 @@ and fixed buffers for everything that comes from the network (sizes in `limits.h
 | `prometheus/dispatcher.hpp` | Runs commands: `cap`, `uname`, ..., the node tree, `reset`/`die`, custom commands |
 | `prometheus/json_api.hpp` | HTTP/JSON requests without the HTTP |
 | `prometheus/frame.hpp`, `args.hpp` | `command\rkey=value&flag\n` |
+| `prometheus/url_decode.hpp` | Percent-decoding of HTTP arguments |
 | `prometheus/node.hpp`, `command_table.hpp` | Node tree, command keys and URLs |
 | `prometheus/schema.hpp` | `schema`, `schemauri` and the extended schema |
 | `prometheus/config.hpp` | Device configuration and board profiles |
@@ -68,9 +69,12 @@ and check the difference. `--target gcc8` compiles the core with GCC 8, for the 
 - A command that answers nothing gives `{"value": null}` over HTTP when it is called by its key (`/b1`),
   as it does by its URL. The Python version runs it and then answers 404.
 - The JSONP callback has to look like a JavaScript name. Anything else gives status 400.
-- Invalid UTF-8 becomes `\ufffd` in JSON; the Python version rejects the request. NaN and infinity become
+- HTTP arguments are percent-decoded, names and values, so text with spaces, `&` or `æ` can be sent. The Python
+  version passes `a%20b` on as it is. The rules are under [HTTP](../prometheus_server/README.md#http) in the
+  README of the servers. Frames over UDP, TCP and serial are not decoded, as in Python.
+- Invalid UTF-8 in an answer becomes `\ufffd` in JSON; the Python version rejects the request. NaN and infinity become
   `null`, since `NaN` is not valid JSON.
 - A node cannot be registered in two places.
 
 Kept on purpose, because clients may depend on it: `Led.value` takes only `true` as on, so `value=1` turns it
-off; arguments are not URL-decoded; the schema key drops every `root.`, so `root.subroot.a` becomes `suba`.
+off; the schema key drops every `root.`, so `root.subroot.a` becomes `suba`.

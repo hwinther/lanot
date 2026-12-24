@@ -24,6 +24,24 @@ ports, timeouts and the cross-origin switch.
 
 One request per connection. Only GET.
 
+**Arguments are percent-decoded**, names and values, after splitting at `&` and `=`:
+
+| In the URL | Result |
+|---|---|
+| `text=bl%C3%A5%20b%C3%A6r%20%26%20%3D` | `blå bær & =` |
+| `text=a+b` | `a+b`. A `+` is a plus, as in RFC 3986 and for clients from before the decoding. Send a space as `%20`, which is what `encodeURIComponent()` does; HTML forms and `URLSearchParams` write `+`. |
+| `%`, `%4`, `%zz` | 400 |
+| Bytes that are not UTF-8, encoded or not | 400 |
+| `%00`, `%0A` and other control characters (U+0000 to U+001F, U+007F to U+009F) | 400. They could end a command or a line where the text goes next. |
+
+A request that gets 400 runs nothing. The 512 bytes of the arguments are counted as sent, and `æ` takes six of them.
+
+The path is not decoded: names of nodes and methods are plain identifiers, and one spelling for each command is easier
+to filter and log. A path with `%` is an unknown URL, 404.
+
+A client that has read `/schema/v2` needs no other check: no firmware with that schema was released without the
+decoding. MicroPython devices have no `/schema/v2` and do not decode.
+
 **Cross-origin access.** As the plan says, the answers carry `Access-Control-Allow-Origin: *` and JSONP
 (`callback=`) works, because html5ui needs both. Any web page that is open on the network can therefore read
 and control the device. `ServerOptions::cross_origin = false` turns both off: no header, and a request with
@@ -53,6 +71,7 @@ limit per address yet, so one host can take all the places.
 - An unknown URL gets a complete 404 response. Python sends a status line and nothing else.
 - Bad requests get 400, 405, 408, 414, 431 or 505 instead of 404.
 - TCP clients are limited in number. In Python they are not, and one that never closes stays forever.
+- Arguments over HTTP are percent-decoded, see above.
 - A datagram over the limit is dropped; Python cuts it at 500 bytes and runs what is left.
 - A frame split over datagrams has to be complete within 10 seconds.
 
