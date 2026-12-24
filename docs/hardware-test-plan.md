@@ -218,6 +218,29 @@ pull request branch, with the board's address in its device list.
       the page recovers by itself.
 - [ ] The page is usable on a phone.
 
+## Part 6: updates over the network
+
+Needs a web server with HTTPS and a publicly issued certificate, and `url` under
+`[Ota ota]` in `src/firmware/devices/nodetest/nodetest.conf` pointing at it, so
+the image has to be built rather than downloaded from CI. `ota.bin` below is
+`build/esp32/lanot-nodetest-esp32.ota.bin` from a second build with another
+version. See `src/firmware/components/prometheus_ota/README.md`.
+
+- [ ] `ota` answers `Update started`, `op` counts up, and `om` ends with
+      `restarting`. Other commands still answer meanwhile. Time it took: ______
+- [ ] After the restart the log says that the new image is confirmed, and
+      `version` and `ov` show the new version. WiFi credentials are still there.
+- [ ] `ota` again: `oe` says `already installed`. A third one right after is
+      refused because it is too soon.
+- [ ] Power off in the middle of a download: the board starts the old image.
+- [ ] Publish an image, switch the router off right after the restart, and press
+      the reset button within 10 minutes: the board goes back to the old image
+      and `oe` says that the update was undone.
+- [ ] `sysinfo` during a download: free memory ______ (the emulator had 145 kB,
+      without real WiFi).
+- [ ] The log shows no watchdog messages during any of this.
+- [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
+
 ## What to report back
 
 - Which boxes failed, with the console output around the failure.
