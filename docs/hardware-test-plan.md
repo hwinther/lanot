@@ -5,8 +5,8 @@ to v1.29.0 has only been built. This plan collects the hardware checks from the
 pull requests into one pass. Tick the boxes and write down what differs; a
 failed step is a useful result.
 
-Parts 1 to 3 test what is on `main`. Parts 4 and 5 test open pull requests and
-can wait. Part 1 is the one that matters most.
+Parts 1 to 3 and 5 test what is on `main`. Part 4 tests open pull requests and
+can wait. Part 1 is the one that matters most, and within it 1.1 to 1.7.
 
 Use placeholder values from your own network where the plan says `<ssid>`,
 `<password>` and `<ip>`. Do not paste real ones into issues or pull requests.
@@ -153,9 +153,53 @@ a stack overflow message in the log during this part is the thing to look for.
 
 ### 1.8 Existing clients
 
-- [ ] `test/clients/nodetest.py` against the board, as far as the commands it
-      uses exist (only `Led`, `Adc` and `Network` are in this firmware so far).
+- [ ] `test/clients/nodetest.py` against the board. Commands of devices that
+      are not connected are missing from `cap`, so expect those calls to fail.
 - [ ] `src/gui/html5ui/index.html` pointed at the board shows the nodes.
+
+### 1.9 Drivers on a breadboard
+
+The drivers have only run against simulated devices, so each one here is a
+first contact. Do them one device at a time; none of them is needed for 1.1 to
+1.8. Connect 3.3 V and ground. I2C is SDA on GPIO 21 and SCL on GPIO 22, with
+pull-ups (most modules have them). After connecting something, type `rescan`
+and then `cap` on the console: the commands of the device should be in the
+list.
+
+- [ ] Nothing connected: the board starts, logs "not connected" for each
+      device, and `b1` still works.
+- [ ] **SSD1306** (I2C 0x3c): the display shows `init`.
+      `sst text=Hello&x=0&y=10` answers `Hello` and shows it.
+- [ ] **DHT11**, data on GPIO 27 with a pull-up: `dv` answers like `23c40`.
+      Unplug it: `timeout`.
+- [ ] **DHT22**, data on GPIO 27: needs a `[Dht22 dht22]` section with
+      `prefix = e` and `pin = dht0` in `nodetest.conf` instead of Dht11, and a
+      rebuild. `ev` answers like `23.4c40.1`.
+- [ ] **DS18B20**, data on GPIO 26 with 4.7 kΩ to 3.3 V, not on parasitic
+      power: `sv` answers like `23.0625`. Two sensors give two values with a
+      comma.
+- [ ] **DS1307** (a 5 V module: check that its pull-ups do not go to 5 V):
+      `dsv value=2026-12-24T12:00:00Z`, then `dsv` counts on, also after a
+      power cut.
+- [ ] **ADS1115**: `adv` answers four numbers. A channel on 3.3 V gives about
+      26400.
+- [ ] **BMP280** at 0x76: `bmv` answers temperature, pressure in Pa (about
+      100000) and altitude. This driver was not compared against the Python
+      one, so check the numbers against another thermometer.
+- [ ] **HDC1080**: `hdv` answers temperature and humidity.
+- [ ] **CCS811**, WAKE to ground: `ccv` answers `None` at first, then like
+      `400 0`.
+- [ ] **Nano** at 0x08 (5 V: needs a level shifter): `nado pin=4&value=1` sets
+      the pin, and `nadi pin=4` answers `True` or `False`.
+- [ ] **NeoPixel**, data on GPIO 25, with `enabled = true` in `nodetest.conf`
+      and a rebuild: `psp pixel=0&r=20` is red.
+- [ ] **MAX7219**, CLK 18, DIN 23, CS 19, with `enabled = true` and a rebuild:
+      shows `init`. `mat text=Hi` shows `Hi`, and `mab value=5` is brighter.
+- [ ] Unplug an I2C device and type `rescan`: its commands are gone from
+      `cap`.
+- [ ] With a DS18B20 connected, read it in a loop while the 200-request loop
+      from 1.5 runs: the readings stay valid. (1-Wire is bit-banged, and its
+      timing with WiFi traffic is untested.)
 
 ## Part 2: other chips (only if you have the boards)
 
@@ -205,11 +249,12 @@ until the pull requests are reviewed.
 - [ ] Pull request 35: `curl http://<ip>:8080/schema` returns complete JSON on
       an ESP8266 and on an ESP32.
 
-## Part 5: web UI and hub (open pull requests 44 and 45)
+## Part 5: web UI and hub
 
 So far these have only run against a simulated device. With the board from
-part 1 on the network, start the hub as described in `src/hub/README.md` on the
-pull request branch, with the board's address in its device list.
+part 1 on the network, start the hub as described in
+[`src/hub/README.md`](../src/hub/README.md), with the board's address in its
+device list.
 
 - [ ] The hub lists the board, and its page shows the LED switch, the ADC
       value and the network status.
@@ -217,6 +262,9 @@ pull request branch, with the board's address in its device list.
 - [ ] Unplug the board: the page says the device does not answer. Plug it in:
       the page recovers by itself.
 - [ ] The page is usable on a phone.
+- [ ] With an SSD1306 connected: a text with spaces and `æøå` typed in the
+      page arrives on the device as written (what the display shows depends on
+      its font).
 
 ## What to report back
 
