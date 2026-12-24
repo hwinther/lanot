@@ -12,7 +12,8 @@ FROM base AS esp-idf
 WORKDIR /opt/sdk
 # Micropython 1.20 - ESP-IDF v5.0.2
 # Micropython 1.27 - ESP-IDF v5.5.1
-ARG ESP_IDF_VERSION=v5.5.1
+# Micropython 1.29 - ESP-IDF v5.5.2
+ARG ESP_IDF_VERSION=v5.5.2
 RUN git clone --depth=1 --shallow-submodules -b ${ESP_IDF_VERSION} --recursive https://github.com/espressif/esp-idf.git
 
 WORKDIR /opt/sdk/esp-idf
