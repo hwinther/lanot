@@ -35,8 +35,8 @@ void server_task(void* argument) {
 }  // namespace
 
 esp_err_t start_server_task(NetworkServer& server, const ServerTaskConfig& config) {
-  const BaseType_t created = xTaskCreatePinnedToCore(server_task, "lanot_server", config.stack_size, &server,
-                                                     config.priority, nullptr, config.core);
+  const BaseType_t created =
+      xTaskCreate(server_task, "lanot_server", config.stack_size, &server, config.priority, nullptr);
   return created == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 

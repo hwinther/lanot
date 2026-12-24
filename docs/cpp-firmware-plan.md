@@ -32,7 +32,7 @@ C/C++ version is at the same level.
 | First scope | Core framework plus the `nodetest` device. Other devices follow. |
 | Chip tiers | ESP32-C6 for battery-powered nodes. ESP32-S31 for mains-powered nodes (display, console, module loading). Classic ESP32 (NodeMCU-32S) as a development target for the boards already on hand; no new purchases of it. |
 | Module loading | Built-in modules everywhere. Runtime loading on classic ESP32 and ESP32-S31. ESP32-C6 gets built-in modules and full OTA only, because loading there requires turning off the PMP IDRAM split. |
-| ESP8266 | Stays on MicroPython for now. A C/C++ port is a later, separate track limited to the platform layer. |
+| ESP8266 | Stays on MicroPython for now. A C/C++ port is a later, separate track. It is feasible on boards with 4 MB flash; boards with 1 MB stay on MicroPython. See the [findings](esp8266-port-findings.md). |
 | MicroPython | The fork is updated to v1.29.0 and its build image to ESP-IDF v5.5.2 (the version that release recommends). It keeps its own build image; released MicroPython does not support ESP-IDF 6 yet. |
 | TLS | OTA and module downloads go over TLS. HTTP/JSON, UDP and TCP stay plaintext for now. |
 | Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch. Long-term goal, not required from day one. `esp-pqc` 0.1.0 is marked experimental, replaces ESP-IDF's mbedTLS, and does not list ESP32-S31, so this waits. |
@@ -88,7 +88,9 @@ src/firmware/
 - UDP and TCP servers are written against BSD sockets.
 - Drivers are written against our own bus interface (I2C, SPI, onewire, GPIO,
   ADC), not directly against ESP-IDF.
-- Shared code stays within C11 and C++17.
+- Shared code stays within C11 and C++17, and compiles with GCC 8.
+- Buffer sizes and client counts are compile definitions, because ESP8266 needs smaller ones.
+- Shared OTA code does not assume bootloader rollback or a certificate bundle. ESP8266 has neither.
 
 ## Tracks
 
@@ -97,7 +99,7 @@ src/firmware/
 | A. MicroPython maintenance | Fork to v1.29.0, build image on ESP-IDF v5.5.2, ESP8266 build included | Nothing |
 | B. C/C++ firmware | Phases 1 to 8 | Nothing |
 | C. Module loading | Phase 9 | Track B |
-| D. ESP8266 in C/C++ | Platform layer only, likely on ESP8266 RTOS SDK | Track B |
+| D. ESP8266 in C/C++ | Platform, network and OTA layers on ESP8266_RTOS_SDK, 4 MB boards only | Track B, and a memory test on a real board |
 | E. PCB and hardware | Function connector, adapter boards, board profiles | Breadboard experience from B |
 | F. Local console | Phase 10 | Track B, display hardware |
 | G. Web UI and hub | Shared UI build, hub container, USB page | Track B phase 4 |
@@ -120,6 +122,16 @@ MicroPython device is the reference the C/C++ version is compared against.
   1.29.
 - With ESP-IDF 5.5.2, MicroPython 1.29 uses the new ESP-IDF I2C driver. `scan`
   and `rescan` need a check on a real ESP32 board.
+
+### Track D notes
+
+Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-port-findings.md):
+
+- Core and servers build for ESP8266 with two small changes. With WiFi and TLS OTA the image is 612 KiB.
+- Two-slot OTA over TLS fits on 4 MB flash and does not fit on 1 MB.
+- RAM is the limit. The default buffer sizes leave too little for TLS, so ESP8266 gets its own.
+- The SDK's default `printf` gives wrong answers, so `CONFIG_NEWLIB_NANO_FORMAT` has to be off.
+- First step when the track starts: measure free heap and one TLS download on a board, before the rest is built.
 
 ## Track B phases
 
@@ -261,7 +273,8 @@ Caveats:
   new, untouched boards. After that OTA is the only way in, so OTA rollback
   becomes critical.
 - If the secure boot signing key is lost, the device can never be updated.
-- None of this exists on ESP8266, where credentials sit readable in flash.
+- None of this exists on ESP8266, where credentials sit readable in flash. Neither does OTA rollback in the
+  bootloader.
 
 ## Track E: PCB and hardware
 
@@ -393,6 +406,7 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
   broken and need rework or removal.
 - Hardcoded credentials in the example devices and test sketches should be
   removed from the repo and rotated.
+- Which of the ESP8266 boards in use have 1 MB of flash; those cannot move to the C/C++ firmware.
 - Memory cost of `esp-pqc` on ESP32-C6, and ESP32-S31 support in it.
 - Which of the hardware security features ESP32-S31 has; not checked yet.
 - Whether Ethernet on ESP32-S31 is available (sources disagree); check the
@@ -418,8 +432,10 @@ Verified on 2026-12-24:
   bootloader rolls back an image that was not confirmed.
 - MicroPython 1.29.0 builds for all boards with ESP-IDF 5.5.2; the ESP32
   build boots in QEMU as far as the radio init.
+- The core and servers build into an ESP8266 image with ESP8266_RTOS_SDK, and the core passes its host tests on an
+  emulated ESP8266 CPU.
 
 Not verified:
 - Anything on real hardware.
-- ESP8266 RTOS SDK API details.
+- Free heap and TLS on ESP8266.
 - Memory figures for WAMR, `esp-pqc` and loaded modules on our targets.

@@ -12,7 +12,6 @@ namespace prometheus {
 struct ServerTaskConfig {
   uint32_t stack_size = 8192;  // command handlers run on it too
   UBaseType_t priority = 5;    // below lwIP and WiFi
-  BaseType_t core = tskNO_AFFINITY;
 };
 
 // Call after esp_netif_init(); there does not have to be a connection yet. `server` must live as long as the
