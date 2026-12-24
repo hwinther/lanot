@@ -22,6 +22,7 @@ RUN python3 src/firmware/test/dump_golden.py --check
 COPY src/firmware/components/prometheus_core src/firmware/components/prometheus_core
 COPY src/firmware/components/prometheus_server src/firmware/components/prometheus_server
 COPY src/firmware/components/prometheus_net src/firmware/components/prometheus_net
+COPY src/firmware/components/prometheus_drivers src/firmware/components/prometheus_drivers
 COPY src/firmware/components/prometheus_ota src/firmware/components/prometheus_ota
 COPY src/firmware/boards src/firmware/boards
 COPY src/firmware/devices src/firmware/devices
@@ -37,9 +38,11 @@ RUN cmake -S src/firmware/test -B /build/sanitize -DCMAKE_BUILD_TYPE=Debug -DLAN
 FROM gcc:8.5.0@sha256:75dc6591489c16fd0c6ef4185df7b3aab07e678762ddfc4bc11d2978560f4f72 AS gcc8
 COPY src/firmware/components/prometheus_core /core
 COPY src/firmware/components/prometheus_server /server
+COPY src/firmware/components/prometheus_drivers /drivers
 RUN mkdir /out && cd /out \
     && g++ -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I/core/include -c /core/src/*.cpp \
     && g++ -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I/core/include -I/server/include \
         -c $(ls /server/src/*.cpp | grep -v server_task) \
     && gcc -std=c11 -Wall -Wextra -Werror -I/core/include -c /core/src/*.c \
+    && gcc -std=c11 -Wall -Wextra -Werror -I/core/include -I/drivers/include -c /drivers/src/*.c \
     && size *.o
