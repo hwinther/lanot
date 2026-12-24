@@ -332,6 +332,12 @@ lanot_err_t lanot_net_forget(void) {
   ++forgotten;
   return LANOT_OK;
 }
+static int setups = 0;
+static lanot_err_t setup_result = LANOT_OK;
+lanot_err_t lanot_net_open_setup(void) {
+  ++setups;
+  return setup_result;
+}
 
 struct TestPlatform : Platform {
   std::string logged;
@@ -409,6 +415,55 @@ static void test_commands() {
   CHECK(platform.logged.find("MARK") == std::string::npos);
 }
 
+// The commands of a console on the device: the setup network does not matter.
+static void test_local_commands() {
+  fake_status = {};
+  fake_status.mode = LANOT_NET_CONNECTED;
+  set_ssid.clear();
+  forgotten = 0;
+
+  bool known = false;
+  const auto run = [&](const std::string& line) {
+    char buffer[256];
+    BufferSink sink(buffer, sizeof buffer);
+    Reply reply(sink, ReplyFormat::kText);
+    known = lanot_net_local_command(line.c_str(), &reply);
+    const std::string answer = sink.data();
+    CHECK(answer.find("MARK") == std::string::npos);
+    return answer.substr(0, answer.find("\r\n"));
+  };
+
+  CHECK(run("connect other:pass:word MARK") == "Connecting to other" && known);
+  CHECK(set_ssid == "other" && set_password == "pass:word MARK");
+  CHECK(run("connect two words:") == "Connecting to two words" && set_password.empty());
+  CHECK(run("connect other") == "Missing : between ssid and password" && known);
+  CHECK(run("connect other:MARK") == "Invalid ssid or password length" && known);
+  CHECK(run("connect " + std::string(33, 's') + ":12345678") == "Invalid ssid or password length");
+  CHECK(run("forget") == "ok" && known && forgotten == 1);
+  CHECK(run("setup") == "ok" && known && setups == 1);
+  setup_result = LANOT_ERR_NO_MEM;
+  CHECK(run("setup") == "Busy, try again" && known);
+  for (const char* line : {"", "connect", "connected", "forget it", "setups", "wf", "wc ssid=x"}) {
+    CHECK(run(line).empty() && !known);
+  }
+  CHECK(forgotten == 1);
+}
+
+static void test_hidden_input() {
+  // What a console would show of a line: the check runs before each character is added.
+  const auto shown = [](const std::string& line) {
+    std::string text;
+    for (size_t i = 0; i < line.size(); ++i) text += lanot_net_hides_input(line.data(), i) ? '*' : line[i];
+    return text;
+  };
+  CHECK(shown("connect home:a:b c") == "connect home:*****");
+  CHECK(shown("wc ssid=home&password=abc") == "wc ssid=home&password=***");
+  CHECK(shown("wc password=abc") == "wc password=***");
+  CHECK(shown("bv value=true") == "bv value=true");
+  CHECK(shown("connect") == "connect");
+  CHECK(shown("a:b") == "a:b");
+}
+
 int main() {
   test_first_boot();
   test_window_closes();
@@ -422,6 +477,8 @@ int main() {
   test_forget_and_button();
   test_text();
   test_commands();
+  test_local_commands();
+  test_hidden_input();
   printf("%d checks, %d failed\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

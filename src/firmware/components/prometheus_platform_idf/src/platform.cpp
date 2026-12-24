@@ -50,7 +50,10 @@ void IdfPlatform::request_reset() {
   }
 }
 
-void IdfPlatform::request_stop() { stop_requested_ = true; }
+void IdfPlatform::request_stop() {
+  stop_requested_ = true;
+  if (stop_handler_ != nullptr) stop_handler_(stop_ctx_);
+}
 
 void IdfPlatform::log(lanot_log_level_t level, const char* message) {
   switch (level) {

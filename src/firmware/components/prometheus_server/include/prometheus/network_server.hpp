@@ -24,6 +24,7 @@ class NetworkServer {
   // Opens the ports. On failure nothing stays open and the reason has been logged.
   bool start();
   void stop();
+  // Whether the ports are open. May be called from anywhere.
   bool started() const { return started_; }
 
   // Waits for at most `timeout_ms` for something to do, and does it. False when the server is not running,
@@ -65,7 +66,7 @@ class NetworkServer {
   const ServerOptions options_;
   const HttpContext http_context_;
   std::atomic<bool> stop_requested_{false};
-  bool started_ = false;
+  std::atomic<bool> started_{false};
   int udp_fd_ = -1;
   int tcp_fd_ = -1;
   int http_fd_ = -1;

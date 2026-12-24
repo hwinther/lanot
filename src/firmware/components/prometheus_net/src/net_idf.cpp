@@ -194,7 +194,10 @@ esp_err_t Network::load() {
       err == ESP_OK && size == sizeof stored_ && make_credentials(stored_.ssid, stored_.password, &checked);
   if (!has_stored_) {
     stored_ = {};
-    if (err != ESP_ERR_NVS_NOT_FOUND) ESP_LOGE(kTag, "the stored credentials are unusable (%s)", esp_err_to_name(err));
+    if (err != ESP_ERR_NVS_NOT_FOUND) {
+      status_.credentials_unusable = true;
+      ESP_LOGE(kTag, "the stored credentials are unusable (%s)", esp_err_to_name(err));
+    }
   }
 
   size = sizeof setup_password_;
