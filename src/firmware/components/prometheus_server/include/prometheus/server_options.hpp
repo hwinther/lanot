@@ -1,0 +1,33 @@
+#pragma once
+
+#include <cstdint>
+
+namespace prometheus {
+
+struct ServerOptions {
+  // 0 lets the system pick a port, a negative number leaves the server out.
+  int udp_port = 9195;
+  int tcp_port = 9195;
+  int http_port = 8080;
+  // IPv4 address to listen on, in host byte order. 0 is all of them.
+  uint32_t bind_address = 0;
+
+  // Lets web pages from other origins read answers: `Access-Control-Allow-Origin: *` and JSONP. On as in
+  // the Python version, because html5ui needs it. When off, a request with `callback` gets 403 and does not
+  // run. This does not stop a page from sending a GET whose answer it cannot read.
+  bool cross_origin = true;
+
+  // All in milliseconds.
+  uint32_t http_request_timeout = 5000;    // from connect to a complete request
+  uint32_t http_response_timeout = 10000;  // to send all of the response
+  // The generated Python clients never send the empty line that ends the headers. A request that pauses
+  // for this long after a complete line is answered.
+  uint32_t http_header_pause = 200;
+  uint32_t tcp_send_timeout = 10000;  // for a client that does not read its answers
+  // TCP clients may stay connected forever, as existing ones expect. When all places are taken, a new client
+  // gets the place of the one that has been silent the longest, if that is at least this long.
+  uint32_t tcp_idle = 60000;
+  uint32_t udp_fragment_timeout = 10000;  // for the rest of a frame that was split over datagrams
+};
+
+}  // namespace prometheus
