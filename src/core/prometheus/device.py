@@ -219,7 +219,7 @@ class Esp8266Pcb(Esp8266, LanotPcb):
                           neopixel_pin=neopixel_pin, neopixel_amount=neopixel_amount)
 
     @prometheus.Registry.register('Esp8266Pcb', 'rs')
-    def rescan(self):
+    def rescan(self, **kwargs):
         # TODO: perhaps see if this could be registered via LanotPcb (does not work at present)
         logging.info("Rescanning I2C")
         self.scan_i2c()
