@@ -5,7 +5,7 @@ to v1.29.0 has only been built. This plan collects the hardware checks from the
 pull requests into one pass. Tick the boxes and write down what differs; a
 failed step is a useful result.
 
-Parts 1 to 3 and 5 test what is on `main`. Part 4 tests open pull requests and
+Parts 1 to 3, 5 and 6 test what is on `main`. Part 4 tests open pull requests and
 can wait. Part 1 is the one that matters most, and within it 1.1 to 1.7.
 
 Use placeholder values from your own network where the plan says `<ssid>`,
