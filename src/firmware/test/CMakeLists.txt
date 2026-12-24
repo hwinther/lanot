@@ -37,6 +37,11 @@ add_executable(server_test server_test.cpp)
 target_link_libraries(server_test PRIVATE prometheus_server Threads::Threads)
 add_test(NAME server COMMAND server_test)
 
+# Where HTTP arguments differ from the Python version on purpose, so there is no golden file
+add_executable(url_test url_test.cpp)
+target_link_libraries(url_test PRIVATE prometheus_server)
+add_test(NAME url COMMAND url_test)
+
 # prometheus_net has host tests of its own; this only needs the module "Network"
 set(net ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_net)
 set(ota ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_ota)

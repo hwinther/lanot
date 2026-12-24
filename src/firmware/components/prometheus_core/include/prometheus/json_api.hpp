@@ -17,7 +17,8 @@ class JsonApi {
  public:
   explicit JsonApi(Dispatcher& dispatcher) : dispatcher_(dispatcher) {}
 
-  // `target` is the request target without the leading slash: "api/led/value?value=true&callback=f".
+  // `target` is the request target without the leading slash: "api/led/value?value=true&callback=f". Arguments
+  // are percent-decoded; the path is not, and one with a % is unknown.
   // Writes the body to `sink`, and nothing unless the result is kOk. Commands have side effects, so a
   // server that needs Content-Length has to buffer the body rather than ask twice. The content type is
   // kContentType. favicon.ico belongs to the server.

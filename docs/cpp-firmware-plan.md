@@ -148,6 +148,8 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 **2. Core**
 - `Node` with `register(prefix, name, child)`, producing the same command keys
   (prefix + data value) and the same URLs (`api/<path>/<method>`) as today.
+- Decided: HTTP arguments are percent-decoded, which the MicroPython version
+  does not do. Frames over UDP and TCP stay as they are.
 - Static command tables per class instead of decorators and a startup remap.
 - Port of the `Buffer` frame parser (`\n` split, `\r` end, `key=value&...`
   arguments) with fixed buffer sizes.
@@ -401,7 +403,7 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
   ESP32-S31 the ADC input range ends at 2 V, not 3.3 V, which the PCB track has
   to account for.
 - Quirks kept for compatibility, to decide: `Led.value` only treats `true` as
-  on, HTTP arguments are not URL-decoded, schema keys drop every `root.`.
+  on, schema keys drop every `root.`.
 - `sslsocket.py`, `crypto.py` and `irc.py` in the MicroPython framework are
   broken and need rework or removal.
 - Hardcoded credentials in the example devices and test sketches should be
