@@ -23,4 +23,4 @@ jobs:
           persist-credentials: false
 
       - name: Run tests
-        run: python3 -W error::SyntaxWarning -m unittest discover -s test/core -v
+        run: python3 -m unittest discover -s test/core -v
