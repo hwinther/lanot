@@ -24,11 +24,21 @@ static_assert(SOC_ADC_RTC_MAX_BITWIDTH >= 12, "adc_read has to scale up on this 
 
 // --- GPIO ---
 
+lanot_err_t IdfHal::claim(int gpio, PinUse use, bool output) {
+  if (!GPIO_IS_VALID_GPIO(gpio) || (output && !GPIO_IS_VALID_OUTPUT_GPIO(gpio))) return LANOT_ERR_INVALID_ARG;
+  if (pins_[gpio] == use) return LANOT_OK;
+  // Taking over a pin of the flash crashes the chip, and a wrong configuration would do so at every boot. ESP-IDF
+  // reserves outputs as well, so the pins that are ours already have to be told apart from those.
+  if (pins_[gpio] != PinUse::kNone || esp_gpio_is_reserved(1ULL << gpio)) return LANOT_ERR_INVALID_STATE;
+  pins_[gpio] = use;
+  return LANOT_OK;
+}
+
 lanot_err_t IdfHal::gpio_mode(int gpio, lanot_gpio_mode_t mode) {
   const bool output = mode == LANOT_GPIO_OUTPUT;
-  if (!GPIO_IS_VALID_GPIO(gpio) || (output && !GPIO_IS_VALID_OUTPUT_GPIO(gpio))) return LANOT_ERR_INVALID_ARG;
-  // Taking over a pin of the flash crashes the chip, and a wrong configuration would do so at every boot.
-  if (esp_gpio_is_reserved(1ULL << gpio)) return LANOT_ERR_INVALID_STATE;
+  const lanot_err_t error = claim(gpio, PinUse::kGpio, output);
+  if (error != LANOT_OK) return error;
+  esp_gpio_revoke(1ULL << gpio);  // from an earlier call, or gpio_config warns about a conflict with ourselves
 
   gpio_config_t config = {};
   config.pin_bit_mask = 1ULL << gpio;

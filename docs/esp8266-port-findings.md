@@ -1,0 +1,271 @@
+# ESP8266 port: findings
+
+A feasibility check for track D of the [C/C++ firmware plan](cpp-firmware-plan.md), done on 2026-12-24 against
+commit `52fdf21`. The core and the servers were built into a flashable ESP8266 image, and the core was run in an
+emulator. **Nothing was run on an ESP8266, and no image was booted.** Estimates are marked as such.
+
+## Verdict: go, with limits
+
+- **Boards with 4 MB flash: go.** Core and servers need two small source changes, both made together with this
+  document. An image with WiFi, servers, console and TLS OTA is 612 KiB and fits two OTA slots of 960 KiB.
+- **Boards with 1 MB flash: no.** The same image does not fit two OTA slots. Keep MicroPython on them.
+- **RAM is the limit that decides how much the device can do**, not flash. The default limits leave an estimated
+  16 KiB of heap, too little for TLS. ESP8266-sized limits leave about 39 KiB (estimate).
+- It does not have to happen soon. The SDK is alive but only just, and each new board on ESP32-C6 makes the port
+  less useful. The boards in use keep working on MicroPython.
+
+Before more than the first step is built, measure free heap and one TLS download on a real board. That is the main
+thing this check could not answer.
+
+## SDK
+
+| Option | State on 2026-12-24 | Fits our code |
+|---|---|---|
+| **ESP8266_RTOS_SDK**, `release/v3.4` | Last release v3.4, 2021-04-08. Last commit on the branch 2026-07-08, 114 commits after the tag | Yes: FreeRTOS, BSD sockets, ESP-IDF style API |
+| ESP8266 Arduino core | Last release 3.1.2, 2023-03-20. `master` active, last commit 2026-11-18 | No: lwIP is built without sockets and without an OS (`LWIP_SOCKET 0`, `NO_SYS 1` in 3.1.2). The servers would have to be rewritten |
+| ESP8266_NONOS_SDK | Last release v3.0.6, 2024-06-27 | No: no FreeRTOS and no sockets |
+| PlatformIO `espressif8266` | Last release 4.2.1, 2023-07-19 | A wrapper around the three above; adds nothing here |
+
+**Use ESP8266_RTOS_SDK, pinned to a commit of `release/v3.4`, not to the tag v3.4.** The branch has fixes from after the
+tag that matter: mbedTLS 3.6.3 (2025-04) and a scan error with WPA2/WPA3 access points (2026-07).
+
+What is in commit `57350732cb9f4db41d29352a614c21d58e357f3d`:
+
+| Part | Version |
+|---|---|
+| Compiler | GCC 8.4.0 (`esp-2020r3-49-gd5524c1`). C++17 language support is complete enough for us; the SDK default is `gnu++11` |
+| FreeRTOS | 10.0.1, with one core and no `xTaskCreatePinnedToCore` |
+| lwIP | 2.1.3, with sockets and `select()` through the VFS |
+| mbedTLS | 2.16.5 by default, 3.6.3 as an option |
+| OTA | `esp_ota_ops` and `esp_https_ota`, two slots. **No rollback** in the bootloader |
+
+Maintenance is thin: the branch got one fix in 2026, for the scan error. The SDK's support policy gives a release 18 months, or
+30 if it is a long-term one, so v3.4 is past its period either way. mbedTLS upstream is at 3.6.8 (2026-11-16), so the
+SDK is five patch releases behind. Espressif lists ESP8266 with "at least 15 years" from 2014-01-01.
+
+## Does the code build?
+
+Yes. Changes to `prometheus_core` and `prometheus_server`:
+
+| Problem | Fix |
+|---|---|
+| The SDK scans component requirements before it sets `ESP_PLATFORM`, so the CMake files took the host branch and stopped at `project()` | Test for the command `idf_component_register` instead |
+| `tskNO_AFFINITY` and `xTaskCreatePinnedToCore` do not exist | `start_server_task()` uses `xTaskCreate`. The `core` option is gone; nothing used it, and its default meant the same |
+
+No other source change was needed. Language features, `<atomic>`, `<algorithm>`, exceptions and RTTI turned off,
+`fcntl`, `select`, `clock_gettime(CLOCK_MONOTONIC)`, `getsockname` and `MSG_NOSIGNAL` all compile and link as they are.
+String constants in flash need no `PROGMEM`-style handling either: the SDK has an exception handler for byte reads
+from flash. They are slow, which was not measured.
+
+Settings the ESP8266 project needs:
+
+- `-std=gnu++17` and `-std=gnu11`, appended after the SDK's own.
+- **`CONFIG_NEWLIB_NANO_FORMAT=n`.** See below; the default gives wrong answers without any error.
+- `-u pthread_cond_init` when linking. The SDK's `pthread` component forces a misspelt symbol, and its own
+  `nvs_flash` then fails to link.
+
+### The default printf breaks the protocol
+
+The host tests of the core were compiled with the ESP8266 compiler and its C library, and run on QEMU's `lx106` CPU, the
+one in the ESP8266:
+
+| C library | Result |
+|---|---|
+| Full newlib | All pass: 386 unit checks and 583 golden checks, against the answers of the Python version |
+| Nano, the SDK default | Fails. `{"value": ld}` for integers, `lu seconds` for `uptime`, no numbers in `sysinfo`, and the float tests crash |
+| Nano with `_printf_float` | Floats work, 64-bit integers still fail |
+
+The first of these is not valid JSON. Full newlib costs 43 kB of flash (35 kB compared to nano with floats).
+
+This also shows that the core has no unaligned access in what the tests cover, as that is an exception on this CPU.
+QEMU has no ESP8266 board, so WiFi, lwIP, the servers, flash and the SDK itself were not run.
+
+## Does it fit?
+
+All images have WiFi (WPA3 included), lwIP, NVS, servers, console, and the modules Led, Digital and Adc. "ESP8266
+limits" are those in the next section.
+
+| Image | Size (bytes) | .data + .bss | DRAM left before any task |
+|---|---|---|---|
+| Default limits, nano printf (wrong answers) | 442,736 | 43,412 | 54,892 |
+| Default limits, full printf | 485,776 | 43,412 | 54,892 |
+| ESP8266 limits, full printf | 485,536 | 24,332 | 73,972 |
+| ESP8266 limits, full printf, TLS OTA (mbedTLS 3.6.3) | **626,848** | 24,736 | 73,568 |
+| ESP8266 limits, nano printf with floats | 450,416 | 24,332 | 73,972 |
+| ESP8266 limits, nano printf with floats, TLS OTA | 591,472 | 24,736 | 73,568 |
+
+`prometheus_core` is 14 kB of that and `prometheus_server` 7 kB. About 26 kB of the 48 KiB IRAM is used.
+
+### Flash
+
+- **4 MB**: the SDK's two-slot table has slots of 960 KiB (983,040 bytes). The TLS OTA image uses 64%. The chip maps
+  1 MiB of flash at a time, so slots cannot be larger than that, whatever the size of the flash. Drivers and a web
+  UI share the 350 kB that is left, but a UI can also be in the flash above the slots.
+- **1 MB**: the SDK's table has slots of 448 KiB (458,752 bytes). Full printf does not link. Nano with floats fits with
+  8 kB to spare, without TLS, OTA code or any driver. Even with nothing but two slots after the first 64 KiB, a
+  slot is at most 491,520 bytes, and the smallest TLS OTA image is 591,472. **Two-slot TLS OTA is not possible on
+  1 MB.** One slot, updated over USB, would work, but has little over MicroPython.
+
+### RAM
+
+Static RAM by object, in bytes:
+
+| Object | Default | ESP8266 limits |
+|---|---|---|
+| `NetworkServer` | 21,268 | 7,604 |
+| Device (configuration, board, command table) | 6,152 | 3,168 |
+| Serial console | 3,104 | 1,888 |
+| Core state | 2,488 | 1,272 |
+
+The ESP8266 limits, as compile definitions for all components:
+
+```
+LANOT_TCP_CLIENTS=1       LANOT_HTTP_CLIENTS=2     LANOT_UDP_PEERS=1
+LANOT_MAX_COMMANDS=48     LANOT_MAX_REPLY=1088     LANOT_MAX_DATAGRAM=512
+LANOT_MAX_NODES=16        LANOT_MAX_MODULES=16     LANOT_MAX_BOARD_PINS=20
+LANOT_MAX_CONFIG_TEXT=1024                         LANOT_MAX_CONFIG_OPTIONS=64
+```
+
+`LANOT_MAX_REPLY` follows from `LANOT_MAX_COMMANDS`, because `cap` has to fit. The console's reply buffer was 832 bytes.
+
+Free heap with WiFi started, **estimated** from the configuration and not measured:
+
+| | Default | ESP8266 limits |
+|---|---|---|
+| DRAM left after static data | 54,892 | 73,972 |
+| SDK task stacks (WiFi 5120, lwIP, events, timers, idle) | -15,900 | -15,900 |
+| WiFi receive buffers (16 of 524) | -8,400 | -8,400 |
+| Server task stack | -8,192 | -6,144 |
+| Console task stack | -6,144 | -4,096 |
+| **Left** for connections, WiFi transmit and TLS | **about 16 kB** | **about 39 kB** |
+
+WiFi keys, driver state and packets in flight come on top. The unused 22 kB of IRAM is a second heap that the SDK
+can use; how much that helps was not measured.
+
+The deepest command through the core used 3.2 kB of stack in the emulator (a float over HTTP/JSON). The largest frame in
+the server adds 0.7 kB, and lwIP comes below that, so 6 kB for the server task looks right but has to be checked on a
+board. 8 kB is more than needed.
+
+## TLS for OTA
+
+- TLS 1.2 with ECDHE and AES-GCM builds and links with mbedTLS 3.6.3.
+- A TLS record can be 16 kB, and servers like GitHub's decide the size. With `MBEDTLS_DYNAMIC_BUFFER` the buffers only
+  exist while they are needed. It still takes about 17 kB in one piece, plus the handshake. That should fit in 39 kB
+  if the servers are stopped or idle during OTA, but was not run. It does not fit with the default limits.
+- TLS 1.3 is not realistic: in this SDK it cannot be combined with dynamic buffers, so 20 kB would be taken for the
+  whole connection. Post-quantum key exchange is out for the same reason.
+- **The certificate bundle is turned off for ESP8266 in the SDK**, and `esp_https_ota` there has no field for it. OTA
+  has to pin one or a few root certificates in the image. If the server changes to another root, devices with
+  only the old one can no longer update over the air. A hub with a stable root avoids that.
+- There is no hardware for AES or SHA of the kind ESP32 has. Expect a handshake of seconds.
+
+## What the port consists of
+
+Sizes: S is up to a day or two, M about a week, L several weeks.
+
+| Piece | Size | Main risk |
+|---|---|---|
+| Build image, project files, CI job | S | Old Python packages the SDK requires; toolchain is a single download from Espressif |
+| Platform, Hal and console | S | Small. A first version was written for this check: 110 lines for Platform and Hal, and the ESP-IDF console with other includes and driver names. GPIO 6-11 are the flash, GPIO 0, 2 and 15 decide the boot mode |
+| Network layer | M | `net_machine` and `net_text` have no platform code. `net_idf.cpp` (525 lines) uses ESP-IDF 6 calls: `esp_netif` objects do not exist, events and `esp_wifi` are close. AP and station at the same time cost RAM |
+| Partitions and OTA | M | No rollback in the bootloader. Needs our own boot counter, which only helps if the image gets as far as `app_main`. The table is final from the first flash |
+| TLS for OTA | M | RAM, and pinned certificates; see above |
+| Bus layer: I2C, onewire, DHT, NeoPixel | M | I2C is in software. Onewire, DHT and NeoPixel need exact timing, with no RMT hardware and with WiFi interrupts |
+| Memory work and long-run tests on boards | M | Only shows on hardware: heap fragmentation, watchdog, many clients |
+
+Added up, that is a rough four to six weeks, most of it in things that need a board. Moving a board from MicroPython needs
+one flash over USB.
+
+Impossible, or not worth it: loading modules, flash encryption, secure boot, TLS 1.3 and post-quantum key exchange,
+HTTPS on the device, two-slot OTA on 1 MB. The `Adc` module has one input with 10 bits.
+
+## What to do in the shared code now
+
+Done here, because the build needed it: the two changes in the table above. Checked with the host tests, the `gcc8`
+target, and ESP-IDF 6.1.1 builds of `nodetest` for `esp32` and `esp32c6`.
+
+Worth doing in the work that is going on anyway:
+
+1. **Make the console's reply buffer a limit.** It is a fixed 2048 bytes in `prometheus_platform_idf`. It should
+   follow `LANOT_MAX_REPLY` or have its own definition.
+2. **Keep the OTA logic apart from the ESP-IDF calls**, as in `prometheus_net`. Confirming an image, rollback and the
+   choice of trusted roots are what will differ.
+3. **Do not assume the certificate bundle or bootloader rollback** in shared OTA code.
+4. **Keep limits as compile definitions** in new components, drivers included. The SSD1306 frame buffer alone is
+   1 kB.
+5. **Decide what the ADC range means.** The Hal promises 0 to 4095; the MicroPython version on ESP8266 answers 0 to 1024,
+   and clients see the difference.
+
+Not needed: replacing `printf` in the core. Full newlib fits on 4 MB, and 1 MB is out for other reasons.
+
+## How this was checked
+
+The builds are not in the repo. SDK image, with the toolchain address and checksum from the SDK's `tools/tools.json`:
+
+```dockerfile
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git make cmake ninja-build \
+      gperf flex bison python3 python3-venv binutils file
+ENV IDF_PATH=/opt/sdk/rtos-sdk
+RUN git init -q "$IDF_PATH" && cd "$IDF_PATH" \
+ && git remote add origin https://github.com/espressif/ESP8266_RTOS_SDK.git \
+ && git fetch -q --depth 1 origin 57350732cb9f4db41d29352a614c21d58e357f3d && git checkout -q FETCH_HEAD \
+ && git submodule update --init --depth 1 components/lwip/lwip components/json/cJSON components/mqtt/esp-mqtt \
+      components/mbedtls/mbedtls_v2/mbedtls components/mbedtls/mbedtls_v3/mbedtls
+RUN curl -fsSL -o /tmp/t.tgz https://dl.espressif.com/dl/xtensa-lx106-elf-gcc8_4_0-esp-2020r3-linux-amd64.tar.gz \
+ && echo "0a1804b5e2231c6db8b72af6bc2a0f9a5b6994cfba29956d412651109f13fe7e  /tmp/t.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/t.tgz -C /opt/sdk
+RUN python3 -m venv /opt/sdk/py && /opt/sdk/py/bin/pip install 'setuptools<70' wheel \
+ && /opt/sdk/py/bin/pip install -r "$IDF_PATH/requirements.txt"
+ENV PATH=/opt/sdk/py/bin:/opt/sdk/xtensa-lx106-elf/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+```
+
+The project's `CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.5)
+set(COMPONENTS main esptool_py partition_table bootloader pthread)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(CXX_COMPILE_OPTIONS "-std=gnu++17" APPEND)
+idf_build_set_property(C_COMPILE_OPTIONS "-std=gnu11" APPEND)
+# plus the limits above, through COMPILE_DEFINITIONS
+project(lanot_esp8266)
+target_link_libraries(${CMAKE_PROJECT_NAME}.elf "-u pthread_cond_init")
+```
+
+`sdkconfig.defaults`, with the last four lines only for the OTA image:
+
+```
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_TWO_OTA=y
+CONFIG_COMPILER_OPTIMIZATION_LEVEL_RELEASE=y
+# CONFIG_NEWLIB_NANO_FORMAT is not set
+CONFIG_MBEDTLS_V3=y
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+```
+
+Built and measured in the image with:
+
+```sh
+cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DSDKCONFIG_DEFAULTS=sdkconfig.defaults .. && ninja
+python3 $IDF_PATH/tools/idf_size.py lanot_esp8266.map
+```
+
+The host tests ran on Debian's QEMU 7.2 (`qemu-system-misc`), linked without the SDK against the toolchain's `libc` or
+`libc_nano`, with a small startup file, semihosting for files and output, and exception vectors that end the run with
+an error:
+
+```sh
+qemu-system-xtensa -M sim -cpu lx106 -m 8M -nographic -monitor none -semihosting -kernel <test>
+```
+
+## Not checked
+
+- Anything on hardware: boot, WiFi, free heap, throughput, stability.
+- The servers on ESP8266's lwIP. They compile and link; their tests only ran on Linux.
+- A TLS connection: memory, time, and whether it works with the servers we would use.
+- Task stack sizes on the device, and how much the IRAM heap helps.
+- Drivers and their timing with WiFi on.
+- Which of the boards in use have 1 MB of flash. That decides how many can move at all.

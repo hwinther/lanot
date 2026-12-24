@@ -146,7 +146,8 @@ void HttpClient::respond(const HttpContext& context, uint32_t now) {
   bool has_callback = false;
   {
     Args query;
-    if (!query.parse(target.query, target.query_length)) return respond_empty(context, 400, now);
+    // Decoded, or an encoded name would get past the check for JSONP
+    if (!query.parse(target.query, target.query_length, ArgsFormat::kUrl)) return respond_empty(context, 400, now);
     has_callback = query.has("callback");
   }
   if (has_callback && !context.options.cross_origin) return respond_empty(context, 403, now);

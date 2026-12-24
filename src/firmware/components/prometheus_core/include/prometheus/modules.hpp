@@ -27,8 +27,13 @@ class ModuleManager {
   ModuleManager& operator=(const ModuleManager&) = delete;
 
   // Probes every enabled module, in the order of the file. One that fails does not stop the others.
-  // Returns the first error; status() tells which.
+  // Returns the first error; status() tells which. A device that is not connected (LANOT_ERR_NO_RESPONSE) is logged
+  // and does not count as an error. Both arguments have to live until unload(), for rescan(). Also adds the command
+  // `rescan`, the one of Esp8266Pcb in the Python version. It is a custom command there too, so `cap` does not show it.
   lanot_err_t load(const DeviceConfig& config, const BoardProfile& board);
+  // Looks for devices that were connected or disconnected since: removes the modules whose device is gone, and tries
+  // those again that did not start.
+  void rescan();
   // Removes all nodes created by load(), the last one first.
   void unload();
 
@@ -36,11 +41,15 @@ class ModuleManager {
   lanot_err_t status(size_t index) const { return index < count_ ? status_[index] : LANOT_ERR_NOT_FOUND; }
 
  private:
+  lanot_err_t start_instance(size_t index);
+  bool instance_present(size_t index);
   void remove_instance(size_t index);
 
   Node& root_;
   lanot_err_t status_[kMaxNodes] = {};
   size_t count_ = 0;
+  const DeviceConfig* config_ = nullptr;
+  const BoardProfile* board_ = nullptr;
 };
 
 }  // namespace prometheus

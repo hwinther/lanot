@@ -19,6 +19,10 @@ add_executable(unit_test unit_test.cpp c_module.c)
 target_link_libraries(unit_test PRIVATE prometheus_core)
 add_test(NAME unit COMMAND unit_test)
 
+add_executable(bus_test bus_test.cpp)
+target_link_libraries(bus_test PRIVATE prometheus_core)
+add_test(NAME bus COMMAND bus_test)
+
 add_executable(golden_test golden_test.cpp)
 target_link_libraries(golden_test PRIVATE prometheus_server)
 foreach(tree localtest nodetest quirks values)
@@ -32,6 +36,11 @@ endforeach()
 add_executable(server_test server_test.cpp)
 target_link_libraries(server_test PRIVATE prometheus_server Threads::Threads)
 add_test(NAME server COMMAND server_test)
+
+# Where HTTP arguments differ from the Python version on purpose, so there is no golden file
+add_executable(url_test url_test.cpp)
+target_link_libraries(url_test PRIVATE prometheus_server)
+add_test(NAME url COMMAND url_test)
 
 # prometheus_net has host tests of its own; this only needs the module "Network"
 set(net ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_net)

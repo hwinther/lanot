@@ -2,7 +2,8 @@
 
 The part of the firmware that does not know what it runs on: node tree, commands, frame parser, replies,
 schema, configuration and modules. No ESP-IDF, FreeRTOS or sockets. C11 and C++17, no exceptions or RTTI,
-and fixed buffers for everything that comes from the network (sizes in `limits.hpp`).
+and fixed buffers for everything that comes from the network (sizes in `limits.hpp`). `snprintf` has to support
+64-bit integers and floats, which newlib's "nano" variant does not.
 
 | Header | Content |
 |---|---|
@@ -10,6 +11,7 @@ and fixed buffers for everything that comes from the network (sizes in `limits.h
 | `prometheus/dispatcher.hpp` | Runs commands: `cap`, `uname`, ..., the node tree, `reset`/`die`, custom commands |
 | `prometheus/json_api.hpp` | HTTP/JSON requests without the HTTP |
 | `prometheus/frame.hpp`, `args.hpp` | `command\rkey=value&flag\n` |
+| `prometheus/url_decode.hpp` | Percent-decoding of HTTP arguments |
 | `prometheus/node.hpp`, `command_table.hpp` | Node tree, command keys and URLs |
 | `prometheus/schema.hpp` | `schema`, `schemauri` and the extended schema |
 | `prometheus/config.hpp` | Device configuration and board profiles |
@@ -43,6 +45,27 @@ unreferenced objects from static libraries, so its ESP-IDF component needs `WHOL
 idf_component_register(SRCS my_module.c REQUIRES prometheus_core WHOLE_ARCHIVE)
 ```
 
+### Devices that come and go
+
+A driver returns `LANOT_ERR_NO_RESPONSE` from `probe` when its device is not connected. The device then starts without
+it: the module is logged, and is not an error. The command `rescan` tries those modules again, and removes the ones
+whose `check` says that the device is gone. Which addresses to look at follows from the configuration, so there is no
+list of known addresses in the code.
+
+### Buses
+
+`lanot_core.h` has I2C, 1-Wire, a pulse recorder for DHT sensors, and pixels. The I2C pins come from the board profile
+(`i2c0.sda`, `i2c0.scl`), and all modules on a bus share it. There is no SPI yet: MAX7219 is slow enough for GPIO, and a
+display will need it.
+
+`Hal` in `platform.hpp` has only the parts that depend on the chip, so that a port stays small: the I2C transfer, the
+three time slots of 1-Wire, one function for pulses and one for pixels.
+
+### ABI version
+
+`LANOT_ABI_VERSION` is 2. A module built for another version is refused with `LANOT_ERR_INVALID_VERSION`. The history and
+the rule for when to increase it are at the top of `lanot_core.h`.
+
 ## Tests
 
 From the root of the repository:
@@ -67,9 +90,12 @@ and check the difference. `--target gcc8` compiles the core with GCC 8, for the 
 - A command that answers nothing gives `{"value": null}` over HTTP when it is called by its key (`/b1`),
   as it does by its URL. The Python version runs it and then answers 404.
 - The JSONP callback has to look like a JavaScript name. Anything else gives status 400.
-- Invalid UTF-8 becomes `\ufffd` in JSON; the Python version rejects the request. NaN and infinity become
+- HTTP arguments are percent-decoded, names and values, so text with spaces, `&` or `æ` can be sent. The Python
+  version passes `a%20b` on as it is. The rules are under [HTTP](../prometheus_server/README.md#http) in the
+  README of the servers. Frames over UDP, TCP and serial are not decoded, as in Python.
+- Invalid UTF-8 in an answer becomes `\ufffd` in JSON; the Python version rejects the request. NaN and infinity become
   `null`, since `NaN` is not valid JSON.
 - A node cannot be registered in two places.
 
 Kept on purpose, because clients may depend on it: `Led.value` takes only `true` as on, so `value=1` turns it
-off; arguments are not URL-decoded; the schema key drops every `root.`, so `root.subroot.a` becomes `suba`.
+off; the schema key drops every `root.`, so `root.subroot.a` becomes `suba`.

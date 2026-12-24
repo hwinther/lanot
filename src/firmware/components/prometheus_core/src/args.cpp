@@ -2,9 +2,11 @@
 
 #include <cstring>
 
+#include "prometheus/url_decode.hpp"
+
 namespace prometheus {
 
-bool Args::parse(const char* text, size_t length) {
+bool Args::parse(const char* text, size_t length, ArgsFormat format) {
   size_ = 0;
   if (length == 0) return true;
   if (length > kMaxFrame) return false;
@@ -23,7 +25,12 @@ bool Args::parse(const char* text, size_t length) {
     const bool last = segment_end == end;
     *segment_end = '\0';
     if (equals != nullptr) *equals = '\0';
-    const char* value = equals != nullptr ? equals + 1 : nullptr;
+    char* value = equals != nullptr ? equals + 1 : nullptr;
+    // Before names are compared, so that %61=1 is the same argument as a=1
+    if (format == ArgsFormat::kUrl && !(url_decode(segment) && (value == nullptr || url_decode(value)))) {
+      size_ = 0;
+      return false;
+    }
 
     size_t i = 0;
     while (i < size_ && strcmp(entries_[i].key, segment) != 0) ++i;
