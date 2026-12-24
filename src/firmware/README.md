@@ -41,7 +41,8 @@ True
 ```
 
 More in [prometheus_platform_idf](components/prometheus_platform_idf/README.md) for the console and
-[prometheus_server](components/prometheus_server/README.md) for the network.
+[prometheus_server](components/prometheus_server/README.md) for the network. The drivers for connected devices are listed in
+[prometheus_drivers](components/prometheus_drivers/README.md).
 
 These work on the console only, at any time:
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type device struct {
@@ -40,14 +41,12 @@ const (
 	requestsPerDevice = 2
 	maxAnswer         = 256 << 10 // a schema with all 96 commands is far below this
 	maxArgs           = 16        // limits.hpp in the firmware
-	maxQuery          = 500
+	maxQuery          = 500       // after encoding; the firmware takes 512
 )
 
 var (
 	validCommand = regexp.MustCompile(`^api(/[A-Za-z0-9_]+){1,10}$`)
 	validArgName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
-	// The firmware does not decode URLs, so what would have to be encoded cannot be sent. The web UI has the same rule.
-	unsendable = regexp.MustCompile("[^\\x21-\\x7e]|[\"#%&'+<>]")
 )
 
 // apiError is an error the browser gets to see. The codes are in src/ui/README.md.
@@ -146,7 +145,7 @@ func offline(err error) error {
 	return &apiError{status, "device_offline", "The device does not answer"}
 }
 
-// buildQuery writes arguments the way the firmware reads them.
+// buildQuery writes arguments the way the firmware reads them, and refuses what it would refuse.
 func buildQuery(args map[string]string) (string, error) {
 	if len(args) > maxArgs {
 		return "", errors.New("too many arguments")
@@ -156,10 +155,11 @@ func buildQuery(args map[string]string) (string, error) {
 		if !validArgName.MatchString(name) {
 			return "", errors.New("an argument has an invalid name")
 		}
-		if unsendable.MatchString(value) {
-			return "", fmt.Errorf("the device cannot take some of the characters in %s", name)
+		if strings.ContainsFunc(value, unicode.IsControl) {
+			return "", fmt.Errorf("the device cannot take control characters, and %s has some", name)
 		}
-		pairs = append(pairs, name+"="+value)
+		// QueryEscape writes + for a space, but to the firmware that is a plus. A plus in the value is %2B by now.
+		pairs = append(pairs, name+"="+strings.ReplaceAll(url.QueryEscape(value), "+", "%20"))
 	}
 	slices.Sort(pairs)
 	query := strings.Join(pairs, "&")

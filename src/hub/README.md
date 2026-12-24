@@ -38,6 +38,8 @@ The API is in [the README of the UI](../ui/README.md#hub-api). The hub is not a 
 - Only `schema/v2`, `version`, `uname`, `uptime`, `sysinfo`, and commands below `api/`. Not `reset` and `die`.
 - It builds the request to the device itself, from checked parts. Headers and cookies of the browser are not passed on,
   redirects are not followed, and an answer that is not JSON is not passed back.
+- Arguments are percent-encoded for the device. Control characters are refused, and so is more than 500 bytes after the
+  encoding.
 - 10 seconds for a request, two at a time for a device, 4 KiB of arguments, 256 KiB of answer.
 
 ## Security

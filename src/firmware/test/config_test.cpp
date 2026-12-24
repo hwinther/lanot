@@ -4,10 +4,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <vector>
 
 #include "check.hpp"
-#include "fakes.hpp"
+#include "fake_devices.hpp"
+#include "lanot/lanot_drivers.h"
 #include "lanot/lanot_net.h"
 #include "prometheus_ota/update_rules.hpp"
 
@@ -59,8 +61,9 @@ bool parse(const ConfFile& file, T& target) {
   return false;
 }
 
-// Every device has to start on every board. When a device comes that needs a certain board, this needs a list.
-void test_device(const ConfFile& file, const std::vector<ConfFile>& boards) {
+// Every device has to start on every board, with nothing connected and with everything. When a device comes that needs a
+// certain board, this needs a list.
+void test_device(const ConfFile& file, const std::vector<ConfFile>& boards, bool connected) {
   static DeviceConfig config;
   if (!parse(file, config)) return;
   const char* name = config.get("device");
@@ -73,13 +76,16 @@ void test_device(const ConfFile& file, const std::vector<ConfFile>& boards) {
     static BoardProfile board;
     if (!parse(board_file, board)) continue;
     static FakePlatform platform;
-    static FakeHal hal;
+    FakeHal hal;
+    std::unique_ptr<Breadboard> breadboard;
+    if (connected) breadboard = std::make_unique<Breadboard>(hal);
     platform.logged.clear();
     core_init(&platform, &hal);
     Node root("Test");
     ModuleManager modules(root);
     modules.load(config, board);
     for (const std::string& message : platform.logged) {
+      if (!connected && message.compare(0, 14, "not connected:") == 0) continue;
       check::that(false, file.path.c_str(), 0, message + ", on " + board.name());
     }
     // Of two commands with the same key only one is left, for example because two modules have the same prefix
@@ -103,6 +109,7 @@ int main(int argc, char** argv) {
   lanot_register_builtin_modules();
   CHECK_EQ(lanot_net_register(), LANOT_OK);
   CHECK_EQ(lanot_ota_register(), LANOT_OK);
+  CHECK_EQ(lanot_drivers_register(), LANOT_OK);
 
   const std::vector<ConfFile> boards = conf_files(firmware / "boards");
   CHECK(!boards.empty());
@@ -116,7 +123,8 @@ int main(int argc, char** argv) {
   for (const fs::directory_entry& entry : fs::directory_iterator(firmware / "devices")) {
     if (!entry.is_directory()) continue;
     for (const ConfFile& file : conf_files(entry.path())) {
-      test_device(file, boards);
+      test_device(file, boards, false);
+      test_device(file, boards, true);
       ++devices;
     }
   }

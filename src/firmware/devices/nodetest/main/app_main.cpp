@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "lanot/lanot_drivers.h"
 #include "lanot/lanot_net.h"
 #include "lanot/lanot_ota.h"
 #include "nvs_flash.h"
@@ -59,6 +60,7 @@ static void start_core(Device &device)
     ESP_ERROR_CHECK(lanot_register_builtin_modules());
     ESP_ERROR_CHECK(lanot_net_register());
     ESP_ERROR_CHECK(lanot_ota_register());
+    ESP_ERROR_CHECK(lanot_drivers_register());
 
     prometheus::ConfigError error = {};
     if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
