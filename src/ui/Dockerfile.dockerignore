@@ -1,0 +1,5 @@
+*
+!src/ui
+src/ui/node_modules
+src/ui/dist
+!src/firmware/components
