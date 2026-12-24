@@ -68,14 +68,13 @@ class SimHal final : public Hal {
     *value = static_cast<int32_t>(2048 + 900 * std::sin(seconds() / 20 + gpio));
     return LANOT_OK;
   }
-
   void delay_ms(uint32_t milliseconds) override {
-    const timespec time = {static_cast<time_t>(milliseconds / 1000), static_cast<long>(milliseconds % 1000) * 1000000};
-    nanosleep(&time, nullptr);
+    const timespec pause = {static_cast<time_t>(milliseconds / 1000), static_cast<long>(milliseconds % 1000) * 1000000L};
+    nanosleep(&pause, nullptr);
   }
   uint32_t millis() override { return static_cast<uint32_t>(seconds() * 1000); }
 
-  // No buses: the modules below make up their values
+  // The simulated device has no buses: nothing in its configuration uses one.
   lanot_err_t i2c_open(int, int, int) override { return LANOT_ERR_NOT_SUPPORTED; }
   lanot_err_t i2c_probe(int, uint8_t, uint32_t) override { return LANOT_ERR_NOT_SUPPORTED; }
   lanot_err_t i2c_transfer(const lanot_i2c_t&, const uint8_t*, size_t, uint8_t*, size_t, uint32_t) override {
