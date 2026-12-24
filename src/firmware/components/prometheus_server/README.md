@@ -68,7 +68,7 @@ The task of the servers is watched by the task watchdog: a command that takes lo
 - TCP clients are limited in number. In Python they are not, and one that never closes stays forever.
 - A datagram over the limit is dropped; Python cuts it at 500 bytes and runs what is left.
 - Kept the same: a command whose arguments are not valid UTF-8 is dropped without an answer, as in the Python version
-  since #34. Before that the Python server stopped.
+  with #34. Without that fix the Python server stops.
 - A frame split over datagrams has to be complete within 10 seconds.
 
 Kept, because the generated clients depend on it:
