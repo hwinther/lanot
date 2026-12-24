@@ -1,0 +1,140 @@
+command z Quirks root alpha silent
+command die Quirks root die reply
+command a Plain root.plain first reply
+command l0 Led root.led2 off silent
+command l1 Led root.led2 on silent
+command lv Led root.led2 value reply
+command x0 Led root.led4 off silent
+command x1 Led root.led4 on silent
+command xv Led root.led4 value reply
+command xc RgbLed root.rgb3 colour reply
+command wc RgbLed root.rgb2 colour reply
+command v Digital root.bare2 value reply
+command uptime Plain root.plain shadowed reply
+command hp Hub root.hub poke silent
+command ip Hub root.hub.inner poke silent
+command jr Adc root.hub.inner.adc read reply
+command qr Adc root.hub.root read reply
+command sp Hub root.subroot poke silent
+command nr Adc root.subroot.a read reply
+command mr Adc root.suba read reply
+command ov Digital root.root value reply
+command kv Digital root.again value reply
+command z0 Led root.last off silent
+command z1 Led root.last on silent
+command zv Led root.last value reply
+url api/alpha z
+url api/die die
+url api/plain/first a
+url api/led2/off l0
+url api/led2/on l1
+url api/led2/value lv
+url api/led4/off x0
+url api/led4/on x1
+url api/led4/value xv
+url api/rgb3/colour xc
+url api/rgb2/colour wc
+url api/bare2/value v
+url api/plain/shadowed uptime
+url api/hub/poke hp
+url api/hub/inner/poke ip
+url api/hub/inner/adc/read jr
+url api/hub/root/read qr
+url api/subroot/poke sp
+url api/subroot/a/read nr
+url api/suba/read mr
+url api/root/value ov
+url api/again/value kv
+url api/last/off z0
+url api/last/on z1
+url api/last/value zv
+udp cap\r\n
+  < z die a l0 l1 lv x0 x1 xv xc wc v uptime hp ip jr qr sp nr mr ov kv z0 z1 zv\r\n
+udp uname\r\n
+  < esp32 Quirks 1.2.0 v1.2-3-gabc Test board MicroPython\r\n
+udp version\r\n
+  < 1.2.3/4.5.6\r\n
+udp sysinfo\r\n
+  < 1.30MB vfs free, 96.45KB mem free\r\n
+udp uptime\r\n
+  < 4242 seconds\r\n
+udp nosuchcommand\r\n
+  <
+udp \r\n
+  <
+udp die\r\n
+  < a registered command comes before die and reset\r\n
+udp reset\r\n
+  < ok\r\n
+udp a\r\n
+  < plain\r\n
+udp z\r\n
+  <
+udp v\r\n
+  < True\r\n
+udp xv\r\n
+  < False\r\n
+udp x1\r\n
+  <
+udp xv\r\n
+  < True\r\n
+udp lv\r\n
+  < True\r\n
+udp lv\rvalue=false\n
+  < False\r\n
+udp lv\r\n
+  < False\r\n
+udp xc\r\n
+  < red\r\n
+udp wc\r\n
+  < red\r\n
+udp jr\r\n
+  < 0\r\n
+udp kv\r\n
+  < False\r\n
+udp g1\r\n
+  <
+udp hp\r\n
+  <
+http
+  < 404
+http schema
+  < 200 {"root": {"methods": {"alpha": "api/alpha", "die": "api/die", "value": "api/root/value"}, "class": "Quirks", "path": "root"}, "plain": {"methods": {"first": "api/plain/first", "shadowed": "api/plain/shadowed"}, "class": "Plain", "path": "root.plain"}, "led2": {"methods": {"off": "api/led2/off", "on": "api/led2/on", "value": "api/led2/value"}, "class": "Led", "path": "root.led2"}, "led4": {"methods": {"off": "api/led4/off", "on": "api/led4/on", "value": "api/led4/value"}, "class": "Led", "path": "root.led4"}, "rgb3": {"methods": {"colour": "api/rgb3/colour"}, "class": "RgbLed", "path": "root.rgb3"}, "rgb2": {"methods": {"colour": "api/rgb2/colour"}, "class": "RgbLed", "path": "root.rgb2"}, "bare2": {"methods": {"value": "api/bare2/value"}, "class": "Digital", "path": "root.bare2"}, "hub": {"methods": {"poke": "api/hub/poke"}, "class": "Hub", "path": "root.hub"}, "hub.inner": {"methods": {"poke": "api/hub/inner/poke"}, "class": "Hub", "path": "root.hub.inner"}, "hub.inner.adc": {"methods": {"read": "api/hub/inner/adc/read"}, "class": "Adc", "path": "root.hub.inner.adc"}, "hub.root": {"methods": {"read": "api/hub/root/read"}, "class": "Adc", "path": "root.hub.root"}, "subroot": {"methods": {"poke": "api/subroot/poke"}, "class": "Hub", "path": "root.subroot"}, "suba": {"methods": {"read": "api/suba/read"}, "class": "Adc", "path": "root.subroot.a"}, "again": {"methods": {"value": "api/again/value"}, "class": "Digital", "path": "root.again"}, "last": {"methods": {"off": "api/last/off", "on": "api/last/on", "value": "api/last/value"}, "class": "Led", "path": "root.last"}}
+http schemauri
+  < 200 ["api/alpha", "api/die", "api/plain/first", "api/led2/off", "api/led2/on", "api/led2/value", "api/led4/off", "api/led4/on", "api/led4/value", "api/rgb3/colour", "api/rgb2/colour", "api/bare2/value", "api/plain/shadowed", "api/hub/poke", "api/hub/inner/poke", "api/hub/inner/adc/read", "api/hub/root/read", "api/subroot/poke", "api/subroot/a/read", "api/suba/read", "api/root/value", "api/again/value", "api/last/off", "api/last/on", "api/last/value"]
+http schema?callback=jQuery1_2
+  < 200 jQuery1_2({"root": {"methods": {"alpha": "api/alpha", "die": "api/die", "value": "api/root/value"}, "class": "Quirks", "path": "root"}, "plain": {"methods": {"first": "api/plain/first", "shadowed": "api/plain/shadowed"}, "class": "Plain", "path": "root.plain"}, "led2": {"methods": {"off": "api/led2/off", "on": "api/led2/on", "value": "api/led2/value"}, "class": "Led", "path": "root.led2"}, "led4": {"methods": {"off": "api/led4/off", "on": "api/led4/on", "value": "api/led4/value"}, "class": "Led", "path": "root.led4"}, "rgb3": {"methods": {"colour": "api/rgb3/colour"}, "class": "RgbLed", "path": "root.rgb3"}, "rgb2": {"methods": {"colour": "api/rgb2/colour"}, "class": "RgbLed", "path": "root.rgb2"}, "bare2": {"methods": {"value": "api/bare2/value"}, "class": "Digital", "path": "root.bare2"}, "hub": {"methods": {"poke": "api/hub/poke"}, "class": "Hub", "path": "root.hub"}, "hub.inner": {"methods": {"poke": "api/hub/inner/poke"}, "class": "Hub", "path": "root.hub.inner"}, "hub.inner.adc": {"methods": {"read": "api/hub/inner/adc/read"}, "class": "Adc", "path": "root.hub.inner.adc"}, "hub.root": {"methods": {"read": "api/hub/root/read"}, "class": "Adc", "path": "root.hub.root"}, "subroot": {"methods": {"poke": "api/subroot/poke"}, "class": "Hub", "path": "root.subroot"}, "suba": {"methods": {"read": "api/suba/read"}, "class": "Adc", "path": "root.subroot.a"}, "again": {"methods": {"value": "api/again/value"}, "class": "Digital", "path": "root.again"}, "last": {"methods": {"off": "api/last/off", "on": "api/last/on", "value": "api/last/value"}, "class": "Led", "path": "root.last"}})
+http schemauri?callback=cb&_=1
+  < 200 cb(["api/alpha", "api/die", "api/plain/first", "api/led2/off", "api/led2/on", "api/led2/value", "api/led4/off", "api/led4/on", "api/led4/value", "api/rgb3/colour", "api/rgb2/colour", "api/bare2/value", "api/plain/shadowed", "api/hub/poke", "api/hub/inner/poke", "api/hub/inner/adc/read", "api/hub/root/read", "api/subroot/poke", "api/subroot/a/read", "api/suba/read", "api/root/value", "api/again/value", "api/last/off", "api/last/on", "api/last/value"])
+http cap
+  < 200 {"value": "z die a l0 l1 lv x0 x1 xv xc wc v uptime hp ip jr qr sp nr mr ov kv z0 z1 zv"}
+http version
+  < 200 {"value": "1.2.3/4.5.6"}
+http uptime?callback=cb
+  < 200 cb({"value": "4242 seconds"})
+http nosuch
+  < 404
+http api/nosuch/value
+  < 404
+http api
+  < 404
+http API/x
+  < 404
+http api/led1/value
+  < 404
+http api/led2/value
+  < 200 {"value": false}
+http api/plain/first
+  < 200 {"value": "plain"}
+http api/plain/shadowed
+  < 200 {"value": "4242 seconds"}
+http api/zeta
+  < 404
+http api/alpha
+  < 200 {"value": null}
+http api/hub/inner/adc/read
+  < 200 {"value": 0}
+http api/root/value
+  < 200 {"value": false}
+http api/hub/root/read
+  < 200 {"value": 0}

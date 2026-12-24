@@ -1,0 +1,72 @@
+command ar Adc root.adc1 read reply
+command sst SSD1306 root.ssd text reply
+command dsv DS1307 root.ds1307 value reply
+command ccv Ccs811 root.ccs811 value reply
+command adv ADS1115 root.ads read reply
+command nadi NanoI2C root.nano digital_in reply
+command nado NanoI2C root.nano digital_out silent
+command naii NanoI2C root.nano infrain reply
+command naio NanoI2C root.nano infraout silent
+command bmv Bmp280 root.bmp280 value reply
+command hdv Hdc1080 root.hdc1080 value reply
+command dh Dht11 root.dht11 humidity reply
+command dm Dht11 root.dht11 measure silent
+command dt Dht11 root.dht11 temperature reply
+command dv Dht11 root.dht11 value reply
+url api/adc1/read ar
+url api/ssd/text sst
+url api/ds1307/value dsv
+url api/ccs811/value ccv
+url api/ads/read adv
+url api/nano/digital_in nadi
+url api/nano/digital_out nado
+url api/nano/infrain naii
+url api/nano/infraout naio
+url api/bmp280/value bmv
+url api/hdc1080/value hdv
+url api/dht11/humidity dh
+url api/dht11/measure dm
+url api/dht11/temperature dt
+url api/dht11/value dv
+udp cap\r\n
+  < ar sst dsv ccv adv nadi nado naii naio bmv hdv dh dm dt dv\r\n
+udp uname\r\n
+  < esp32 NodeTest 1.2.0 v1.2-3-gabc Test board MicroPython\r\n
+udp version\r\n
+  < 1.2.3/4.5.6\r\n
+udp sysinfo\r\n
+  < 1.30MB vfs free, 96.45KB mem free\r\n
+udp uptime\r\n
+  < 4242 seconds\r\n
+udp nosuchcommand\r\n
+  <
+udp \r\n
+  <
+udp die\r\n
+  < ok\r\n
+udp reset\r\n
+  < ok\r\n
+http
+  < 404
+http schema
+  < 200 {"adc1": {"methods": {"read": "api/adc1/read"}, "class": "Adc", "path": "root.adc1"}, "ssd": {"methods": {"text": "api/ssd/text"}, "class": "SSD1306", "path": "root.ssd"}, "ds1307": {"methods": {"value": "api/ds1307/value"}, "class": "DS1307", "path": "root.ds1307"}, "ccs811": {"methods": {"value": "api/ccs811/value"}, "class": "Ccs811", "path": "root.ccs811"}, "ads": {"methods": {"read": "api/ads/read"}, "class": "ADS1115", "path": "root.ads"}, "nano": {"methods": {"digital_in": "api/nano/digital_in", "digital_out": "api/nano/digital_out", "infrain": "api/nano/infrain", "infraout": "api/nano/infraout"}, "class": "NanoI2C", "path": "root.nano"}, "bmp280": {"methods": {"value": "api/bmp280/value"}, "class": "Bmp280", "path": "root.bmp280"}, "hdc1080": {"methods": {"value": "api/hdc1080/value"}, "class": "Hdc1080", "path": "root.hdc1080"}, "dht11": {"methods": {"humidity": "api/dht11/humidity", "measure": "api/dht11/measure", "temperature": "api/dht11/temperature", "value": "api/dht11/value"}, "class": "Dht11", "path": "root.dht11"}}
+http schemauri
+  < 200 ["api/adc1/read", "api/ssd/text", "api/ds1307/value", "api/ccs811/value", "api/ads/read", "api/nano/digital_in", "api/nano/digital_out", "api/nano/infrain", "api/nano/infraout", "api/bmp280/value", "api/hdc1080/value", "api/dht11/humidity", "api/dht11/measure", "api/dht11/temperature", "api/dht11/value"]
+http schema?callback=jQuery1_2
+  < 200 jQuery1_2({"adc1": {"methods": {"read": "api/adc1/read"}, "class": "Adc", "path": "root.adc1"}, "ssd": {"methods": {"text": "api/ssd/text"}, "class": "SSD1306", "path": "root.ssd"}, "ds1307": {"methods": {"value": "api/ds1307/value"}, "class": "DS1307", "path": "root.ds1307"}, "ccs811": {"methods": {"value": "api/ccs811/value"}, "class": "Ccs811", "path": "root.ccs811"}, "ads": {"methods": {"read": "api/ads/read"}, "class": "ADS1115", "path": "root.ads"}, "nano": {"methods": {"digital_in": "api/nano/digital_in", "digital_out": "api/nano/digital_out", "infrain": "api/nano/infrain", "infraout": "api/nano/infraout"}, "class": "NanoI2C", "path": "root.nano"}, "bmp280": {"methods": {"value": "api/bmp280/value"}, "class": "Bmp280", "path": "root.bmp280"}, "hdc1080": {"methods": {"value": "api/hdc1080/value"}, "class": "Hdc1080", "path": "root.hdc1080"}, "dht11": {"methods": {"humidity": "api/dht11/humidity", "measure": "api/dht11/measure", "temperature": "api/dht11/temperature", "value": "api/dht11/value"}, "class": "Dht11", "path": "root.dht11"}})
+http schemauri?callback=cb&_=1
+  < 200 cb(["api/adc1/read", "api/ssd/text", "api/ds1307/value", "api/ccs811/value", "api/ads/read", "api/nano/digital_in", "api/nano/digital_out", "api/nano/infrain", "api/nano/infraout", "api/bmp280/value", "api/hdc1080/value", "api/dht11/humidity", "api/dht11/measure", "api/dht11/temperature", "api/dht11/value"])
+http cap
+  < 200 {"value": "ar sst dsv ccv adv nadi nado naii naio bmv hdv dh dm dt dv"}
+http version
+  < 200 {"value": "1.2.3/4.5.6"}
+http uptime?callback=cb
+  < 200 cb({"value": "4242 seconds"})
+http nosuch
+  < 404
+http api/nosuch/value
+  < 404
+http api
+  < 404
+http API/x
+  < 404
