@@ -81,6 +81,41 @@ lanot_err_t driver_args_int(const lanot_args_t *args, const char *key, int32_t m
     return optional_int(err, number, min, max, value);
 }
 
+size_t driver_format_fixed(char *text, int64_t numerator, int64_t denominator, int decimals) {
+    uint64_t value = numerator < 0 ? 0 - (uint64_t)numerator : (uint64_t)numerator;
+    const uint64_t divisor = (uint64_t)denominator;
+    for (int i = 0; i < decimals; ++i) {
+        value *= 10;
+    }
+    const uint64_t rest = value % divisor;
+    value /= divisor;
+    /* to the nearest, and to the even one when it is exactly between two */
+    if (rest > divisor - rest || (rest == divisor - rest && (value & 1) != 0)) {
+        ++value;
+    }
+    char digits[DRIVER_FIXED_SIZE];
+    size_t count = 0;
+    do {
+        digits[count++] = (char)('0' + value % 10);
+        value /= 10;
+        if ((int)count == decimals) {
+            digits[count++] = '.';
+            if (value == 0) {
+                digits[count++] = '0';
+            }
+        }
+    } while (value != 0 || (int)count < decimals);
+    size_t length = 0;
+    if (numerator < 0) {
+        text[length++] = '-';
+    }
+    while (count > 0) {
+        text[length++] = digits[--count];
+    }
+    text[length] = '\0';
+    return length;
+}
+
 void driver_draw_text(const char *text, int32_t x, int32_t y, int width, int height, driver_pixel_t set, void *ctx) {
     /* 64 bits, because a client can ask for any position */
     int64_t left = x;

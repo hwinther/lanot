@@ -3,8 +3,6 @@
  *
  * Registers and formulas from the Texas Instruments HDC1080 datasheet (SNAS672).
  */
-#include <stdio.h>
-
 #include "driver.h"
 
 enum {
@@ -34,9 +32,11 @@ static lanot_err_t hdc1080_value(lanot_node_t *node, const lanot_args_t *args, l
     if (err != LANOT_OK) {
         return err;
     }
-    char text[40];
-    snprintf(text, sizeof text, "%f %f", (data[0] << 8 | data[1]) / 65536.0 * 165.0 - 40,
-             (data[2] << 8 | data[3]) / 65536.0 * 100.0);
+    /* raw / 65536 * 165 - 40 degrees, and raw / 65536 * 100 percent */
+    char text[2 * DRIVER_FIXED_SIZE];
+    size_t length = driver_format_fixed(text, (data[0] << 8 | data[1]) * INT64_C(165) - 40 * 65536, 65536, 6);
+    text[length++] = ' ';
+    driver_format_fixed(text + length, (data[2] << 8 | data[3]) * INT64_C(100), 65536, 6);
     lanot_reply_str(reply, text);
     return LANOT_OK;
 }

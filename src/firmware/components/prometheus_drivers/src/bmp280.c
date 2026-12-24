@@ -5,7 +5,6 @@
  * and 8.2. The settings are those of the bmp280.py that the Python version uses.
  */
 #include <math.h>
-#include <stdio.h>
 
 #include "driver.h"
 
@@ -79,8 +78,12 @@ static lanot_err_t bmp280_value(lanot_node_t *node, const lanot_args_t *args, la
         return LANOT_FAIL;
     }
     const double altitude = 44330 * (1 - pow(pressure / 101325.0, 1 / 5.255));
-    char text[64];
-    snprintf(text, sizeof text, "%f %f %f", temperature / 100.0, (double)pressure, altitude);
+    char text[3 * DRIVER_FIXED_SIZE];
+    size_t length = driver_format_fixed(text, temperature, 100, 6);
+    text[length++] = ' ';
+    length += driver_format_fixed(text + length, pressure, 1, 6);
+    text[length++] = ' ';
+    driver_format_fixed(text + length, llrint(altitude * 1e6), 1000000, 6);
     lanot_reply_str(reply, text);
     return LANOT_OK;
 }

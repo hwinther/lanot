@@ -1,10 +1,15 @@
 // The drivers on fake buses. The expected answers come from the datasheets and from reading the MicroPython drivers in
 // src/core/prometheus; they were not recorded from the Python version. golden_test compares names and URLs with it.
+#include <cstring>
 #include <memory>
 
 #include "check.hpp"
 #include "fake_devices.hpp"
 #include "lanot/lanot_drivers.h"
+
+extern "C" {
+#include "../components/prometheus_drivers/src/driver.h"
+}
 
 using namespace prometheus;
 
@@ -50,6 +55,34 @@ class Rig {
   Dispatcher dispatcher;
   FrameParser parser;
 };
+
+// The same digits as printf, whose floating point is right on the host.
+void test_format() {
+  const auto fixed = [](int64_t numerator, int64_t denominator, int decimals) {
+    char text[DRIVER_FIXED_SIZE];
+    const size_t length = driver_format_fixed(text, numerator, denominator, decimals);
+    CHECK_EQ(length, strlen(text));
+    return std::string(text);
+  };
+  const auto same = [&](int64_t numerator, int64_t denominator, int decimals) {
+    char expected[64];
+    snprintf(expected, sizeof expected, "%.*f", decimals,
+             static_cast<double>(numerator) / static_cast<double>(denominator));
+    CHECK_STR(fixed(numerator, denominator, decimals), expected);
+  };
+  for (int raw = 0; raw < 65536; raw += 7) {
+    same(raw * INT64_C(165) - 40 * 65536, 65536, 6);  // HDC1080: exact as a double too
+    same(raw * INT64_C(100), 65536, 6);
+    same(raw - 32768, 16, 4);  // DS18B20
+    same(raw - 32768, 16, 2);  // often exactly between two
+  }
+  CHECK_STR(fixed(0, 1, 0), "0");
+  CHECK_STR(fixed(0, 10, 1), "0.0");
+  CHECK_STR(fixed(-5, 10, 1), "-0.5");
+  CHECK_STR(fixed(100, 1, 6), "100.000000");
+  CHECK_STR(fixed(1, 1000000, 6), "0.000001");
+  CHECK_STR(fixed(999999, 1000000, 2), "1.00");
+}
 
 void test_ssd1306() {
   Rig rig("[SSD1306 ssd]\nprefix = ss\n");
@@ -374,6 +407,7 @@ int main() {
   FakeHal hal;
   core_init(&platform, &hal);
   CHECK_EQ(lanot_drivers_register(), LANOT_OK);
+  test_format();
   test_ssd1306();
   test_dht();
   test_ds18x20();

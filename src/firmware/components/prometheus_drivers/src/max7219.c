@@ -16,7 +16,6 @@ enum {
     REG_SCAN_LIMIT = 11,
     REG_RUNNING = 12,
     REG_TEST = 15,
-    MAX_COUNT = 32,
 };
 
 typedef struct {
@@ -160,7 +159,7 @@ static lanot_err_t max7219_probe(const lanot_config_t *cfg, lanot_node_t *parent
         }
     }
     int32_t count = 4;
-    lanot_err_t err = driver_config_int(cfg, "count", 1, MAX_COUNT, &count);
+    lanot_err_t err = driver_config_int(cfg, "count", 1, LANOT_MAX7219_MAX_COUNT, &count);
     if (err != LANOT_OK) {
         return err;
     }

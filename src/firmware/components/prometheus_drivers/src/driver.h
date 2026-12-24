@@ -4,6 +4,17 @@
 
 #include "lanot/lanot_core.h"
 
+/* What a small chip may want less of. Each can be replaced with a compile definition. */
+#ifndef LANOT_DS18X20_MAX_DEVICES
+#define LANOT_DS18X20_MAX_DEVICES 8 /* 8 bytes each in the node, and 28 on the stack during a command */
+#endif
+#ifndef LANOT_NEOPIXEL_MAX_COUNT
+#define LANOT_NEOPIXEL_MAX_COUNT 1024 /* the highest `count`; 3 bytes each on the heap for those that are configured */
+#endif
+#ifndef LANOT_MAX7219_MAX_COUNT
+#define LANOT_MAX7219_MAX_COUNT 32 /* the highest `count`; 8 bytes each, in the same way */
+#endif
+
 #define DRIVER_CELSIUS "\xc2\xb0" "C" /* two strings, or the C would belong to the number before it */
 
 extern const lanot_module_t lanot_ads1115_module;
@@ -34,6 +45,14 @@ lanot_err_t driver_i2c_read_register(const lanot_i2c_t *device, uint8_t reg, uin
 /* An optional integer option or argument: *value is left alone when it is missing, and has to be within the limits. */
 lanot_err_t driver_config_int(const lanot_config_t *cfg, const char *key, int32_t min, int32_t max, int32_t *value);
 lanot_err_t driver_args_int(const lanot_args_t *args, const char *key, int32_t min, int32_t max, int32_t *value);
+
+/*
+ * Writes numerator / denominator with a fixed number of decimals, as %.*f does with the same value, and returns the
+ * length. With integers, because the printf of some chips has no floating point. The denominator is positive, and the
+ * numerator times 10^decimals has to fit in 63 bits. DRIVER_FIXED_SIZE is enough for any result.
+ */
+#define DRIVER_FIXED_SIZE 32
+size_t driver_format_fixed(char *text, int64_t numerator, int64_t denominator, int decimals);
 
 /*
  * Text as FrameBuffer.text() in MicroPython draws it: characters of 8 by 8 pixels, with (x, y) at the top left. What

@@ -105,26 +105,7 @@ static lanot_err_t dht_humidity(lanot_node_t *node, const lanot_args_t *args, la
 }
 
 static size_t format_tenths(const dht_t *dht, int tenths, char *text) {
-    char digits[8];
-    size_t count = 0;
-    size_t length = 0;
-    unsigned value = (unsigned)(tenths < 0 ? -tenths : tenths);
-    if (dht->dht22) {
-        digits[count++] = (char)('0' + value % 10);
-        digits[count++] = '.';
-    }
-    value /= 10;
-    do {
-        digits[count++] = (char)('0' + value % 10);
-        value /= 10;
-    } while (value != 0);
-    if (tenths < 0) {
-        text[length++] = '-';
-    }
-    while (count > 0) {
-        text[length++] = digits[--count];
-    }
-    return length;
+    return driver_format_fixed(text, tenths, 10, dht->dht22 ? 1 : 0);
 }
 
 /* Temperature and humidity, for example 23c40. */
@@ -135,11 +116,10 @@ static lanot_err_t dht_value(lanot_node_t *node, const lanot_args_t *args, lanot
         lanot_reply_str(reply, "timeout");
         return LANOT_OK;
     }
-    char text[24];
+    char text[2 * DRIVER_FIXED_SIZE];
     size_t length = format_tenths(dht, temperature_of(dht), text);
     text[length++] = 'c';
-    length += format_tenths(dht, humidity_of(dht), text + length);
-    text[length] = '\0';
+    format_tenths(dht, humidity_of(dht), text + length);
     lanot_reply_str(reply, text);
     return LANOT_OK;
 }

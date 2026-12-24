@@ -3,13 +3,12 @@
  *
  * Commands and scratchpad layout from the Maxim DS18B20 and DS18S20 datasheets.
  */
-#include <stdio.h>
 #include <string.h>
 
 #include "driver.h"
 
 enum {
-    MAX_DEVICES = 8,
+    MAX_DEVICES = LANOT_DS18X20_MAX_DEVICES,
     SKIP_ROM = 0xcc,
     MATCH_ROM = 0x55,
     CONVERT = 0x44,
@@ -50,7 +49,8 @@ static lanot_err_t convert(int gpio) {
     return err == LANOT_OK ? lanot_onewire_write(gpio, command, sizeof command) : err;
 }
 
-static lanot_err_t read_temperature(int gpio, const uint8_t rom[8], double *celsius) {
+/* *numerator / *denominator degrees */
+static lanot_err_t read_temperature(int gpio, const uint8_t rom[8], int32_t *numerator, int32_t *denominator) {
     uint8_t command[10] = {MATCH_ROM};
     memcpy(command + 1, rom, 8);
     command[9] = READ_SCRATCHPAD;
@@ -74,11 +74,14 @@ static lanot_err_t read_temperature(int gpio, const uint8_t rom[8], double *cels
         if (data[7] == 0) {
             return LANOT_FAIL;
         }
-        /* half degrees, and the rest of the last one from the counter, as the datasheet describes */
+        /* half degrees, and the rest of the last one from the counter, as the datasheet describes:
+         * whole - 0.25 + (per degree - remaining) / per degree */
         const int whole = (raw - (raw & 1)) / 2;
-        *celsius = whole - 0.25 + (double)(data[7] - data[6]) / data[7];
+        *numerator = (4 * whole - 1) * data[7] + 4 * (data[7] - data[6]);
+        *denominator = 4 * data[7];
     } else {
-        *celsius = raw / 16.0;
+        *numerator = raw;
+        *denominator = 16;
     }
     return LANOT_OK;
 }
@@ -87,14 +90,18 @@ static lanot_err_t read_temperature(int gpio, const uint8_t rom[8], double *cels
 static lanot_err_t ds18x20_value(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
     (void)args;
     const ds18x20_t *line = (const ds18x20_t *)lanot_node_ctx(node);
-    char text[MAX_DEVICES * 12];
+    char text[MAX_DEVICES * 12 + DRIVER_FIXED_SIZE];
     size_t length = 0;
     if (convert(line->gpio) == LANOT_OK) {
         lanot_delay_ms(CONVERSION_MS);
         for (size_t i = 0; i < line->count; ++i) {
-            double celsius = 0;
-            if (read_temperature(line->gpio, line->roms[i], &celsius) == LANOT_OK) {
-                length += (size_t)snprintf(text + length, sizeof text - length, length > 0 ? ",%.4f" : "%.4f", celsius);
+            int32_t numerator = 0;
+            int32_t denominator = 1;
+            if (read_temperature(line->gpio, line->roms[i], &numerator, &denominator) == LANOT_OK) {
+                if (length > 0) {
+                    text[length++] = ',';
+                }
+                length += driver_format_fixed(text + length, numerator, denominator, 4);
             }
         }
     }

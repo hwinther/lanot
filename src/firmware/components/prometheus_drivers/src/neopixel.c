@@ -69,7 +69,7 @@ static lanot_err_t neopixel_probe(const lanot_config_t *cfg, lanot_node_t *paren
     int32_t count = 1;
     lanot_err_t err = lanot_config_pin(cfg, "pin", &gpio);
     if (err == LANOT_OK) {
-        err = driver_config_int(cfg, "count", 1, 1024, &count);
+        err = driver_config_int(cfg, "count", 1, LANOT_NEOPIXEL_MAX_COUNT, &count);
     }
     if (err != LANOT_OK) {
         return err;

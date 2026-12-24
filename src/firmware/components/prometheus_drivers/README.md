@@ -35,6 +35,15 @@ Nothing answers from NeoPixel and MAX7219, so they always start, and are off in 
 - ADS1115 measures at 128 samples per second instead of 8, so four channels take about 40 ms instead of half a second.
 - The font has the same size but is not the same. A letter outside ASCII becomes one box for each of its bytes.
 
+## Small chips
+
+- `LANOT_DS18X20_MAX_DEVICES`, `LANOT_NEOPIXEL_MAX_COUNT` and `LANOT_MAX7219_MAX_COUNT` can be set as compile definitions,
+  see `src/driver.h`. Memory for displays and LEDs is on the heap and follows the configuration: 1 kB for a display of
+  128 by 64, 3 bytes for each LED. A DHT needs 192 bytes of stack for the pulses, which cannot be less.
+- Numbers with decimals are written with integers, by `driver_format_fixed`. `Dht22.temperature` and `humidity` use
+  `lanot_reply_float`. BMP280 needs `pow` for the altitude.
+- `printf` is used with `%d`, `%02d`, `%x`, `%02x`, `%s` and `%c` only, and never with `l` or floating point.
+
 ## Tested
 
 `src/firmware/test/drivers_test.cpp` runs the drivers on fake devices that were written from the datasheets, and
