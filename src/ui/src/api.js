@@ -11,13 +11,22 @@ export class ApiError extends Error {
   }
 }
 
-// The firmware does not decode URLs, and browsers encode these. So the device would show "a%20b" for "a b".
-// % and + are here because they would change meaning the day it does decode.
-const UNSENDABLE = /[^\x21-\x7e]|["#%&'+<>]/g;
+// As the hub. The firmware takes 512 bytes, counted after the encoding.
+const MAX_QUERY = 500;
 
-export function unsendable(text) {
-  const found = [...new Set(String(text).match(UNSENDABLE) ?? [])];
-  return found.map((c) => (c === " " ? "space" : c));
+// Arguments as the firmware decodes them. It takes + as a plus, so URLSearchParams, which writes + for a space, does
+// not fit. Throws for what the firmware refuses.
+export function encodeArgs(args) {
+  const pairs = Object.entries(args).map(([name, value]) => {
+    // Control characters, and halves of a surrogate pair, which have no encoding
+    if (/[\p{Cc}\p{Cs}]/u.test(name + value)) {
+      throw new ApiError("failed", "The device cannot take line breaks, tabs or other control characters");
+    }
+    return `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
+  });
+  const query = pairs.join("&");
+  if (query.length > MAX_QUERY) throw new ApiError("failed", "This is too long for the device");
+  return query;
 }
 
 // URLs come from the device. Without this check one could point at another device behind the same hub.
@@ -93,16 +102,12 @@ export class Device {
   // args: an object with strings. Through the hub a command is a POST, which other web sites cannot send.
   async call(url, args = {}, urgent = false) {
     if (!isCommandUrl(url)) throw new ApiError("failed", "The device described a command with an invalid address");
-    for (const [name, value] of Object.entries(args)) {
-      const bad = unsendable(name + value);
-      if (bad.length > 0) throw new ApiError("failed", `The device cannot take these characters: ${bad.join(" ")}`);
-    }
+    const query = encodeArgs(args); // checked here for the hub too, which encodes for itself
     if (this.viaHub) {
       const options = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) };
       return (await this.#queue.run(() => request(this.base + url, options, true), urgent)).value;
     }
-    const query = Object.entries(args).map(([name, value]) => `${name}=${value}`);
-    return (await this.#get(url + (query.length > 0 ? `?${query.join("&")}` : ""), urgent)).value;
+    return (await this.#get(url + (query === "" ? "" : `?${query}`), urgent)).value;
   }
 }
 

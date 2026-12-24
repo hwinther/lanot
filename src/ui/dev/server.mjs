@@ -107,7 +107,12 @@ const server = createServer((request, response) => {
   if (mode === "--hub") return send(response, 404, "");
   if (mode === "--device") return proxy(response, request.url);
   const query = url.search.slice(1);
-  const args = new Map(query === "" ? [] : query.split("&").map((pair) => pair.split("=")));
+  let args;
+  try {
+    args = new Map(query === "" ? [] : query.split("&").map((pair) => pair.split("=").map(decodeURIComponent)));
+  } catch {
+    return send(response, 400, "");
+  }
   const body = single.answer(path, args);
   send(response, body === null ? 404 : 200, body ?? "");
 });

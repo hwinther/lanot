@@ -131,8 +131,24 @@ func TestCommand(t *testing.T) {
 	h := start(t, config{}, d.Listener.Addr().String())
 	expect(t, do(h, "POST", base+"api/led/value", `{"value": "true", "a": "-1.5|x"}`), 200, `{"value": true}`)
 	expect(t, do(h, "POST", base+"api/led/on", `{}`), 200, "")
-	if d.asked() != "GET /api/led/value?a=-1.5|x&value=true,GET /api/led/on" {
+	if d.asked() != "GET /api/led/value?a=-1.5%7Cx&value=true,GET /api/led/on" {
 		t.Error(d.asked())
+	}
+}
+
+// The expected addresses are the ones that src/firmware/test/url_test.cpp and the README of the firmware's servers use.
+func TestArgumentsAreEncoded(t *testing.T) {
+	for value, want := range map[string]string{
+		"a b": "a%20b", "a+b": "a%2Bb", "x&b=1": "x%26b%3D1", "a%20b": "a%2520b", "#?/": "%23%3F%2F",
+		`\"<'`: "%22%3C%27", "blå bær": "bl%C3%A5%20b%C3%A6r", "€😀": "%E2%82%AC%F0%9F%98%80", "": "",
+		strings.Repeat("æ", 83): strings.Repeat("%C3%A6", 83),
+	} {
+		d := newDevice(t, answer(200, `{"value": null}`))
+		h := start(t, config{}, d.Listener.Addr().String())
+		expect(t, do(h, "POST", base+"api/d/text", `{"a": "`+value+`"}`), 200, "")
+		if d.asked() != "GET /api/d/text?a="+want {
+			t.Errorf("%q: the device got %s", value, d.asked())
+		}
 	}
 }
 
@@ -161,9 +177,12 @@ func TestRefused(t *testing.T) {
 		{"POST", base + "api/led/on", "", 400, nil},
 		{"POST", base + "api/led/on", `{"a": 1}`, 400, nil},
 		{"POST", base + "api/led/on", `{} {}`, 400, nil},
-		{"POST", base + "api/led/on", `{"a": "x&b=1"}`, 400, nil},
-		{"POST", base + "api/led/on", `{"a": "x y"}`, 400, nil},
 		{"POST", base + "api/led/on", `{"a": "x\r\ny"}`, 400, nil},
+		{"POST", base + "api/led/on", `{"a": "x\ty"}`, 400, nil},
+		{"POST", base + "api/led/on", `{"a": "\u0000"}`, 400, nil},
+		{"POST", base + "api/led/on", `{"a": "\u007f"}`, 400, nil},
+		{"POST", base + "api/led/on", `{"a": "\u0085"}`, 400, nil},
+		{"POST", base + "api/led/on", `{"a": "` + strings.Repeat("æ", 84) + `"}`, 400, nil},
 		{"POST", base + "api/led/on", `{"a&b": "x"}`, 400, nil},
 		{"POST", base + "api/led/on", many, 400, nil},
 		{"POST", base + "api/led/on", `{"a": "` + strings.Repeat("x", maxBody) + `"}`, 400, nil},
