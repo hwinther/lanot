@@ -70,8 +70,9 @@ That set is the ABI.
 src/firmware/
   components/
     prometheus_core/     node tree, command registry, frame parser (no ESP-IDF dependencies)
+    prometheus_platform_idf/  clock, reset, lock, GPIO, ADC and serial console on ESP-IDF
     prometheus_net/      WiFi STA/AP, provisioning, NVS configuration
-    prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080, USB serial console
+    prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080
     prometheus_drivers/  one file per driver, written against a small bus interface
     prometheus_ota/      OTA over TLS
   boards/                board profiles (logical pin names to GPIOs)
@@ -376,6 +377,11 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 - Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules
   (LittleFS), 48 KiB NVS, partition table at `0x10000`. To be confirmed
   before the first device is flashed, since the table cannot change over OTA.
+- The `nodetest` board profiles for ESP32-C6 and ESP32-S31 are placeholders. On
+  ESP32-S31 the ADC input range ends at 2 V, not 3.3 V, which the PCB track has
+  to account for.
+- CI builds the board profiles and the device configuration into the image but
+  does not parse them; a host test should.
 - Quirks kept for compatibility, to decide: `Led.value` only treats `true` as
   on, HTTP arguments are not URL-decoded, schema keys drop every `root.`.
 - `sslsocket.py`, `crypto.py` and `irc.py` in the MicroPython framework are
