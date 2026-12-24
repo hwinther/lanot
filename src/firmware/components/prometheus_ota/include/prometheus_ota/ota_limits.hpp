@@ -7,9 +7,10 @@
 #ifndef LANOT_OTA_MAX_URL
 #define LANOT_OTA_MAX_URL 256
 #endif
-// Pieces in which an image is read back for the checksum; on the stack.
+// Pieces in which an image is read back for the checksum; on the stack. Each piece can cost a tick or two, because the
+// task waits for the other core and the idle task then keeps the rest of the tick.
 #ifndef LANOT_OTA_VERIFY_CHUNK
-#define LANOT_OTA_VERIFY_CHUNK 512
+#define LANOT_OTA_VERIFY_CHUNK 2048
 #endif
 // The rest is only there while an update runs.
 #ifndef LANOT_OTA_RECEIVE_BUFFER

@@ -78,11 +78,18 @@ class PartitionReader : public ImageReader {
  public:
   explicit PartitionReader(const esp_partition_t* partition) : partition_(partition) {}
   bool read(size_t offset, void* buffer, size_t length) override {
+    // Every read stops the other core and the code in flash for a moment, and there are thousands in a row
+    if (offset / kPauseEvery != pause_) {
+      pause_ = offset / kPauseEvery;
+      vTaskDelay(1);
+    }
     return esp_partition_read(partition_, offset, buffer, length) == ESP_OK;
   }
 
  private:
+  static constexpr size_t kPauseEvery = 32 * 1024;
   const esp_partition_t* partition_;
+  size_t pause_ = 0;
 };
 
 class PsaCrypto : public Crypto {
@@ -237,6 +244,8 @@ const char* update(char (&text)[LANOT_OTA_ERROR_SIZE]) {
 void update_task(void*) {
   char text[LANOT_OTA_ERROR_SIZE];
   const char* error = update(text);
+  ESP_LOGI(kTag, "stack left %u, lowest free heap %" PRIu32, static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+           esp_get_minimum_free_heap_size());
   if (error == nullptr) {
     ESP_LOGW(kTag, "update installed, restarting");
     set_state(LANOT_OTA_RESTARTING, 100);
@@ -244,8 +253,6 @@ void update_task(void*) {
     esp_restart();
   }
   ESP_LOGE(kTag, "no update: %s", error);
-  ESP_LOGI(kTag, "stack left %u, lowest free heap %" PRIu32, static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
-           esp_get_minimum_free_heap_size());
   set_error(error);
   set_state(LANOT_OTA_IDLE, 0);
   g_last_end_us = esp_timer_get_time();
