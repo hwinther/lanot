@@ -33,6 +33,8 @@ bool would_block() {
 
 void run_frame(Dispatcher& dispatcher, const Frame& frame, BufferSink& sink) {
   Args args;
+  // The Python version cannot decode these either, and stays silent. An unknown command is silent in any case.
+  if (!valid_utf8(frame.args, frame.args_length)) return;
   if (!args.parse(frame.args, frame.args_length)) return;
   Reply reply(sink, ReplyFormat::kText);
   dispatcher.handle(frame.command, frame.command_length, args, reply);

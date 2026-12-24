@@ -92,6 +92,7 @@ bool NetworkServer::start() {
 void NetworkServer::stop() {
   for (TcpClient& client : tcp_clients_) client.close();
   for (HttpClient& client : http_clients_) client.close();
+  for (Waiting& waiting : waiting_) close_fd(waiting.fd);
   close_fd(udp_fd_);
   close_fd(tcp_fd_);
   close_fd(http_fd_);
@@ -133,6 +134,7 @@ void NetworkServer::receive_datagrams(uint32_t now) {
     // Errors belong to a datagram sent earlier; the socket itself is fine
     if (count < 0) return;
     if (count == 0 || static_cast<size_t>(count) > kMaxDatagram) continue;
+    if (!allow_attempt(from.sin_addr.s_addr, now)) continue;
 
     Peer& peer = find_peer(from.sin_addr.s_addr, from.sin_port, now);
     const char* data = datagram_;
@@ -148,8 +150,17 @@ void NetworkServer::receive_datagrams(uint32_t now) {
   }
 }
 
-int NetworkServer::accept_client(int listener, uint32_t now) {
-  const int fd = accept(listener, nullptr, nullptr);
+bool NetworkServer::allow_attempt(uint32_t address, uint32_t now) {
+  bool first_refusal = false;
+  const bool allowed = limiter_.allow(address, now, &first_refusal);
+  if (first_refusal) dispatcher_.platform().log(LANOT_LOG_WARN, "server: too many attempts from one address");
+  return allowed;
+}
+
+int NetworkServer::accept_client(int listener, uint32_t now, uint32_t& address) {
+  sockaddr_in from = {};
+  socklen_t from_length = sizeof from;
+  const int fd = accept(listener, reinterpret_cast<sockaddr*>(&from), &from_length);
   if (fd < 0) {
     if (!would_block() && errno != ECONNABORTED) {
       // Out of sockets or memory. The connection may still be waiting, and select() would return at once.
@@ -159,9 +170,10 @@ int NetworkServer::accept_client(int listener, uint32_t now) {
     }
     return -1;
   }
+  address = from.sin_addr.s_addr;
   const int on = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-  if (fd >= FD_SETSIZE || !set_nonblocking(fd)) {
+  if (fd >= FD_SETSIZE || !set_nonblocking(fd) || !allow_attempt(address, now)) {
     close(fd);
     return -1;
   }
@@ -169,12 +181,18 @@ int NetworkServer::accept_client(int listener, uint32_t now) {
 }
 
 void NetworkServer::accept_tcp(uint32_t now) {
-  const int fd = accept_client(tcp_fd_, now);
+  uint32_t address = 0;
+  const int fd = accept_client(tcp_fd_, now, address);
   if (fd < 0) return;
-  TcpClient* place = &tcp_clients_[0];
+  uint32_t same = 0;
+  for (const TcpClient& client : tcp_clients_) same += client.is_open() && client.address() == address;
+  // An address that has its share can only take the place of one of its own connections
+  const bool own_only = options_.tcp_per_address != 0 && same >= options_.tcp_per_address;
+  TcpClient* place = nullptr;
   for (TcpClient& client : tcp_clients_) {
+    if (own_only && !(client.is_open() && client.address() == address)) continue;
+    if (place == nullptr || !client.is_open() || client.idle(now) > place->idle(now)) place = &client;
     if (!place->is_open()) break;
-    if (!client.is_open() || client.idle(now) > place->idle(now)) place = &client;
   }
   if (place->is_open()) {
     if (place->idle(now) < options_.tcp_idle) {
@@ -184,33 +202,78 @@ void NetworkServer::accept_tcp(uint32_t now) {
     }
     place->close();
   }
-  place->open(fd, now);
+  place->open(fd, address, now);
 }
 
-bool NetworkServer::http_has_place() const {
-  for (const HttpClient& client : http_clients_) {
-    if (!client.is_open() || client.is_lingering()) return true;
-  }
-  return false;
-}
-
-void NetworkServer::accept_http(uint32_t now) {
-  const int fd = accept_client(http_fd_, now);
-  if (fd < 0) return;
+// Requests are short, so a client that finds no place waits for one. That happens here and not in the queue of the
+// socket, where one host could fill the queue and nobody would know who else is in it.
+HttpClient* NetworkServer::find_http_place(uint32_t address) {
   HttpClient* place = nullptr;
+  uint32_t same = 0;
   for (HttpClient& client : http_clients_) {
     if (!client.is_open()) {
       place = &client;
-      break;
+    } else if (client.is_lingering()) {
+      if (place == nullptr) place = &client;
+    } else if (client.address() == address) {
+      ++same;
     }
-    if (client.is_lingering()) place = &client;
   }
-  if (place == nullptr) {
+  return options_.http_per_address != 0 && same >= options_.http_per_address ? nullptr : place;
+}
+
+void NetworkServer::serve_waiting(uint32_t now) {
+  while (true) {
+    Waiting* next = nullptr;
+    HttpClient* place = nullptr;
+    for (Waiting& waiting : waiting_) {
+      if (waiting.fd < 0 || (next != nullptr && next_number_ - waiting.number < next_number_ - next->number)) continue;
+      HttpClient* found = find_http_place(waiting.address);
+      if (found == nullptr) continue;
+      next = &waiting;
+      place = found;
+    }
+    if (next == nullptr) return;
+    place->close();
+    place->open(next->fd, next->address, now);
+    next->fd = -1;
+  }
+}
+
+uint32_t NetworkServer::check_waiting(uint32_t now) {
+  uint32_t wait = UINT32_MAX;
+  for (Waiting& waiting : waiting_) {
+    if (waiting.fd < 0) continue;
+    const uint32_t left = time_left(waiting.since, options_.http_wait_timeout, now);
+    if (left == 0) close_fd(waiting.fd);
+    if (left != 0) wait = std::min(wait, left);
+  }
+  return wait;
+}
+
+void NetworkServer::accept_http(uint32_t now) {
+  uint32_t address = 0;
+  const int fd = accept_client(http_fd_, now, address);
+  if (fd < 0) return;
+  Waiting* place = nullptr;
+  uint32_t same = 0;
+  for (Waiting& waiting : waiting_) {
+    if (waiting.fd < 0) {
+      place = &waiting;
+    } else if (waiting.address == address) {
+      ++same;
+    }
+  }
+  const uint32_t limit = options_.http_waiting_per_address;
+  if (place == nullptr || (limit != 0 && same >= limit && find_http_place(address) == nullptr)) {
+    dispatcher_.platform().log(LANOT_LOG_WARN, "server: too many http clients, turned one away");
     close(fd);
     return;
   }
-  place->close();
-  place->open(fd, now);
+  place->fd = fd;
+  place->address = address;
+  place->since = now;
+  place->number = next_number_++;
 }
 
 bool NetworkServer::run_once(uint32_t timeout_ms) {
@@ -219,6 +282,8 @@ bool NetworkServer::run_once(uint32_t timeout_ms) {
   uint32_t wait = timeout_ms;
   for (TcpClient& client : tcp_clients_) wait = std::min(wait, client.check_time(options_, now));
   for (HttpClient& client : http_clients_) wait = std::min(wait, client.check_time(http_context_, now));
+  serve_waiting(now);  // a timeout may have made a place free
+  wait = std::min(wait, check_waiting(now));
   if (accept_paused_) {
     const uint32_t left = time_left(accept_paused_at_, kAcceptPause, now);
     accept_paused_ = left != 0;
@@ -238,8 +303,9 @@ bool NetworkServer::run_once(uint32_t timeout_ms) {
   add(udp_fd_, readable);
   if (!accept_paused_) {
     add(tcp_fd_, readable);
-    // Requests are short, so a client that finds all places taken waits in the queue of the socket
-    if (http_has_place()) add(http_fd_, readable);
+    bool room = false;
+    for (const Waiting& waiting : waiting_) room = room || waiting.fd < 0;
+    if (room) add(http_fd_, readable);
   }
   for (TcpClient& client : tcp_clients_) add(client.fd(), client.wants_write() ? writable : readable);
   for (HttpClient& client : http_clients_) add(client.fd(), client.wants_write() ? writable : readable);
@@ -270,6 +336,7 @@ bool NetworkServer::run_once(uint32_t timeout_ms) {
   if (udp_fd_ >= 0 && FD_ISSET(udp_fd_, &readable)) receive_datagrams(now);
   if (tcp_fd_ >= 0 && FD_ISSET(tcp_fd_, &readable)) accept_tcp(now);
   if (http_fd_ >= 0 && FD_ISSET(http_fd_, &readable)) accept_http(now);
+  serve_waiting(now);
   return true;
 }
 

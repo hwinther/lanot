@@ -415,6 +415,189 @@ void test_http_limits() {
   }
 }
 
+using Clients = std::vector<std::unique_ptr<TestClient>>;
+
+TestClient& connect_from(Clients& clients, uint32_t host, uint16_t port) {
+  clients.push_back(std::make_unique<TestClient>(SOCK_STREAM, port, 0, host));
+  return *clients.back();
+}
+
+void test_tcp_per_address() {
+  ServerOptions options = loopback_options();
+  options.tcp_per_address = 2;
+  options.tcp_idle = 300;
+  Rig rig(options);
+  const uint16_t port = rig.server.tcp_port();
+  Clients clients;
+  CHECK_STR(exchange(rig.server, connect_from(clients, 2, port), "version\r\n"), kVersion);
+  usleep(2000);
+  CHECK_STR(exchange(rig.server, connect_from(clients, 2, port), "version\r\n"), kVersion);
+
+  // the third is turned away although there is a place, which another address then gets
+  TestClient& third = connect_from(clients, 2, port);
+  pump(rig.server);
+  third.read_all();
+  CHECK(third.closed());
+  CHECK_STR(exchange(rig.server, connect_from(clients, 3, port), "version\r\n"), kVersion);
+
+  // after a while a new one takes the place of an old one from the same address, and not of anyone else
+  pump_for(rig.server, 350);
+  CHECK_STR(exchange(rig.server, *clients[1], "version\r\n"), kVersion);
+  CHECK_STR(exchange(rig.server, connect_from(clients, 2, port), "version\r\n"), kVersion);
+  clients[0]->read_all();
+  CHECK(clients[0]->closed());
+  CHECK_STR(exchange(rig.server, *clients[1], "version\r\n"), kVersion);
+  CHECK_STR(exchange(rig.server, *clients[3], "version\r\n"), kVersion);
+}
+
+const std::string kGetVersion = "GET /version HTTP/1.1\r\n\r\n";
+
+void test_http_per_address() {
+  ServerOptions options = loopback_options();
+  options.http_per_address = 2;
+  options.http_waiting_per_address = 4;
+  options.http_request_timeout = 400;
+  Rig rig(options);
+  const uint16_t port = rig.server.http_port();
+
+  // one host opens what it can and sends nothing
+  Clients slow;
+  for (int i = 0; i < 7; ++i) {
+    connect_from(slow, 2, port);
+    pump(rig.server);  // connect() waits when the queue of the socket is full
+  }
+  for (int i = 0; i < 7; ++i) slow[static_cast<size_t>(i)]->read_all();
+  for (size_t i = 0; i < 6; ++i) CHECK(!slow[i]->closed());
+  CHECK(slow[6]->closed());
+
+  // another one is still served at once, again and again
+  Clients others;
+  for (int i = 0; i < 5; ++i) {
+    CHECK_STR(status_of(exchange(rig.server, connect_from(others, 3, port), kGetVersion)), "200 ");
+  }
+
+  // the waiting ones get their turn when the first two run out of time
+  slow[2]->send(kGetVersion);
+  slow[5]->send(kGetVersion);
+  pump(rig.server);
+  CHECK_STR(slow[2]->read_all(), "");
+  pump_for(rig.server, 450);
+  CHECK_STR(status_of(slow[2]->read_all()), "200 ");
+  pump_for(rig.server, 450);
+  CHECK_STR(status_of(slow[5]->read_all()), "200 ");
+
+  // what a browser does: six connections with a request each, all of them answered
+  slow.clear();
+  pump(rig.server);
+  Clients browser;
+  for (int i = 0; i < 6; ++i) {
+    connect_from(browser, 4, port).send("GET /version HTTP/1.1\r\n");
+    CHECK(rig.server.run_once(0));
+  }
+  for (const auto& client : browser) client->send("\r\n");
+  pump(rig.server);
+  for (const auto& client : browser) CHECK_STR(status_of(client->read_all()), "200 ");
+}
+
+void test_http_waiting_timeout() {
+  ServerOptions options = loopback_options();
+  options.http_per_address = 1;
+  options.http_wait_timeout = 100;
+  Rig rig(options);
+  Clients clients;
+  connect_from(clients, 2, rig.server.http_port());
+  connect_from(clients, 2, rig.server.http_port());
+  pump(rig.server);
+  int rounds = 0;
+  for (const int64_t end = test_ms() + 150; test_ms() < end; ++rounds) CHECK(rig.server.run_once(50));
+  CHECK(rounds < 20);
+  clients[1]->read_all();
+  CHECK(clients[1]->closed());
+  clients[0]->read_all();
+  CHECK(!clients[0]->closed());
+  // stop() closes the ones that wait as well
+  connect_from(clients, 2, rig.server.http_port());
+  pump(rig.server);
+  rig.server.stop();
+  clients[2]->read_all();
+  CHECK(clients[2]->closed());
+}
+
+void test_rate_limiter() {
+  RateLimiter limiter(10, 3);
+  bool first = false;
+  uint32_t now = UINT32_MAX - 150;  // wraps around on the way
+  for (int i = 0; i < 3; ++i) CHECK(limiter.allow(1, now, &first) && !first);
+  CHECK(!limiter.allow(1, now, &first) && first);
+  CHECK(!limiter.allow(1, now, &first) && !first);
+  CHECK(limiter.allow(2, now, &first));
+  CHECK(!limiter.allow(1, now += 99, &first));
+  CHECK(limiter.allow(1, now += 1, &first));
+  CHECK(!limiter.allow(1, now, &first) && first);
+  // it does not save up more than the burst
+  now += 100000;
+  for (int i = 0; i < 3; ++i) CHECK(limiter.allow(1, now, &first));
+  CHECK(!limiter.allow(1, now, &first));
+  // one more address than there are places: the oldest one is forgotten
+  for (uint32_t i = 0; i < kClientAddresses; ++i) CHECK(limiter.allow(100 + i, now + 1, &first));
+  CHECK(limiter.allow(1, now + 1, &first));
+
+  RateLimiter off(0, 0);
+  for (int i = 0; i < 1000; ++i) CHECK(off.allow(1, 0, &first));
+}
+
+void test_attempts() {
+  ServerOptions options = loopback_options();
+  options.attempts_per_second = 20;
+  options.attempts_burst = 5;
+  Rig rig(options);
+  const size_t logged = platform.logged.size();
+  TestClient noisy(SOCK_DGRAM, rig.server.udp_port(), 0, 2);
+  for (int i = 0; i < 50; ++i) noisy.send("e\rx=1\n");
+  pump(rig.server);
+  const size_t answers = noisy.read_all().size() / 3;
+  CHECK(answers >= 5 && answers <= 8);
+  CHECK_EQ(platform.logged.size(), logged + 1);
+
+  // the same budget for connections, and none of it is taken from others
+  Clients clients;
+  TestClient& refused = connect_from(clients, 2, rig.server.tcp_port());
+  pump(rig.server);
+  refused.read_all();
+  CHECK(refused.closed());
+  TestClient& other = connect_from(clients, 3, rig.server.tcp_port());
+  // commands on an open connection are not counted
+  for (int i = 0; i < 20; ++i) CHECK_STR(exchange(rig.server, other, "version\r\n"), kVersion);
+
+  usleep(120000);
+  CHECK_STR(exchange(rig.server, noisy, "version\r\n"), kVersion);
+}
+
+// The answers of the Python version with #34, run on CPython 3.13; until that is merged it stops on these, so they are
+// not in the golden files.
+void test_invalid_utf8() {
+  Rig rig;
+  TestClient udp(SOCK_DGRAM, rig.server.udp_port());
+  TestClient tcp(SOCK_STREAM, rig.server.tcp_port());
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {"e\rx=\xff\nversion\r\n", kVersion},          // one bad frame, and the next one still runs
+      {"e\rx=\xc3\nversion\r\n", kVersion},          // cut off
+      {"e\rx=1&\xff\nversion\r\n", kVersion},        // in an argument the command does not know
+      {"e\r\xff=1&x=1\nversion\r\n", kVersion},
+      {"e\xff\rx=1\nversion\r\n", kVersion},         // in the command
+      {"e\rx=\xc0\x80\nversion\r\n", kVersion},      // overlong
+      {"e\rx=\xed\xa0\x80\nversion\r\n", kVersion},  // a surrogate
+      {"e\rx=\xf4\x90\x80\x80\nversion\r\n", kVersion},
+      {"e\rx=\xc3\xa6 \xe2\x82\xac \xf0\x9f\x98\x80\n", "\xc3\xa6 \xe2\x82\xac \xf0\x9f\x98\x80\r\n"},
+  };
+  for (const auto& item : cases) {
+    CHECK_EQ(udp.send(item.first), item.first.size());
+    pump(rig.server);
+    CHECK_STR(udp.read_all(), item.second);
+    CHECK_STR(exchange(rig.server, tcp, item.first), item.second);
+  }
+}
+
 void add_leds(Node& root, int count) {
   for (int i = 0; i < count; ++i) {
     const std::string number = std::to_string(i);
@@ -493,7 +676,7 @@ void test_interrupted_schema() {
     CHECK_EQ(write(pair[1], request.data(), request.size()), static_cast<ssize_t>(request.size()));
 
     static HttpClient client;
-    client.open(pair[0], 1000);
+    client.open(pair[0], 0, 1000);
     client.step(context, true, 1000);
     CHECK(client.is_open());
     CHECK(client.wants_write());
@@ -716,6 +899,12 @@ int main() {
   test_http_parser();
   test_http();
   test_http_limits();
+  test_tcp_per_address();
+  test_http_per_address();
+  test_http_waiting_timeout();
+  test_rate_limiter();
+  test_attempts();
+  test_invalid_utf8();
   test_schemas();
   test_interrupted_schema();
   test_cross_origin();

@@ -56,4 +56,28 @@ bool Args::is_flag(const char* key) const {
   return entry != nullptr && entry->value == nullptr;
 }
 
+bool valid_utf8(const char* text, size_t length) {
+  for (size_t i = 0; i < length;) {
+    const unsigned char lead = static_cast<unsigned char>(text[i++]);
+    if (lead < 0x80) continue;
+    if (lead < 0xC2 || lead > 0xF4) return false;
+    const size_t more = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
+    if (length - i < more) return false;
+    // Only the first byte after these has a smaller range
+    unsigned char low = 0x80;
+    unsigned char high = 0xBF;
+    if (lead == 0xE0) low = 0xA0;
+    if (lead == 0xED) high = 0x9F;
+    if (lead == 0xF0) low = 0x90;
+    if (lead == 0xF4) high = 0x8F;
+    for (size_t j = 0; j < more; ++j) {
+      const unsigned char byte = static_cast<unsigned char>(text[i++]);
+      if (byte < low || byte > high) return false;
+      low = 0x80;
+      high = 0xBF;
+    }
+  }
+  return true;
+}
+
 }  // namespace prometheus

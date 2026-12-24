@@ -42,4 +42,7 @@ class Args : public lanot_args {
   char storage_[kMaxFrame + 1];
 };
 
+// The same rules as bytes.decode('utf-8') in Python: no overlong forms, no surrogates, nothing above U+10FFFF.
+bool valid_utf8(const char* text, size_t length);
+
 }  // namespace prometheus

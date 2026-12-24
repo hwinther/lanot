@@ -20,7 +20,8 @@ class HttpClient {
  public:
   bool is_open() const { return fd_ >= 0; }
   int fd() const { return fd_; }
-  void open(int fd, uint32_t now);
+  void open(int fd, uint32_t address, uint32_t now);
+  uint32_t address() const { return address_; }
   void close();
 
   // The response is out, and the connection may be closed if its place is needed.
@@ -44,6 +45,7 @@ class HttpClient {
   HttpStatus write_body(const HttpContext& context, TextSink& sink);
 
   int fd_ = -1;
+  uint32_t address_ = 0;  // in network byte order
   State state_ = State::kReceive;
   // All of the input has been read. Closing a socket with unread input resets the connection, which can
   // take the response with it.

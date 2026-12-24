@@ -81,8 +81,9 @@ Target split(const HttpRequest& request) {
 
 }  // namespace
 
-void HttpClient::open(int fd, uint32_t now) {
+void HttpClient::open(int fd, uint32_t address, uint32_t now) {
   fd_ = fd;
+  address_ = address;
   state_ = State::kReceive;
   input_done_ = false;
   schema_ = Schema::kNone;

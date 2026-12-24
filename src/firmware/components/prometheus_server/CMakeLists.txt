@@ -4,6 +4,7 @@ set(prometheus_server_sources
     src/http_client.cpp
     src/http_request.cpp
     src/network_server.cpp
+    src/rate_limiter.cpp
     src/send_buffer.cpp
     src/socket_util.cpp
     src/tcp_client.cpp)
