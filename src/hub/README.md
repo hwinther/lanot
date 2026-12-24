@@ -75,12 +75,3 @@ sends requests to whatever is in the list.
 ```sh
 docker build --target test -f src/hub/Dockerfile .
 ```
-
-## static-server is not released yet
-
-`go.mod` points at a commit of [static-server#50](https://github.com/wshno/static-server/pull/50). When that is merged
-and released, run this in `src/hub` and remove this section:
-
-```sh
-go get github.com/wshno/static-server@v0.4.0 && go mod tidy
-```
