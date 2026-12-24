@@ -287,8 +287,16 @@ class JsonRestServer(socketserver.SocketServer):
         self.send(source, response)
 
     def send(self, sock, data):
+        view = memoryview(data)
         try:
-            sock.send(data)
+            # send only takes what fits in the tcp send buffer, so wait (for a while) until the client has received that
+            sock.settimeout(2)
+            while len(view) > 0:
+                sent = sock.send(view)
+                if not sent:
+                    # SslSocket does not return a count, it has written everything
+                    break
+                view = view[sent:]
         except OSError as exception:
             # the client is gone
             logging.warn('could not reply: %s' % exception)
