@@ -10,7 +10,7 @@
 
 namespace prometheus {
 
-// About 25 kB with the default limits: make it static. Everything runs in the task that calls start(),
+// About 21 kB with the default limits: make it static. Everything runs in the task that calls start(),
 // run_once(), run() and stop(), command handlers included. Only request_stop() may be called from anywhere.
 class NetworkServer {
  public:

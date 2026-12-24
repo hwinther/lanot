@@ -5,7 +5,7 @@ all three, on non-blocking BSD sockets, so it needs one task and also runs on Li
 buffers have a fixed size (`server_limits.hpp`) and nothing is allocated while it runs.
 
 ```cpp
-static prometheus::NetworkServer server(dispatcher, root);  // about 25 kB, so not on a stack
+static prometheus::NetworkServer server(dispatcher, root);  // about 21 kB, so not on a stack
 prometheus::start_server_task(server);                      // ESP-IDF; elsewhere call server.run()
 ```
 
