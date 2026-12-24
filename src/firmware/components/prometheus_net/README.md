@@ -9,6 +9,7 @@ WiFi bring-up and provisioning, the successor of `src/core/prometheus/pnetwork.p
 | `src/net_text.*` | Checks of credentials; host name, setup network name and password |
 | `src/net_commands.c` | The commands below |
 | `src/net_idf.cpp` | ESP-IDF: radio, NVS, and the task that runs the state machine |
+| `src/net_esp8266.cpp` | The same on ESP8266_RTOS_SDK. The setup network is WPA2 only there |
 
 ## Behaviour
 

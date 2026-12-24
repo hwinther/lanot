@@ -1,0 +1,33 @@
+# Flash layout
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_COMPILER_OPTIMIZATION_LEVEL_RELEASE=y
+
+# The small printf of the C library knows neither 64-bit integers nor floats, and gives wrong answers without an error
+# CONFIG_NEWLIB_NANO_FORMAT is not set
+
+# Serial console. The boot ROM always uses 74880 baud
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+
+# Stack protection and watchdogs. Those on by default are listed so that a changed default is noticed.
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+CONFIG_ESP_TASK_WDT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_PANIC_PRINT_REBOOT=y
+# The device configuration is read in this task, which ends after that
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+
+# Network. The servers use up to 9 sockets
+CONFIG_LWIP_MAX_SOCKETS=10
+CONFIG_LWIP_SO_REUSE=y
+CONFIG_ESP8266_WIFI_ENABLE_WPA3_SAE=y
+# On by default. With a password, never join an open network under the same name
+# CONFIG_ESP8266_WIFI_CONNECT_OPEN_ROUTER_WHEN_PWD_IS_SET is not set
+
+# For `stats` on the console, which shows how much stack the tasks have left
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y

@@ -4,7 +4,7 @@
 //   golden_test <localtest|nodetest|quirks|values> <golden file>
 //   golden_test <localtest|nodetest|quirks|server> <golden file> --sockets
 //
-// With --sockets the requests go over real connections to a NetworkServer.
+// With --sockets the requests go over real connections to a NetworkServer. LANOT_NO_SOCKETS leaves that out.
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -14,7 +14,9 @@
 #include "fake_devices.hpp"
 #include "golden.hpp"
 #include "lanot/lanot_drivers.h"
+#ifndef LANOT_NO_SOCKETS
 #include "server_rig.hpp"
+#endif
 
 using namespace prometheus;
 
@@ -242,6 +244,7 @@ int main(int argc, char** argv) {
   CommandTable table;
   CHECK_EQ(table.rebuild(*root), LANOT_OK);
 
+#ifndef LANOT_NO_SOCKETS
   ServerOptions options = loopback_options();
   options.http_header_pause = 20;
   NetworkServer server(dispatcher, *root, options);
@@ -252,6 +255,7 @@ int main(int argc, char** argv) {
     udp = std::make_unique<TestClient>(SOCK_DGRAM, server.udp_port());
     tcp = std::make_unique<TestClient>(SOCK_STREAM, server.tcp_port());
   }
+#endif
 
   size_t commands = 0;
   size_t urls = 0;
@@ -273,14 +277,21 @@ int main(int argc, char** argv) {
     }
 
     std::string actual;
-    if (kind == "udp") {
-      actual = sockets ? exchange(server, *udp, input) : send_datagram(dispatcher, parser, input);
-    } else if (kind == "http") {
-      actual = sockets ? http_result(http_get(server, input)) : run_http(api, input);
+#ifndef LANOT_NO_SOCKETS
+    if (kind == "udp" && sockets) {
+      actual = exchange(server, *udp, input);
+    } else if (kind == "http" && sockets) {
+      actual = http_result(http_get(server, input));
     } else if (kind == "tcp" && sockets) {
       actual = exchange(server, *tcp, input);
     } else if (kind == "raw" && sockets) {
       actual = http_request(server, input);
+    } else
+#endif
+    if (kind == "udp") {
+      actual = send_datagram(dispatcher, parser, input);
+    } else if (kind == "http") {
+      actual = run_http(api, input);
     } else if (kind == "args") {
       actual = run_args(input);
     } else if (kind == "frames") {
