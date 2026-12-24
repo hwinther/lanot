@@ -2,8 +2,14 @@
 set -e
 
 cd micropython
-# For CI builds, ensure we have all tags in case we have a shallow clone
+# The version string and the firmware file names come from git describe, so CI
+# builds (shallow submodule clone) need the history and tags. The upstream
+# release tag is fetched separately because the fork may not carry it.
+if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+    git fetch -q --unshallow origin
+fi
 git fetch --tags -q
+git fetch -q https://github.com/micropython/micropython.git refs/tags/v1.29.0:refs/tags/v1.29.0
 echo "Building $(git describe --tags --dirty --always)"
 
 printf "${BLUE}*****************************${NC}\n"
@@ -51,7 +57,7 @@ printf "${BLUE}*******************************************${NC}\n"
 printf "${BLUE}* Making esp32 $mpyversion-p$prometheus_version-$mpybuilddate *${NC}\n"
 printf "${BLUE}*******************************************${NC}\n"
 esp32-make() {
-    sudo docker run --rm -v $(pwd)/../../:/opt/lanot -w /opt/lanot -e IDF_PATH=/opt/sdk/esp-idf --entrypoint bash --privileged -u 0 ghcr.io/hwinther/lanot/esp-idf-5:5.5.1 -c "set -x && source /opt/sdk/esp-idf/export.sh && git config --global --add safe.directory '*' && mkdir -p /opt/local && cp -rd /opt/lanot /opt/local/lanot && cd /opt/local/lanot/tools/micropython && git describe --tags --dirty --always && git status --porcelain && cd ports/esp32 && make BOARD=NODEMCU32S submodules && make BOARD=NODEMCU32S && echo \"esp32 NODEMCU32S version defines:\" && cat build-NODEMCU32S/genhdr/mpversion.h && make BOARD=NODEMCU32S BOARD_VARIANT=SPIRAM && make BOARD=ESP32_MICROWSH_C6 submodules && make BOARD=ESP32_MICROWSH_C6 && find . -type f \( -name \*.bin -or -name \*.elf -or -name \*.map -or -name sdkconfig -or -name flash_args \) -path \*/build-\*/\* -not -path \*/CMakeFiles/\* -exec cp --parents {} /opt/lanot/tools/micropython/ports/esp32/ \;"
+    sudo docker run --rm -v $(pwd)/../../:/opt/lanot -w /opt/lanot -e IDF_PATH=/opt/sdk/esp-idf --entrypoint bash --privileged -u 0 ghcr.io/hwinther/lanot/esp-idf-5:5.5.2 -c "set -x && source /opt/sdk/esp-idf/export.sh && git config --global --add safe.directory '*' && mkdir -p /opt/local && cp -rd /opt/lanot /opt/local/lanot && cd /opt/local/lanot/tools/micropython && git describe --tags --dirty --always && git status --porcelain && cd ports/esp32 && make BOARD=NODEMCU32S submodules && make BOARD=NODEMCU32S && echo \"esp32 NODEMCU32S version defines:\" && cat build-NODEMCU32S/genhdr/mpversion.h && make BOARD=NODEMCU32S BOARD_VARIANT=SPIRAM && make BOARD=ESP32_MICROWSH_C6 submodules && make BOARD=ESP32_MICROWSH_C6 && find . -type f \( -name \*.bin -or -name \*.elf -or -name \*.map -or -name sdkconfig -or -name flash_args \) -path \*/build-\*/\* -not -path \*/CMakeFiles/\* -exec cp --parents {} /opt/lanot/tools/micropython/ports/esp32/ \;"
 }
 esp32-make
 cp -v ports/esp32/build-NODEMCU32S/firmware.bin ../../deploy/micropython/esp32/NODEMCU32S-$mpyversion-p$prometheus_version-$mpybuilddate.bin
