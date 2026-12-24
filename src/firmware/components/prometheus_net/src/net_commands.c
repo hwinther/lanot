@@ -2,7 +2,8 @@
  * The network commands: `connect <ssid>:<password>` as in the Python version, and the module "Network".
  *
  * Commands come from the network without authentication, so credentials can only be changed while the
- * setup network is open. No answer or log message contains a password.
+ * setup network is open. The exception is lanot_net_local_command(), for a console on the device itself.
+ * No answer or log message contains a password.
  */
 #include <stdio.h>
 #include <string.h>
@@ -18,10 +19,6 @@ static bool setup_open(void) {
 
 /* Answers with a text whether it worked or not, so that the user sees the reason. */
 static void connect_to(const char *ssid, const char *password, lanot_reply_t *reply) {
-    if (!setup_open()) {
-        lanot_reply_str(reply, SETUP_ONLY);
-        return;
-    }
     const lanot_err_t err = lanot_net_set_credentials(ssid, password);
     if (err == LANOT_ERR_INVALID_ARG) {
         lanot_reply_str(reply, "Invalid ssid or password length");
@@ -36,29 +33,76 @@ static void connect_to(const char *ssid, const char *password, lanot_reply_t *re
 
 /* --- connect <ssid>:<password> --- */
 
-static bool connect_command(void *ctx, const char *command, const lanot_args_t *args, lanot_reply_t *reply) {
-    static const char prefix[] = "connect ";
-    (void)ctx;
-    (void)args;
-    if (strncmp(command, prefix, sizeof prefix - 1) != 0) {
-        return false;
-    }
-    const char *ssid = command + sizeof prefix - 1;
+static const char CONNECT[] = "connect ";
+#define CONNECT_LENGTH (sizeof CONNECT - 1)
+
+static bool is_connect(const char *command) {
+    return strncmp(command, CONNECT, CONNECT_LENGTH) == 0;
+}
+
+static void run_connect(const char *command, lanot_reply_t *reply) {
+    const char *ssid = command + CONNECT_LENGTH;
     const char *colon = strchr(ssid, ':');
     if (colon == NULL) {
         lanot_reply_str(reply, "Missing : between ssid and password");
-        return true;
+        return;
     }
     char name[LANOT_NET_SSID_SIZE];
     const size_t length = (size_t)(colon - ssid);
     if (length >= sizeof name) {
         lanot_reply_str(reply, "Invalid ssid or password length");
-        return true;
+        return;
     }
     memcpy(name, ssid, length);
     name[length] = '\0';
     connect_to(name, colon + 1, reply);
+}
+
+static bool connect_command(void *ctx, const char *command, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)ctx;
+    (void)args;
+    if (!is_connect(command)) {
+        return false;
+    }
+    if (setup_open()) {
+        run_connect(command, reply);
+    } else {
+        lanot_reply_str(reply, SETUP_ONLY);
+    }
     return true;
+}
+
+/* --- On the device itself --- */
+
+static void answer_request(lanot_err_t err, lanot_reply_t *reply) {
+    lanot_reply_str(reply, err == LANOT_OK ? "ok" : "Busy, try again");
+}
+
+bool lanot_net_local_command(const char *line, lanot_reply_t *reply) {
+    if (is_connect(line)) {
+        run_connect(line, reply);
+    } else if (strcmp(line, "forget") == 0) {
+        answer_request(lanot_net_forget(), reply);
+    } else if (strcmp(line, "setup") == 0) {
+        answer_request(lanot_net_open_setup(), reply);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool lanot_net_hides_input(const char *line, size_t length) {
+    static const char option[] = "password=";
+    const size_t option_length = sizeof option - 1;
+    if (length >= CONNECT_LENGTH && memcmp(line, CONNECT, CONNECT_LENGTH) == 0) {
+        return memchr(line, ':', length) != NULL;
+    }
+    for (size_t i = 0; i + option_length <= length; ++i) {
+        if (memcmp(line + i, option, option_length) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* --- Network --- */
@@ -147,7 +191,11 @@ static lanot_err_t network_connect(lanot_node_t *node, const lanot_args_t *args,
         lanot_reply_str(reply, "Missing ssid");
         return LANOT_OK;
     }
-    connect_to(ssid, lanot_args_str(args, "password"), reply);
+    if (setup_open()) {
+        connect_to(ssid, lanot_args_str(args, "password"), reply);
+    } else {
+        lanot_reply_str(reply, SETUP_ONLY);
+    }
     return LANOT_OK;
 }
 
@@ -158,8 +206,7 @@ static lanot_err_t network_forget(lanot_node_t *node, const lanot_args_t *args, 
         lanot_reply_str(reply, SETUP_ONLY);
         return LANOT_OK;
     }
-    const lanot_err_t err = lanot_net_forget();
-    lanot_reply_str(reply, err == LANOT_OK ? "ok" : "Busy, try again");
+    answer_request(lanot_net_forget(), reply);
     return LANOT_OK;
 }
 

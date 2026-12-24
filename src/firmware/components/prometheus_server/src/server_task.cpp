@@ -27,6 +27,7 @@ void server_task(void* argument) {
   while (!serve(server)) {
     ESP_LOGW("server", "trying again in a second");
     vTaskDelay(pdMS_TO_TICKS(1000));
+    if (server.stop_requested()) break;  // start() would forget it
   }
   vTaskDelete(nullptr);
 }

@@ -58,7 +58,13 @@ prefix = w
 | `forget` | `wf` | Erases the credentials and opens the setup network |
 
 `connect` and `forget` only work while the setup network is open, because commands are not authenticated. The C
-functions work at any time; they are for the console, a button or a display. Arguments are not URL-decoded, so a
+functions work at any time; they are for the console, a button or a display.
+
+`lanot_net_local_command()` runs `connect <ssid>:<password>`, `forget` and `setup` without that limit, for a serial
+console: whoever can type there can also read or replace the flash. `lanot_net_hides_input()` tells the console which
+characters to hide. Never connect either to input from the network.
+
+Arguments are not URL-decoded, so a
 password with `&` has to be sent with `connect <ssid>:<password>`.
 
 ## Using it
@@ -72,8 +78,8 @@ const lanot_net_config_t net = {.device_name = "nodetest", .callback = on_networ
 lanot_net_start(&net);
 ```
 
-`LANOT_NET_EVENT_UP` is the place to confirm an OTA image. Servers are needed after both `LANOT_NET_EVENT_UP` and
-`LANOT_NET_EVENT_SETUP_OPENED`. The callback runs in the network task, which has a 4 KiB stack.
+[prometheus_ota](../prometheus_ota/README.md) decides when to confirm an OTA image. Servers are needed after both
+`LANOT_NET_EVENT_UP` and `LANOT_NET_EVENT_SETUP_OPENED`. The callback runs in the network task, which has a 4 KiB stack.
 
 ## Tests
 
