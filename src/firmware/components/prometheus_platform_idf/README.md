@@ -8,6 +8,8 @@ What [prometheus_core](../prometheus_core/README.md) needs from the chip, on ESP
 | `prometheus_idf/hal.hpp` | `IdfHal`: GPIO, ADC, I2C, 1-Wire, pulses and pixels |
 | `prometheus_idf/console.hpp` | `SerialConsole`: commands from the default console |
 
+`console.cpp` also builds with ESP8266_RTOS_SDK, for the [ESP8266 project](../../esp8266/README.md). The rest does not.
+
 ## Console
 
 Type a command and press Enter. The line becomes a frame and goes through `FrameParser` and `Dispatcher`, as a UDP

@@ -5,7 +5,7 @@ to v1.29.0 has only been built. This plan collects the hardware checks from the
 pull requests into one pass. Tick the boxes and write down what differs; a
 failed step is a useful result.
 
-Parts 1 to 3 and 5 test what is on `main`. Part 4 tests open pull requests and
+Parts 1 to 3, 5 and 6 test what is on `main`. Part 4 tests open pull requests and
 can wait. Part 1 is the one that matters most, and within it 1.1 to 1.7.
 
 Use placeholder values from your own network where the plan says `<ssid>`,
@@ -266,9 +266,72 @@ device list.
       page arrives on the device as written (what the display shows depends on
       its font).
 
+## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
+
+The first C/C++ image for this chip. Building it is all that has been done: boot, WiFi and the servers on this chip are
+untested. It replaces MicroPython on the board, so use one that can be spared. What it does and does not have is in
+[`src/firmware/esp8266/README.md`](../src/firmware/esp8266/README.md).
+
+### 6.1 Flash
+
+- [ ] `esptool --port <port> flash-id` says 4MB. **Stop here if it does not**, the layout needs 4 MB.
+- [ ] Optional, to be able to go back: `esptool --port <port> read-flash 0 0x400000 backup.bin`. The file has the WiFi
+      password in it, so keep it to yourself.
+- [ ] Get `nodetest-esp8266.bin` from the artifact `nodetest-esp8266` of the "Firmware build" run, or build it. One image fits
+      both boards.
+
+```sh
+esptool --chip esp8266 --port <port> erase-flash
+esptool --chip esp8266 --port <port> write-flash 0x0 nodetest-esp8266.bin
+```
+
+### 6.2 Boot and console
+
+Terminal at 115200 baud. Some garbage at the very start is the boot ROM, at 74880 baud. If there is nothing else, look at
+it at 74880: the ROM prints why it restarted, and a line `rst cause` that repeats means that the image does not start.
+
+- [ ] The log shows `partition ota_0`, `board nodemcu-esp12e, 3 modules configured`, and no error lines. Keep the whole
+      log, with the setup password removed.
+- [ ] Typed characters show up one at a time.
+- [ ] `uname` answers a line starting with `esp8266 NodeTest`; `cap` and `version` answer.
+- [ ] `b1` switches the blue LED **on** and `b0` off. The other way round means that `inverted` is wrong for this board.
+- [ ] `ar` answers a number from 0 to 4095: near 0 with A0 connected to GND, near 4095 with it at 3.3 V (on a bare module
+      1.0 V is the limit). Try it before WiFi is connected and after.
+- [ ] `uptime` goes up as a clock does.
+- [ ] `reset` answers, then the board restarts.
+
+### 6.3 Network and servers
+
+- [ ] The console shows the setup network and its password, and a phone can join it. It is WPA2 only on this chip.
+- [ ] `connect <ssid>:<wrong password>`: `we` says `wrong password`, and the setup network is still there.
+- [ ] `connect <ssid>:<password>`: `wm` says `connected`, `wi` the address, and the router shows the name of the device.
+- [ ] After `reset` it connects by itself.
+- [ ] Writing the image again without `erase-flash` keeps the credentials.
+- [ ] The commands in 1.4, with the same results. Only 1 TCP and 2 HTTP connections are served at a time.
+- [ ] Router off for 10 minutes, then on: it reconnects. `forget` opens the setup network.
+
+### 6.4 Memory
+
+These numbers decide whether OTA with TLS is possible, and how many drivers fit. `stats` on the console prints them all. The
+estimate for free data memory with WiFi up is about 35 kB; TLS needs about 17 kB of it in one piece, plus the handshake.
+
+| When | Free | Lowest |
+|---|---|---|
+| The log line `start` | | |
+| Setup network open, one phone on it | | |
+| Connected, setup network closed, nothing else going on | | |
+| During the loop in 1.5, twice | | |
+| An hour later | | |
+
+- [ ] No request in the loop fails, and free memory comes back to where it was.
+- [ ] While a TCP connection is open: `curl http://$ip:8080/schema/v2` in two terminals at once, repeatedly.
+- [ ] `stats` after all that: the unused stack of `console`, `net` and the server task. Under 500 bytes is too little.
+
+A TLS download cannot be measured yet; that is the next step after this.
+
 ## What to report back
 
 - Which boxes failed, with the console output around the failure.
-- The memory numbers from 1.1, 1.5 and part 3.
+- The memory numbers from 1.1, 1.5, part 3 and 6.4, with the output of `stats`.
 - The whole boot log of the first boot in part 1, with the setup password
   removed.

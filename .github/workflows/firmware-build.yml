@@ -92,8 +92,61 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-esp8266:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      # Published by publish-esp8266-rtos-sdk.yml
+      IMAGE: ghcr.io/hwinther/lanot/esp8266-rtos-sdk:3.4-57350732
+    steps:
+      # Full history, because the version in the firmware comes from git describe.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get the build image
+        run: |
+          docker pull -q "$IMAGE" || {
+            echo "::error::Cannot pull $IMAGE. If it does not exist yet, run the workflow publish-esp8266-rtos-sdk.yml on main, then run this job again."
+            exit 1
+          }
+
+      - name: Build
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware/esp8266 \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
+            "$IMAGE" bash -ec '
+              idf.py build
+              python3 tools/merge_bin.py build build/nodetest-esp8266.bin
+              python3 "$IDF_PATH/tools/idf_size.py" build/lanot-nodetest-esp8266.map
+            '
+
+      # One file to write at offset 0 with esptool, see docs/hardware-test-plan.md.
+      - name: Upload the firmware image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nodetest-esp8266
+          path: src/firmware/esp8266/build/nodetest-esp8266.bin
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Run the core and drivers on an emulated ESP8266 CPU
+        run: docker build --progress plain -f src/firmware/test/lx106/Dockerfile .
+
   firmware-build:
-    needs: [changes, build]
+    needs: [changes, build, build-esp8266]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -103,11 +156,12 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           WANTED: ${{ needs.changes.outputs.build }}
           BUILD: ${{ needs.build.result }}
+          BUILD_ESP8266: ${{ needs.build-esp8266.result }}
         run: |
-          echo "changes=$CHANGES wanted=$WANTED build=$BUILD"
+          echo "changes=$CHANGES wanted=$WANTED build=$BUILD build-esp8266=$BUILD_ESP8266"
           [ "$CHANGES" = success ] || exit 1
           if [ "$WANTED" = true ]; then
-            [ "$BUILD" = success ]
+            [ "$BUILD" = success ] && [ "$BUILD_ESP8266" = success ]
           else
-            [ "$BUILD" = skipped ]
+            [ "$BUILD" = skipped ] && [ "$BUILD_ESP8266" = skipped ]
           fi

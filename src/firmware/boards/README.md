@@ -8,6 +8,8 @@ never name a GPIO directly. One profile is built into the image, and its name sh
 | `nodemcu-32s` | `esp32` | not tried on a board |
 | `esp32-c6-devkitc-1` | `esp32c6` | placeholder, pins not checked against the board |
 | `esp32-s31-coreboard` | `esp32s31` | placeholder, pins not checked against the board |
+| `nodemcu-esp12e` | `esp8266` | not tried on a board |
+| `lolin-d1-mini` | `esp8266` | not tried on a board |
 
 Each chip has a default; `-DLANOT_BOARD=<name>` selects another one. The format is described at `BoardProfile` in
 `components/prometheus_core/include/prometheus/config.hpp`.
@@ -25,5 +27,8 @@ The names are the same on every board, so that one device configuration fits all
 | `spi0.sck`, `spi0.mosi`, `spi0.cs` | MAX7219: CLK, DIN, CS | 18, 23, 19 | 19, 20, 21 | 12, 13, 14 |
 | `led0` | LED | 2, on the board | 18 | 2 |
 | `adc0` | Analog input | 36 | 2 | 43 |
+
+The ESP8266 profiles use other pins, listed in the files, and nothing uses them yet. That chip has so few that the MAX7219
+shares pins with `ow0` and `np0`. Its `adc0` is A0, 0 to about 3.2 V because of a divider on the board.
 
 `i2c1.sda` and `i2c1.scl` make a second bus on ESP32 and ESP32-S31. ESP32-C6 has one I2C controller.

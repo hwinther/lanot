@@ -1,0 +1,168 @@
+// nodetest on ESP8266, the counterpart of devices/nodetest/main/app_main.cpp.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "esp_err.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lanot/lanot_net.h"
+#include "nvs_flash.h"
+#include "prometheus/config.hpp"
+#include "prometheus/dispatcher.hpp"
+#include "prometheus/modules.hpp"
+#include "prometheus/network_server.hpp"
+#include "prometheus/node.hpp"
+#include "prometheus/server_task.hpp"
+#include "prometheus_esp8266/hal.hpp"
+#include "prometheus_esp8266/platform.hpp"
+#include "prometheus_idf/console.hpp"
+#include "sdkconfig.h"
+
+// Built into the image by CMakeLists.txt, zero terminated.
+extern const char lanot_board_conf[] asm("_binary_lanot_board_conf_start");
+extern const char lanot_device_conf[] asm("_binary_lanot_device_conf_start");
+
+namespace {
+
+const char* const kTag = "lanot";
+
+constexpr uint32_t kServerStack = 6144;  // 8192 by default. `stats` on the console tells what is left of it
+
+struct Device {
+  prometheus::Esp8266Platform platform;
+  prometheus::Esp8266Hal hal;
+  prometheus::DeviceConfig config;
+  prometheus::BoardProfile board;
+  prometheus::Node root{"NodeTest"};  // the class name, which clients see in uname
+  prometheus::ModuleManager modules{root};
+  prometheus::Dispatcher dispatcher{root, platform};  // one for all servers and the console
+  prometheus::NetworkServer server{dispatcher, root};
+  bool server_started = false;  // network task only
+};
+
+// The numbers that decide what else fits on this chip. For the console only, so no answer has to fit in a reply buffer.
+void print_stats() {
+  printf("data memory: %u bytes free, %u at the lowest\n", heap_caps_get_free_size(MALLOC_CAP_8BIT),
+         heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
+  printf("with instruction memory: %u bytes free\n", heap_caps_get_free_size(MALLOC_CAP_32BIT));
+
+  const UBaseType_t capacity = uxTaskGetNumberOfTasks() + 2;  // a task may start in the meantime
+  auto* tasks = static_cast<TaskStatus_t*>(malloc(capacity * sizeof(TaskStatus_t)));
+  if (tasks == nullptr) {
+    puts("not enough memory to list the tasks");
+    return;
+  }
+  const UBaseType_t count = uxTaskGetSystemState(tasks, capacity, nullptr);
+  puts("stack that was never used, in bytes:");
+  for (UBaseType_t i = 0; i < count; ++i) printf("  %-16s %u\n", tasks[i].pcTaskName, tasks[i].usStackHighWaterMark);
+  free(tasks);
+}
+
+bool local_command(const char* line, lanot_reply_t* reply) {
+  if (strcmp(line, "stats") != 0) return lanot_net_local_command(line, reply);
+  print_stats();
+  return true;
+}
+
+void log_memory(const char* when) {
+  ESP_LOGI(kTag, "%s: %u bytes of data memory free, %u at the lowest", when, heap_caps_get_free_size(MALLOC_CAP_8BIT),
+           heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
+}
+
+void log_config_error(const char* what, const prometheus::ConfigError& error) {
+  ESP_LOGE(kTag, "%s, line %u: %s", what, static_cast<unsigned>(error.line), error.message);
+}
+
+// Builds the node tree from the configuration. Errors in it are logged and never fatal: a device with a mistake in its
+// configuration has to stay reachable, so that the mistake can be corrected.
+void start_core(Device& device) {
+  prometheus::core_init(&device.platform, &device.hal);
+  ESP_ERROR_CHECK(lanot_register_builtin_modules());
+  ESP_ERROR_CHECK(lanot_net_register());
+
+  prometheus::ConfigError error = {};
+  if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
+    device.platform.set_machine(device.board.name());
+  } else {
+    log_config_error("board profile", error);
+  }
+  if (device.config.parse(lanot_device_conf, strlen(lanot_device_conf), &error) != LANOT_OK) {
+    log_config_error("device configuration", error);
+  }
+  // Logs each module that does not start. No lock needed, no other task uses the core yet.
+  device.modules.load(device.config, device.board);
+  ESP_LOGI(kTag, "board %s, %u modules configured", device.board.name(),
+           static_cast<unsigned>(device.config.module_count()));
+}
+
+// NVS holds the WiFi credentials, so it is only erased in the two cases where the SDK says that nothing else helps.
+esp_err_t start_storage() {
+  esp_err_t error = nvs_flash_init();
+  if (error != ESP_ERR_NVS_NO_FREE_PAGES && error != ESP_ERR_NVS_NEW_VERSION_FOUND) return error;
+  ESP_LOGE(kTag, "cannot use NVS (%s), erasing it. The WiFi credentials have to be entered again",
+           esp_err_to_name(error));
+  error = nvs_flash_erase();
+  return error == ESP_OK ? nvs_flash_init() : error;
+}
+
+// Runs in the network task. The servers listen on every address and keep their ports when the connection goes away, so
+// they are started once.
+void on_network(void* ctx, lanot_net_event_t event) {
+  Device& device = *static_cast<Device*>(ctx);
+  if (event != LANOT_NET_EVENT_UP && event != LANOT_NET_EVENT_SETUP_OPENED) return;
+  if (!device.server_started && !device.platform.stop_requested()) {
+    prometheus::ServerTaskConfig config;
+    config.stack_size = kServerStack;
+    const esp_err_t error = prometheus::start_server_task(device.server, config);
+    device.server_started = error == ESP_OK;
+    if (error != ESP_OK) ESP_LOGE(kTag, "no servers: %s", esp_err_to_name(error));
+  }
+  log_memory(event == LANOT_NET_EVENT_UP ? "connected" : "setup network open");
+}
+
+// For `die`.
+void stop_server(void* server) { static_cast<prometheus::NetworkServer*>(server)->request_stop(); }
+
+// Without a network the serial console still works, so nothing here is fatal.
+void start_network(Device& device) {
+  esp_err_t error = start_storage();
+  if (error == ESP_OK) {
+    const char* name = device.config.get("device");
+    lanot_net_config_t config = {};
+    config.device_name = name != nullptr ? name : "lanot";
+    config.callback = on_network;
+    config.callback_ctx = &device;
+    error = lanot_net_start(&config);
+  }
+  if (error != ESP_OK) ESP_LOGE(kTag, "no network: %s", esp_err_to_name(error));
+}
+
+}  // namespace
+
+extern "C" void app_main(void) {
+  const esp_app_desc_t* app = esp_ota_get_app_description();
+  ESP_LOGI(kTag, "%s %s (%s, SDK %s)", app->project_name, app->version, CONFIG_IDF_TARGET, app->idf_ver);
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  ESP_LOGI(kTag, "partition %s at 0x%x, reset reason %d", running->label, running->address, esp_reset_reason());
+  log_memory("start");
+
+  static Device device;  // kilobytes, too large for a stack
+  device.platform.set_stop_handler(stop_server, &device.server);
+  start_core(device);
+
+  // Before the network, so that it can be used when the network does not start.
+  prometheus::ConsoleHooks hooks;
+  hooks.run = local_command;
+  hooks.hides_input = lanot_net_hides_input;
+  static prometheus::SerialConsole console(device.dispatcher, hooks);
+  const esp_err_t console_error = console.start();
+  if (console_error != ESP_OK) ESP_LOGE(kTag, "no serial console: %s", esp_err_to_name(console_error));
+
+  start_network(device);
+}

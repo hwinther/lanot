@@ -193,14 +193,17 @@ Worth doing in the work that is going on anyway:
 3. **Do not assume the certificate bundle or bootloader rollback** in shared OTA code.
 4. **Keep limits as compile definitions** in new components, drivers included. The SSD1306 frame buffer alone is
    1 kB.
-5. **Decide what the ADC range means.** The Hal promises 0 to 4095; the MicroPython version on ESP8266 answers 0 to 1024,
-   and clients see the difference.
+5. **The ADC range is decided: 0 to 4095**, as the Hal promises on every chip. The ESP8266 has 10 bits, so the value moves in
+   steps of about 4 without extra resolution. The input range is 0 to 1.0 V on the bare module, and 0 to about 3.2 V on
+   NodeMCU and D1 mini boards, which have a divider. The MicroPython version answers 0 to 1024, and clients that read the
+   ADC see the difference.
 
 Not needed: replacing `printf` in the core. Full newlib fits on 4 MB, and 1 MB is out for other reasons.
 
 ## How this was checked
 
-The builds are not in the repo. SDK image, with the toolchain address and checksum from the SDK's `tools/tools.json`:
+The builds were not in the repo. The SDK image is now in `tools/build-ports/esp8266-rtos`, the project in
+`src/firmware/esp8266`, and the emulator tests in `src/firmware/test/lx106`. What was used for this check: SDK image, with the toolchain address and checksum from the SDK's `tools/tools.json`:
 
 ```dockerfile
 FROM debian:bookworm-slim
