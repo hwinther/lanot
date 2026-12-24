@@ -526,11 +526,11 @@ void test_modules() {
 
   // registration rules
   static const auto probe = [](const lanot_config_t*, lanot_node_t*) -> lanot_err_t { return LANOT_OK; };
-  static const lanot_module_t old_abi = {"OldAbi", 1, LANOT_ABI_VERSION + 1, probe, nullptr, nullptr};
-  static const lanot_module_t v1 = {"Versioned", 1, LANOT_ABI_VERSION, probe, nullptr, nullptr};
-  static const lanot_module_t v2 = {"Versioned", 2, LANOT_ABI_VERSION, probe, nullptr, nullptr};
-  static const lanot_module_t no_probe = {"NoProbe", 1, LANOT_ABI_VERSION, nullptr, nullptr, nullptr};
-  static const lanot_module_t bad_name = {"bad name", 1, LANOT_ABI_VERSION, probe, nullptr, nullptr};
+  static const lanot_module_t old_abi = {"OldAbi", 1, LANOT_ABI_VERSION + 1, probe, nullptr, nullptr, nullptr};
+  static const lanot_module_t v1 = {"Versioned", 1, LANOT_ABI_VERSION, probe, nullptr, nullptr, nullptr};
+  static const lanot_module_t v2 = {"Versioned", 2, LANOT_ABI_VERSION, probe, nullptr, nullptr, nullptr};
+  static const lanot_module_t no_probe = {"NoProbe", 1, LANOT_ABI_VERSION, nullptr, nullptr, nullptr, nullptr};
+  static const lanot_module_t bad_name = {"bad name", 1, LANOT_ABI_VERSION, probe, nullptr, nullptr, nullptr};
   CHECK_EQ(lanot_module_register(&old_abi), LANOT_ERR_INVALID_VERSION);
   CHECK_EQ(lanot_module_register(&no_probe), LANOT_ERR_INVALID_ARG);
   CHECK_EQ(lanot_module_register(&bad_name), LANOT_ERR_INVALID_ARG);

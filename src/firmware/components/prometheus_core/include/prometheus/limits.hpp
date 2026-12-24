@@ -29,6 +29,10 @@
 #ifndef LANOT_MAX_BOARD_PINS
 #define LANOT_MAX_BOARD_PINS 40
 #endif
+// At most 10, since the names are i2c0 to i2c9.
+#ifndef LANOT_MAX_I2C_BUSES
+#define LANOT_MAX_I2C_BUSES 2
+#endif
 
 namespace prometheus {
 
@@ -42,6 +46,7 @@ constexpr size_t kMaxConfigOptions = LANOT_MAX_CONFIG_OPTIONS;
 constexpr size_t kMaxBoardPins = LANOT_MAX_BOARD_PINS;
 
 constexpr size_t kMaxCustomCommands = 4;
+constexpr int kMaxI2cBuses = LANOT_MAX_I2C_BUSES;
 // The rest include the terminating zero.
 constexpr size_t kMaxCommandLine = 128;  // the command itself, without arguments
 constexpr size_t kMaxName = 24;    // node name

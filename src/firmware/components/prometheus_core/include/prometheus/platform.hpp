@@ -1,6 +1,7 @@
 // What the core needs from the platform. The firmware implements these on ESP-IDF, the tests fake them.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "lanot/lanot_core.h"
@@ -46,6 +47,27 @@ class Hal {
   virtual lanot_err_t gpio_write(int gpio, bool level) = 0;
   virtual lanot_err_t gpio_read(int gpio, bool* level) = 0;
   virtual lanot_err_t adc_read(int gpio, int32_t* value) = 0;
+
+  virtual void delay_ms(uint32_t milliseconds) = 0;
+  virtual uint32_t millis() = 0;
+
+  // I2C buses are numbered from 0 to kMaxI2cBuses - 1. The core opens a bus once for every device on it, and expects
+  // LANOT_ERR_INVALID_STATE when the pins are not the same as before.
+  virtual lanot_err_t i2c_open(int bus, int sda, int scl) = 0;
+  virtual lanot_err_t i2c_probe(int bus, uint8_t address, uint32_t timeout_ms) = 0;
+  // A write, a read, or both with a repeated start between them. A length of 0 leaves that part out.
+  virtual lanot_err_t i2c_transfer(const lanot_i2c_t& device, const uint8_t* out, size_t out_length, uint8_t* in,
+                                   size_t in_length, uint32_t timeout_ms) = 0;
+
+  // The three time slots of 1-Wire. The core builds bytes, the search and the checksum from them.
+  virtual lanot_err_t onewire_open(int gpio) = 0;
+  virtual lanot_err_t onewire_reset(int gpio, bool* present) = 0;
+  virtual lanot_err_t onewire_write_bit(int gpio, bool bit) = 0;
+  virtual lanot_err_t onewire_read_bit(int gpio, bool* bit) = 0;
+
+  // As lanot_pulse_read and lanot_pixels_write.
+  virtual lanot_err_t pulse_read(int gpio, uint32_t low_ms, uint16_t* lengths, size_t capacity, size_t* count) = 0;
+  virtual lanot_err_t pixels_write(int gpio, const uint8_t* data, size_t length) = 0;
 
  protected:
   ~Hal() = default;
