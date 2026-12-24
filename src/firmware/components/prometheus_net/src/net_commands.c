@@ -1,0 +1,196 @@
+/*
+ * The network commands: `connect <ssid>:<password>` as in the Python version, and the module "Network".
+ *
+ * Commands come from the network without authentication, so credentials can only be changed while the
+ * setup network is open. No answer or log message contains a password.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "lanot/lanot_net.h"
+
+static const char *const SETUP_ONLY = "Only available in setup mode";
+
+static bool setup_open(void) {
+    lanot_net_status_t status;
+    return lanot_net_get_status(&status) == LANOT_OK && status.setup_open;
+}
+
+/* Answers with a text whether it worked or not, so that the user sees the reason. */
+static void connect_to(const char *ssid, const char *password, lanot_reply_t *reply) {
+    if (!setup_open()) {
+        lanot_reply_str(reply, SETUP_ONLY);
+        return;
+    }
+    const lanot_err_t err = lanot_net_set_credentials(ssid, password);
+    if (err == LANOT_ERR_INVALID_ARG) {
+        lanot_reply_str(reply, "Invalid ssid or password length");
+    } else if (err != LANOT_OK) {
+        lanot_reply_str(reply, "Busy, try again");
+    } else {
+        char text[LANOT_NET_SSID_SIZE + 16];
+        snprintf(text, sizeof text, "Connecting to %s", ssid);
+        lanot_reply_str(reply, text);
+    }
+}
+
+/* --- connect <ssid>:<password> --- */
+
+static bool connect_command(void *ctx, const char *command, const lanot_args_t *args, lanot_reply_t *reply) {
+    static const char prefix[] = "connect ";
+    (void)ctx;
+    (void)args;
+    if (strncmp(command, prefix, sizeof prefix - 1) != 0) {
+        return false;
+    }
+    const char *ssid = command + sizeof prefix - 1;
+    const char *colon = strchr(ssid, ':');
+    if (colon == NULL) {
+        lanot_reply_str(reply, "Missing : between ssid and password");
+        return true;
+    }
+    char name[LANOT_NET_SSID_SIZE];
+    const size_t length = (size_t)(colon - ssid);
+    if (length >= sizeof name) {
+        lanot_reply_str(reply, "Invalid ssid or password length");
+        return true;
+    }
+    memcpy(name, ssid, length);
+    name[length] = '\0';
+    connect_to(name, colon + 1, reply);
+    return true;
+}
+
+/* --- Network --- */
+
+static const char *mode_name(lanot_net_mode_t mode) {
+    switch (mode) {
+        case LANOT_NET_OFF: return "off";
+        case LANOT_NET_CONNECTING: return "connecting";
+        case LANOT_NET_CONNECTED: return "connected";
+        case LANOT_NET_SETUP: return "setup";
+    }
+    return "unknown";
+}
+
+static const char *error_name(lanot_net_error_t error) {
+    switch (error) {
+        case LANOT_NET_ERROR_NONE: return "none";
+        case LANOT_NET_ERROR_NOT_FOUND: return "not found";
+        case LANOT_NET_ERROR_AUTH: return "wrong password";
+        case LANOT_NET_ERROR_TIMEOUT: return "timeout";
+        case LANOT_NET_ERROR_OTHER: return "failed";
+    }
+    return "unknown";
+}
+
+static lanot_err_t network_mode(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_status_t status;
+    const lanot_err_t err = lanot_net_get_status(&status);
+    if (err == LANOT_OK) {
+        lanot_reply_str(reply, mode_name(status.mode));
+    }
+    return err;
+}
+
+static lanot_err_t network_error(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_status_t status;
+    const lanot_err_t err = lanot_net_get_status(&status);
+    if (err == LANOT_OK) {
+        lanot_reply_str(reply, error_name(status.error));
+    }
+    return err;
+}
+
+static lanot_err_t network_ssid(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_status_t status;
+    const lanot_err_t err = lanot_net_get_status(&status);
+    if (err == LANOT_OK) {
+        lanot_reply_str(reply, status.ssid);
+    }
+    return err;
+}
+
+static lanot_err_t network_ip(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_status_t status;
+    const lanot_err_t err = lanot_net_get_status(&status);
+    if (err == LANOT_OK) {
+        lanot_reply_str(reply, status.ip);
+    }
+    return err;
+}
+
+/* None when it is not connected. */
+static lanot_err_t network_rssi(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_status_t status;
+    const lanot_err_t err = lanot_net_get_status(&status);
+    if (err == LANOT_OK && status.rssi != 0) {
+        lanot_reply_int(reply, status.rssi);
+    }
+    return err;
+}
+
+static lanot_err_t network_connect(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    const char *ssid = lanot_args_str(args, "ssid");
+    if (ssid == NULL) {
+        lanot_reply_str(reply, "Missing ssid");
+        return LANOT_OK;
+    }
+    connect_to(ssid, lanot_args_str(args, "password"), reply);
+    return LANOT_OK;
+}
+
+static lanot_err_t network_forget(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    if (!setup_open()) {
+        lanot_reply_str(reply, SETUP_ONLY);
+        return LANOT_OK;
+    }
+    const lanot_err_t err = lanot_net_forget();
+    lanot_reply_str(reply, err == LANOT_OK ? "ok" : "Busy, try again");
+    return LANOT_OK;
+}
+
+static const lanot_arg_t connect_args[] = {
+    {"ssid", LANOT_TYPE_STRING, true, NULL},
+    {"password", LANOT_TYPE_STRING, false, NULL},
+    LANOT_ARG_END,
+};
+
+static const lanot_command_t network_commands[] = {
+    {"mode", "m", true, network_mode, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"error", "e", true, network_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"ssid", "s", true, network_ssid, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"ip", "i", true, network_ip, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"rssi", "r", true, network_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
+    {"connect", "c", true, network_connect, LANOT_ACTION, LANOT_TYPE_STRING, NULL, connect_args},
+    {"forget", "f", true, network_forget, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
+    LANOT_COMMAND_END,
+};
+
+static lanot_err_t network_probe(const lanot_config_t *cfg, lanot_node_t *parent);
+
+static const lanot_module_t network_module = {
+    "Network", 1, LANOT_ABI_VERSION, network_probe, NULL, network_commands,
+};
+
+static lanot_err_t network_probe(const lanot_config_t *cfg, lanot_node_t *parent) {
+    return lanot_node_create(parent, &network_module, lanot_config_name(cfg), lanot_config_prefix(cfg), NULL, NULL);
+}
+
+lanot_err_t lanot_net_register(void) {
+    const lanot_err_t err = lanot_module_register(&network_module);
+    return err == LANOT_OK ? lanot_custom_command_register(connect_command, NULL) : err;
+}

@@ -1,0 +1,107 @@
+/*
+ * WiFi bring-up and provisioning. Plain C11 without ESP-IDF types, so that another platform can
+ * implement the same interface.
+ *
+ * Every function is safe to call from any task, and none of them waits for the network: changes are
+ * carried out by a task of the component's own.
+ */
+#ifndef LANOT_NET_H
+#define LANOT_NET_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lanot/lanot_core.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Buffer sizes, including the terminating zero. */
+#define LANOT_NET_SSID_SIZE 33
+#define LANOT_NET_PASSWORD_SIZE 65
+#define LANOT_NET_HOSTNAME_SIZE 33
+#define LANOT_NET_IP_SIZE 16
+
+#define LANOT_NET_SETUP_WINDOW_DEFAULT_S 300u
+#define LANOT_NET_SETUP_WINDOW_FOREVER UINT32_MAX
+
+typedef enum {
+    LANOT_NET_OFF = 0,        /* no credentials, and the setup network has closed */
+    LANOT_NET_CONNECTING = 1, /* trying, or waiting to try again */
+    LANOT_NET_CONNECTED = 2,  /* has an IP address on the configured network */
+    LANOT_NET_SETUP = 3,      /* only the setup network is up */
+} lanot_net_mode_t;
+
+/* Why the last attempt to connect failed. */
+typedef enum {
+    LANOT_NET_ERROR_NONE = 0,
+    LANOT_NET_ERROR_NOT_FOUND = 1, /* no such network in range */
+    LANOT_NET_ERROR_AUTH = 2,      /* most likely a wrong password */
+    LANOT_NET_ERROR_TIMEOUT = 3,   /* no IP address in time */
+    LANOT_NET_ERROR_OTHER = 4,
+} lanot_net_error_t;
+
+typedef enum {
+    LANOT_NET_EVENT_UP = 0,           /* connected with an IP address: start servers, confirm an OTA image */
+    LANOT_NET_EVENT_DOWN = 1,         /* the connection was lost; it reconnects by itself */
+    LANOT_NET_EVENT_SETUP_OPENED = 2, /* the setup network is up: servers are needed here too */
+    LANOT_NET_EVENT_SETUP_CLOSED = 3,
+} lanot_net_event_t;
+
+/* Runs in the network task, without the core lock. It may block for a moment and may call the functions
+ * below, but WiFi events wait until it returns. */
+typedef void (*lanot_net_callback_t)(void *ctx, lanot_net_event_t event);
+
+typedef struct {
+    /* Copied. Gives the hostname and, with the end of the MAC address, the name of the setup network. */
+    const char *device_name;
+    /* How long the setup network stays open. 0 is LANOT_NET_SETUP_WINDOW_DEFAULT_S. */
+    uint32_t setup_window_s;
+    lanot_net_callback_t callback; /* may be NULL */
+    void *callback_ctx;
+} lanot_net_config_t;
+
+typedef struct {
+    lanot_net_mode_t mode;
+    lanot_net_error_t error;
+    bool setup_open;                  /* credentials can be changed over the network */
+    char ssid[LANOT_NET_SSID_SIZE];   /* the network it is on or tries to join; empty without credentials */
+    char setup_ssid[LANOT_NET_SSID_SIZE];
+    char hostname[LANOT_NET_HOSTNAME_SIZE];
+    char ip[LANOT_NET_IP_SIZE];       /* its own address, on the setup network when not connected; may be empty */
+    int rssi;                         /* dBm; 0 when not connected */
+} lanot_net_status_t;
+
+/* Call once, after nvs_flash_init(). Connects with the stored credentials, or opens the setup network. */
+lanot_err_t lanot_net_start(const lanot_net_config_t *config);
+
+/* The functions below return LANOT_ERR_INVALID_STATE before lanot_net_start has succeeded. */
+
+lanot_err_t lanot_net_get_status(lanot_net_status_t *status);
+
+/* Tries the credentials, and stores them once they have worked. If they do not, it goes back to what it
+ * did before. `password` is NULL or empty for an open network. LANOT_ERR_INVALID_ARG if either has an
+ * impossible length. This is for the console, a button or a display, and works at any time. */
+lanot_err_t lanot_net_set_credentials(const char *ssid, const char *password);
+
+/* Erases the stored credentials and opens the setup network. */
+lanot_err_t lanot_net_forget(void);
+
+/* Opens the setup network for one window, for example when a button is pressed. Keeps the connection. */
+lanot_err_t lanot_net_open_setup(void);
+
+/* The password of the setup network, for a local display. Never send it over the network or log it.
+ * LANOT_ERR_NOT_FOUND until the setup network has been opened for the first time. */
+lanot_err_t lanot_net_setup_password(char *buffer, size_t size);
+
+/* Registers the module "Network" and the command `connect <ssid>:<password>`. Call it once, after
+ * core_init and before the configuration is loaded. */
+lanot_err_t lanot_net_register(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
