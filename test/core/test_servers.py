@@ -271,6 +271,17 @@ class JsonRest(unittest.TestCase):
         self.request(b'GET /api/echo HTTP/1.1\r\n\r\n', send_error=OSError(104, 'ECONNRESET'))
         self.request(b'GET /nosuchpath HTTP/1.1\r\n\r\n', send_error=OSError(104, 'ECONNRESET'))
 
+    def test_response_larger_than_the_send_buffer(self):
+        class SmallBufferSocket(support.FakeSocket):
+            def send(self, data):
+                return support.FakeSocket.send(self, data[:100])
+
+        sock = SmallBufferSocket([b'GET /api/echo?value=' + b'x' * 400 + b' HTTP/1.1\r\n\r\n'])
+        with mock.patch.object(self.server, 'socket', support.FakeListener(sock)):
+            self.server.loop_tick()
+        self.assertEqual(self.body(sock.sent), {'value': 'x' * 400})
+        self.assertGreater(sock.timeout, 0)
+
     def test_failed_accept(self):
         for errno in (103, 113):
             with mock.patch.object(self.server, 'socket', support.FakeListener(OSError(errno, 'aborted'))):
