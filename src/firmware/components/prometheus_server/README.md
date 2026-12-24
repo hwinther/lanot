@@ -19,7 +19,7 @@ ports, timeouts and the cross-origin switch.
 | `/api/<path>/<method>?key=value` | `{"value": ...}` |
 | `/<command>`, such as `/version` or `/bv` | the same |
 | `/schema`, `/schemauri` | as in the Python version |
-| `/schemaext` | the extended schema for the web UI, see `prometheus/schema.hpp`; no JSONP |
+| `/schema/v2` | the extended schema for the web UI, see `prometheus/schema.hpp`; no JSONP |
 | `/favicon.ico` | the icon |
 
 One request per connection. Only GET.
