@@ -11,7 +11,11 @@
 #include "prometheus/reply.hpp"
 #include "sdkconfig.h"
 
-#if CONFIG_ESP_CONSOLE_UART
+// ESP8266 builds this file as well, see prometheus_platform_esp8266
+#if CONFIG_IDF_TARGET_ESP8266
+#include "driver/uart.h"
+#include "esp_vfs_dev.h"
+#elif CONFIG_ESP_CONSOLE_UART
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #elif CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
@@ -23,12 +27,20 @@ namespace prometheus {
 
 namespace {
 
-constexpr uint32_t kStack = 6144;
+#ifndef LANOT_CONSOLE_STACK
+#define LANOT_CONSOLE_STACK 6144
+#endif
+constexpr uint32_t kStack = LANOT_CONSOLE_STACK;
 constexpr UBaseType_t kPriority = tskIDLE_PRIORITY + 1;
 
 // Without a driver, reading from stdin does not wait for input. Line endings are left alone, input() handles them.
 esp_err_t install_driver() {
-#if CONFIG_ESP_CONSOLE_UART
+#if CONFIG_IDF_TARGET_ESP8266
+  constexpr auto kPort = static_cast<uart_port_t>(CONFIG_ESP_CONSOLE_UART_NUM);
+  const esp_err_t error = uart_driver_install(kPort, kMaxFrame, 0, 0, nullptr, 0);
+  if (error == ESP_OK) esp_vfs_dev_uart_use_driver(kPort);
+  return error;
+#elif CONFIG_ESP_CONSOLE_UART
   constexpr auto kPort = static_cast<uart_port_t>(CONFIG_ESP_CONSOLE_UART_NUM);
   constexpr int kReceiveBuffer = 1024;  // two frames
   const esp_err_t error = uart_driver_install(kPort, kReceiveBuffer, 0, 0, nullptr, 0);
@@ -48,6 +60,18 @@ esp_err_t install_driver() {
 #endif
 }
 
+// Waits for input.
+ssize_t read_input(char* data, size_t size) {
+#if CONFIG_IDF_TARGET_ESP8266
+  // read() on stdin waits until the buffer is full or a \n comes. Terminals send \r, and there would be no echo either.
+  (void)size;
+  return uart_read_bytes(static_cast<uart_port_t>(CONFIG_ESP_CONSOLE_UART_NUM), reinterpret_cast<uint8_t*>(data), 1,
+                         portMAX_DELAY);
+#else
+  return read(STDIN_FILENO, data, size);
+#endif
+}
+
 }  // namespace
 
 esp_err_t SerialConsole::start() {
@@ -61,7 +85,7 @@ void SerialConsole::task(void* self) { static_cast<SerialConsole*>(self)->run();
 void SerialConsole::run() {
   for (;;) {
     char data[64];
-    const ssize_t count = read(STDIN_FILENO, data, sizeof data);
+    const ssize_t count = read_input(data, sizeof data);
     if (count <= 0) {
       vTaskDelay(pdMS_TO_TICKS(100));  // should not happen, and must not become a busy loop if it does
       continue;

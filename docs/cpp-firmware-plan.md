@@ -32,7 +32,8 @@ C/C++ version is at the same level.
 | First scope | Core framework plus the `nodetest` device. Other devices follow. |
 | Chip tiers | ESP32-C6 for battery-powered nodes. ESP32-S31 for mains-powered nodes (display, console, module loading). Classic ESP32 (NodeMCU-32S) as a development target for the boards already on hand; no new purchases of it. |
 | Module loading | Built-in modules everywhere. Runtime loading on classic ESP32 and ESP32-S31. ESP32-C6 gets built-in modules and full OTA only, because loading there requires turning off the PMP IDRAM split. |
-| ESP8266 | Stays on MicroPython for now. A C/C++ port is a later, separate track. It is feasible on boards with 4 MB flash; boards with 1 MB stay on MicroPython. See the [findings](esp8266-port-findings.md). |
+| ESP8266 | A C/C++ port for boards with 4 MB flash has started as a separate track (D); boards with 1 MB stay on MicroPython. See the [findings](esp8266-port-findings.md). |
+| ADC range | 0 to 4095 on every chip. ESP8266 measures 10 bits, which are scaled up: steps of about 4, no extra resolution. MicroPython answers 0 to 1024 there, so clients see larger values after a board is moved over. |
 | MicroPython | The fork is updated to v1.29.0 and its build image to ESP-IDF v5.5.2 (the version that release recommends). It keeps its own build image; released MicroPython does not support ESP-IDF 6 yet. |
 | TLS | OTA and module downloads go over TLS. HTTP/JSON, UDP and TCP stay plaintext for now. |
 | Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch. Long-term goal, not required from day one. `esp-pqc` 0.1.0 is marked experimental, replaces ESP-IDF's mbedTLS, and does not list ESP32-S31, so this waits. |
@@ -131,7 +132,10 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - Two-slot OTA over TLS fits on 4 MB flash and does not fit on 1 MB.
 - RAM is the limit. The default buffer sizes leave too little for TLS, so ESP8266 gets its own.
 - The SDK's default `printf` gives wrong answers, so `CONFIG_NEWLIB_NANO_FORMAT` has to be off.
-- First step when the track starts: measure free heap and one TLS download on a board, before the rest is built.
+- First step: `nodetest` with WiFi, servers and console in [`src/firmware/esp8266`](../src/firmware/esp8266/README.md). It
+  has only been built. Part 6 of the [hardware test plan](hardware-test-plan.md) measures free heap on a board.
+- Next, after those numbers: one TLS download on a board, OTA with a rollback of its own, then the buses and drivers. The
+  README of the project lists what each needs.
 
 ## Track B phases
 

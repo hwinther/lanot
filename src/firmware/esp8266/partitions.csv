@@ -1,0 +1,10 @@
+# Flash layout for 4 MB. An update over the network cannot change it, so there is room for one from the first flash on.
+# The SDK maps flash in windows of 1 MB, which is why the slots are at the same place in the first and second one.
+# Settings are between the slots, where writing nodetest-esp8266.bin does not reach. 0x9000 to 0xd000 is free.
+# Name,   Type, SubType, Offset,   Size
+otadata,  data, ota,     0xd000,   0x2000
+phy_init, data, phy,     0xf000,   0x1000
+ota_0,    app,  ota_0,   0x10000,  0xf0000
+nvs,      data, nvs,     0x100000, 0x8000
+ota_1,    app,  ota_1,   0x110000, 0xf0000
+storage,  data, spiffs,  0x200000, 0x200000

@@ -9,6 +9,11 @@
 #include "prometheus/limits.hpp"
 #include "prometheus/sink.hpp"
 
+// The longest answer the console can show. `cap` needs up to kMaxCommands * kMaxKey.
+#ifndef LANOT_CONSOLE_REPLY
+#define LANOT_CONSOLE_REPLY 2048
+#endif
+
 namespace prometheus {
 
 // What a console can do that the network cannot. Both are optional.
@@ -48,7 +53,8 @@ class SerialConsole {
   size_t length_ = 0;
   bool too_long_ = false;
   char last_ = '\0';
-  char reply_[2048];  // `cap` is the longest answer: at most kMaxCommands * kMaxKey
+  char reply_[LANOT_CONSOLE_REPLY];
+  static_assert(sizeof(reply_) >= kMaxCommands * kMaxKey, "LANOT_CONSOLE_REPLY is too small for the answer to cap");
 };
 
 }  // namespace prometheus

@@ -1,12 +1,14 @@
 # C/C++ firmware
 
-ESP-IDF v6.1.1 firmware for `esp32`, `esp32c6` and `esp32s31`. The plan and the decisions behind it are in
+ESP-IDF v6.1.1 firmware for `esp32`, `esp32c6` and `esp32s31`, and a [separate project](esp8266/README.md) for ESP8266
+with 4 MB of flash, which shares the components. The plan and the decisions behind it are in
 [docs/cpp-firmware-plan.md](../../docs/cpp-firmware-plan.md).
 
 | Path | Content |
 |---|---|
 | `components/` | Shared components. ESP-IDF picks up every component placed here. |
 | `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs |
+| `esp8266/` | The project for ESP8266: build, flash, limits and what is missing, see [esp8266/README.md](esp8266/README.md) |
 | `test/` | Host tests, see [Tests](#tests) |
 | `boards/` | Board profiles: which GPIO a logical pin is on, see [boards/README.md](boards/README.md) |
 
@@ -100,11 +102,13 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
 
 ## Tests
 
-Run from the root of the repository. The build fails if a test fails. CI runs both.
+Run from the root of the repository. The build fails if a test fails. CI runs all of them.
 
 ```sh
 docker build --target test -f src/firmware/test/Dockerfile .
 docker build -f src/firmware/components/prometheus_net/test/Dockerfile .
+docker build -f src/firmware/test/lx106/Dockerfile .
 ```
 
 The first also starts every `devices/*/*.conf` on every `boards/*.conf`, so a mistake in one of them is found there.
+The last runs the tests of the core and the drivers on an emulated ESP8266 CPU.
