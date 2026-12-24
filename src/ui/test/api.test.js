@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { Device, hubDevices, Queue, unsendable } from "../src/api.js";
+
+const realFetch = globalThis.fetch;
+afterEach(() => (globalThis.fetch = realFetch));
+
+// Answers every request with the same response and records what was asked.
+function answer(status, body) {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, ...options });
+    if (status === 0) throw new TypeError("network");
+    return new Response(body === undefined ? "" : JSON.stringify(body), { status });
+  };
+  return requests;
+}
+
+test("a device gets a GET with the arguments as they are", async () => {
+  const requests = answer(200, { value: true });
+  assert.equal(await new Device().call("api/led/value", { value: "true", n: "-1.5" }), true);
+  assert.equal(requests[0].url, "api/led/value?value=true&n=-1.5");
+  assert.equal(requests[0].method, undefined);
+});
+
+test("the hub gets a POST with JSON", async () => {
+  const requests = answer(200, { value: null });
+  const device = new Device({ base: "hub/v1/devices/a/", viaHub: true });
+  assert.equal(await device.call("api/led/value", { value: "true" }), null);
+  const [{ url, method, headers, body }] = requests;
+  assert.deepEqual([url, method, body], ["hub/v1/devices/a/api/led/value", "POST", '{"value":"true"}']);
+  assert.equal(headers["Content-Type"], "application/json");
+});
+
+test("nothing is sent that would arrive as something else", async () => {
+  const requests = answer(200, { value: null });
+  await assert.rejects(new Device().call("api/d/text", { text: "a b&c" }), /space &/);
+  await assert.rejects(new Device().call("api/../reset"), /invalid address/);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(unsendable("blåbær 50%"), ["å", "æ", "space", "%"]);
+  assert.deepEqual(unsendable("a-b_c.d:e/f=g,h!"), []);
+});
+
+test("errors say who failed", async () => {
+  const direct = new Device();
+  const proxied = new Device({ base: "hub/v1/devices/a/", viaHub: true });
+  const kind = (promise) => promise.then(assert.fail, (error) => error.kind);
+  answer(0);
+  assert.equal(await kind(direct.schema()), "offline");
+  assert.equal(await kind(proxied.schema()), "hub");
+  answer(504, { error: "device_offline", message: "The device does not answer" });
+  assert.equal(await kind(proxied.schema()), "offline");
+  answer(404);
+  assert.equal(await kind(direct.schema()), "missing");
+  answer(500);
+  assert.equal(await kind(direct.schema()), "failed");
+});
+
+test("404 for the device list means the page came from a device", async () => {
+  answer(404);
+  assert.equal(await hubDevices(), null);
+  answer(200, { devices: [{ id: "a", name: "A" }, { id: "b" }] });
+  assert.deepEqual(
+    (await hubDevices()).map((d) => [d.name, d.base]),
+    [
+      ["A", "hub/v1/devices/a/"],
+      ["b", "hub/v1/devices/b/"],
+    ],
+  );
+  answer(0);
+  await assert.rejects(hubDevices(), { kind: "hub" });
+});
+
+test("the queue runs one task at a time, urgent ones first, and survives a failure", async () => {
+  const queue = new Queue();
+  const log = [];
+  let running = 0;
+  const task = (name) => async () => {
+    assert.equal(++running, 1);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    log.push(name);
+    running -= 1;
+    if (name === "b") throw new Error(name);
+  };
+  const all = [queue.run(task("a")), queue.run(task("b")), queue.run(task("c")), queue.run(task("urgent"), true)];
+  const results = await Promise.allSettled(all);
+  assert.deepEqual(log, ["a", "urgent", "b", "c"]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ["fulfilled", "rejected", "fulfilled", "fulfilled"],
+  );
+});

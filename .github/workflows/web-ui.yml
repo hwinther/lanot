@@ -1,0 +1,86 @@
+name: Web UI
+
+# Builds and tests the page in src/ui, and checks it against the schema that the firmware code writes.
+#
+# There is no paths filter on pull_request: "web-ui" can then be a required check. The build itself is skipped when a
+# pull request touches neither the UI nor the firmware core.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/web-ui.yml"
+      - "src/ui/**"
+      - "src/firmware/components/prometheus_core/**"
+      - "src/firmware/components/prometheus_server/**"
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: web-ui-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.detect.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # On a pull request HEAD is the merge commit, so its first parent is the base branch.
+      - name: Detect changes
+        id: detect
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet HEAD^1 HEAD -- src/ui .github/workflows/web-ui.yml \
+              src/firmware/components/prometheus_core src/firmware/components/prometheus_server; then
+            build=false
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test
+        run: docker build --progress plain --target test -f src/ui/Dockerfile .
+
+      - name: Build the simulator
+        run: docker build --progress plain --target sim -f src/ui/Dockerfile .
+
+  web-ui:
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          WANTED: ${{ needs.changes.outputs.build }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "changes=$CHANGES wanted=$WANTED build=$BUILD"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$WANTED" = true ]; then
+            [ "$BUILD" = success ]
+          else
+            [ "$BUILD" = skipped ]
+          fi
