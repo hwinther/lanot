@@ -80,7 +80,17 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
             "$IMAGE" \
-            idf.py -B "build/$TARGET" -DSDKCONFIG="build/$TARGET/sdkconfig" -DIDF_TARGET="$TARGET" build
+            idf.py -B "build/$TARGET" -DSDKCONFIG="build/$TARGET/sdkconfig" -DIDF_TARGET="$TARGET" \
+            build merge-bin -o "nodetest-$TARGET.bin"
+
+      # One file to write at offset 0 with esptool, see docs/hardware-test-plan.md.
+      - name: Upload the firmware image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nodetest-${{ matrix.target }}
+          path: src/firmware/build/${{ matrix.target }}/nodetest-${{ matrix.target }}.bin
+          if-no-files-found: error
+          retention-days: 30
 
   firmware-build:
     needs: [changes, build]
