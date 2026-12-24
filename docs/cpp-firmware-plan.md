@@ -172,7 +172,8 @@ MicroPython device is the reference the C/C++ version is compared against.
 **8. Release**
 - `release.yml` builds and publishes the C/C++ firmware next to the
   MicroPython binaries.
-- Actions pinned by full SHA in the same change.
+- New workflow steps follow the existing convention: actions pinned by full
+  SHA with a version comment.
 
 ## Later phases
 
