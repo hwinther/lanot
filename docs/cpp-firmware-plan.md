@@ -33,6 +33,7 @@ C/C++ version is at the same level.
 | TLS | OTA and module downloads go over TLS. HTTP/JSON, UDP and TCP stay plaintext for now. |
 | Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch, once its status is confirmed. Long-term goal, not required from day one. |
 | Command authentication | Long-term goal: per-device shared key, HMAC over command plus a monotonic counter (HOTP-like, replay-safe). Not required from day one. |
+| Hardware security | Flash encryption, secure boot and related features go in a separate release profile, later. They are irreversible, so they stay off on prototype boards. |
 | PCB and hardware | Separate track. Prototyping happens on breadboard first and does not block firmware work. |
 
 ## The three layers
@@ -135,7 +136,11 @@ MicroPython device is the reference the C/C++ version is compared against.
 **3. Network and provisioning**
 - STA with fallback to AP, as in `pnetwork.py`, but event-driven.
 - SSID and password stored in NVS instead of `sta_if.cfg`.
-- AP password unique per device instead of one fixed value.
+- AP password generated randomly at first boot and stored in NVS, shown on the
+  display, the serial console or a label. Not derived from the MAC address:
+  the firmware is published openly, so anything derivable from it is known.
+- AP/setup mode only opens at first boot or on a button press, and closes
+  itself after a few minutes.
 - `connect ssid:password` kept, but only in AP mode.
 
 **4. Servers**
@@ -152,7 +157,15 @@ MicroPython device is the reference the C/C++ version is compared against.
   `reset_enabled`.
 - OTA fetches firmware over TLS from a URL stored in the device configuration.
   An OTA command can only make the device fetch from that source.
-- Flashing over USB always works as a fallback.
+- Flashing over USB works as a fallback in the development profile. It does
+  not once flash encryption is enabled; see the release profile below.
+- No shared secrets in the firmware image. Release binaries are public.
+- Build hardening on: stack protection and watchdogs.
+- Limits on attempts and connections per client.
+- The device API today answers with `Access-Control-Allow-Origin: *`, supports
+  JSONP, and uses GET for state-changing commands, so any web page open in a
+  browser on the LAN can drive devices. Kept at first for compatibility;
+  tightened once the hub proxies calls (see track G).
 - The signature format for OTA images and modules has an algorithm field from
   the start, so signing can be turned on or changed later without a new format.
 
@@ -194,7 +207,8 @@ MicroPython device is the reference the C/C++ version is compared against.
   real need.
 
 **10. Local console (track F, S31 tier)**
-- Terminal on an SPI colour display, Bluetooth HID keyboard.
+- Terminal on an SPI colour display, Bluetooth HID keyboard. The keyboard is
+  paired with secure pairing, because the local console has extended rights.
 - Remote commands to other nodes from the console (`@sensor01 d`), building on
   the chain/proxy client idea.
 - `ls`, `cat`, `rm` against the module/data partition from the local console.
@@ -206,6 +220,30 @@ MicroPython device is the reference the C/C++ version is compared against.
 - Signed OTA images and modules.
 - Post-quantum hybrid key exchange, HTTPS on the device, and a small private
   certificate authority.
+
+**Release profile (later, hardware security)**
+
+A separate build profile for devices that leave the bench. Not used on
+breadboard prototypes.
+
+| Feature | What it gives |
+|---|---|
+| Flash encryption | WiFi credentials and keys cannot be read out of a device someone takes. Matters most for devices placed outdoors. |
+| Secure boot | Only firmware signed with our key starts. |
+| Anti-rollback | An old, vulnerable firmware cannot be put back. Builds on secure boot. |
+| Hardware-held keys | The device key can be used for signing but never read out, not even by the firmware. On newer chips, not classic ESP32. Fits the signed commands above. |
+| JTAG and download mode disabled | Closes the debug ports. |
+| Memory protection | Data cannot run as code. This is what ESP32-C6 keeps by not loading modules. |
+| WPA3 | Better protection of the WiFi link itself. Needs support in the access point. |
+
+Caveats:
+- Flash encryption and secure boot are burned into the chip and cannot be
+  turned off.
+- With flash encryption in release mode, plain flashing over USB only works on
+  new, untouched boards. After that OTA is the only way in, so OTA rollback
+  becomes critical.
+- If the secure boot signing key is lost, the device can never be updated.
+- None of this exists on ESP8266, where credentials sit readable in flash.
 
 ## Track E: PCB and hardware
 
@@ -294,6 +332,17 @@ enough. Anything central is built on top and is optional.
 **Container**
 - Rootless, read-only filesystem, runs on Docker or Kubernetes.
 
+**Security**
+- Network separation with the hub as the only door: devices sit on their own
+  IoT network that only the hub reaches, and login happens in front of the
+  hub. Plaintext and missing authentication on the devices then matter much
+  less, and the devices need no change.
+- Once the hub proxies device calls, the browser no longer needs direct
+  access, so CORS and JSONP on the devices can be restricted or switched off
+  by configuration.
+- Releases are signed and published with checksums, so the hub and the USB
+  page can verify a file before flashing it.
+
 Steps:
 1. Extended schema (part of phase 4).
 2. Shared UI build, embedded in the firmware, with WiFi setup in AP mode.
@@ -318,6 +367,7 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 - Hardcoded credentials in the example devices and test sketches should be
   removed from the repo and rotated.
 - Status and memory cost of `esp-pqc` on ESP32-C6 and ESP32-S31.
+- Which of the hardware security features ESP32-S31 has; not checked yet.
 - Whether Ethernet on ESP32-S31 is available (sources disagree); check the
   datasheet.
 - Price and availability of ESP32-S31 modules.
