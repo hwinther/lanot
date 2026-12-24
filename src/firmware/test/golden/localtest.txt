@@ -1,0 +1,200 @@
+command 1 LocalTest root test1 reply
+command 2 LocalTest root test2 reply
+command 3 LocalTest root test3 reply
+command 4 LocalTest root test4 silent
+command 5 LocalTest root test5 reply
+command 6 LocalTest root test6 reply
+command 7 LocalTest root test7 reply
+command 8 LocalTest root test8 reply
+command tv Digital root.digital0 value reply
+command b0 Led root.blue_led off silent
+command b1 Led root.blue_led on silent
+command bv Led root.blue_led value reply
+command r0 Led root.red_led off silent
+command r1 Led root.red_led on silent
+command rv Led root.red_led value reply
+command dh Dht11 root.dht11 humidity reply
+command dm Dht11 root.dht11 measure silent
+command dt Dht11 root.dht11 temperature reply
+command dv Dht11 root.dht11 value reply
+command hr Adc root.hygrometer read reply
+url api/test1 1
+url api/test2 2
+url api/test3 3
+url api/test4 4
+url api/test5 5
+url api/test6 6
+url api/test7 7
+url api/test8 8
+url api/digital0/value tv
+url api/blue_led/off b0
+url api/blue_led/on b1
+url api/blue_led/value bv
+url api/red_led/off r0
+url api/red_led/on r1
+url api/red_led/value rv
+url api/dht11/humidity dh
+url api/dht11/measure dm
+url api/dht11/temperature dt
+url api/dht11/value dv
+url api/hygrometer/read hr
+udp cap\r\n
+  < 1 2 3 4 5 6 7 8 tv b0 b1 bv r0 r1 rv dh dm dt dv hr\r\n
+udp uname\r\n
+  < esp32 LocalTest 1.2.0 v1.2-3-gabc Test board MicroPython\r\n
+udp version\r\n
+  < 1.2.3/4.5.6\r\n
+udp sysinfo\r\n
+  < 1.30MB vfs free, 96.45KB mem free\r\n
+udp uptime\r\n
+  < 4242 seconds\r\n
+udp nosuchcommand\r\n
+  <
+udp \r\n
+  <
+udp die\r\n
+  < ok\r\n
+udp reset\r\n
+  < ok\r\n
+udp 1\r\n
+  < True\r\n
+udp 2\r\n
+  < False\r\n
+udp 3\r\n
+  < None\r\n
+udp 4\r\n
+  <
+udp 5\r\n
+  < 0\r\n
+udp 6\r\n
+  < test\r\n
+udp 7\r\n
+  < test\r\n
+udp 8\r\n
+  < None\r\n
+udp 8\rinput=hello\n
+  < hello\r\n
+udp 8\rinput=a=b\n
+  < a=b\r\n
+udp 8\rinput\n
+  < True\r\n
+udp 8\rinput=\n
+  < \r\n
+udp 8\rother=1&input=2&input=3\n
+  < 3\r\n
+udp bv\r
+  < False\r\n
+udp b1\r\n
+  <
+udp bv\r\n
+  < True\r\n
+udp b0\r\n
+  <
+udp bv\r\n
+  < False\r\n
+udp bv\rvalue=true\n
+  < True\r\n
+udp bv\r\n
+  < True\r\n
+udp bv\rvalue=TrUe\n
+  < True\r\n
+udp bv\rvalue=1\n
+  < False\r\n
+udp bv\r\n
+  < False\r\n
+udp bv\rvalue\n
+  < True\r\n
+udp bv\r\n
+  < True\r\n
+udp bv\rvalue=false\n
+  < False\r\n
+udp bv\r\n
+  < False\r\n
+udp rv\r\n
+  < False\r\n
+udp tv\r\nhr\r\ndv\r\n
+  < False\r\n0\r\n0c0\r\n
+udp uptime\r
+  < 4242 seconds\r\n
+udp upt
+  <
+udp ime\r\n
+  < 4242 seconds\r\n
+udp 8\rinput=\xc3\xa6 \\ "q"\n
+  < \xc3\xa6 \\ "q"\r\n
+http
+  < 404
+http schema
+  < 200 {"root": {"methods": {"test1": "api/test1", "test2": "api/test2", "test3": "api/test3", "test4": "api/test4", "test5": "api/test5", "test6": "api/test6", "test7": "api/test7", "test8": "api/test8"}, "class": "LocalTest", "path": "root"}, "digital0": {"methods": {"value": "api/digital0/value"}, "class": "Digital", "path": "root.digital0"}, "blue_led": {"methods": {"off": "api/blue_led/off", "on": "api/blue_led/on", "value": "api/blue_led/value"}, "class": "Led", "path": "root.blue_led"}, "red_led": {"methods": {"off": "api/red_led/off", "on": "api/red_led/on", "value": "api/red_led/value"}, "class": "Led", "path": "root.red_led"}, "dht11": {"methods": {"humidity": "api/dht11/humidity", "measure": "api/dht11/measure", "temperature": "api/dht11/temperature", "value": "api/dht11/value"}, "class": "Dht11", "path": "root.dht11"}, "hygrometer": {"methods": {"read": "api/hygrometer/read"}, "class": "Adc", "path": "root.hygrometer"}}
+http schemauri
+  < 200 ["api/test1", "api/test2", "api/test3", "api/test4", "api/test5", "api/test6", "api/test7", "api/test8", "api/digital0/value", "api/blue_led/off", "api/blue_led/on", "api/blue_led/value", "api/red_led/off", "api/red_led/on", "api/red_led/value", "api/dht11/humidity", "api/dht11/measure", "api/dht11/temperature", "api/dht11/value", "api/hygrometer/read"]
+http schema?callback=jQuery1_2
+  < 200 jQuery1_2({"root": {"methods": {"test1": "api/test1", "test2": "api/test2", "test3": "api/test3", "test4": "api/test4", "test5": "api/test5", "test6": "api/test6", "test7": "api/test7", "test8": "api/test8"}, "class": "LocalTest", "path": "root"}, "digital0": {"methods": {"value": "api/digital0/value"}, "class": "Digital", "path": "root.digital0"}, "blue_led": {"methods": {"off": "api/blue_led/off", "on": "api/blue_led/on", "value": "api/blue_led/value"}, "class": "Led", "path": "root.blue_led"}, "red_led": {"methods": {"off": "api/red_led/off", "on": "api/red_led/on", "value": "api/red_led/value"}, "class": "Led", "path": "root.red_led"}, "dht11": {"methods": {"humidity": "api/dht11/humidity", "measure": "api/dht11/measure", "temperature": "api/dht11/temperature", "value": "api/dht11/value"}, "class": "Dht11", "path": "root.dht11"}, "hygrometer": {"methods": {"read": "api/hygrometer/read"}, "class": "Adc", "path": "root.hygrometer"}})
+http schemauri?callback=cb&_=1
+  < 200 cb(["api/test1", "api/test2", "api/test3", "api/test4", "api/test5", "api/test6", "api/test7", "api/test8", "api/digital0/value", "api/blue_led/off", "api/blue_led/on", "api/blue_led/value", "api/red_led/off", "api/red_led/on", "api/red_led/value", "api/dht11/humidity", "api/dht11/measure", "api/dht11/temperature", "api/dht11/value", "api/hygrometer/read"])
+http cap
+  < 200 {"value": "1 2 3 4 5 6 7 8 tv b0 b1 bv r0 r1 rv dh dm dt dv hr"}
+http version
+  < 200 {"value": "1.2.3/4.5.6"}
+http uptime?callback=cb
+  < 200 cb({"value": "4242 seconds"})
+http nosuch
+  < 404
+http api/nosuch/value
+  < 404
+http api
+  < 404
+http API/x
+  < 404
+http api/test1
+  < 200 {"value": true}
+http api/test2
+  < 200 {"value": false}
+http api/test3
+  < 200 {"value": null}
+http api/test4
+  < 200 {"value": null}
+http api/test5
+  < 200 {"value": 0}
+http api/test6
+  < 200 {"value": "test"}
+http api/test7
+  < 200 {"value": "test"}
+http api/test8
+  < 200 {"value": null}
+http api/test8?input=hello
+  < 200 {"value": "hello"}
+http api/test8?input=a"b\\c/d
+  < 200 {"value": "a\\"b\\\\c/d"}
+http api/test8?input=\xc3\xa6\xe2\x82\xac\xf0\x9f\x98\x80\x7f\x01\x09
+  < 200 {"value": "\\u00e6\\u20ac\\ud83d\\ude00\\u007f\\u0001\\t"}
+http api/test8?input&callback=cb
+  < 200 cb({"value": true})
+http api/test8?input=1&callback=a.b_$1
+  < 200 a.b_$1({"value": "1"})
+http api/blue_led/on
+  < 200 {"value": null}
+http api/blue_led/value
+  < 200 {"value": true}
+http api/blue_led/value?value=false
+  < 200 {"value": false}
+http api/blue_led/value?callback=cb
+  < 200 cb({"value": false})
+http api/blue_led/off?callback=cb
+  < 200 cb({"value": null})
+http api/digital0/value
+  < 200 {"value": false}
+http api/hygrometer/read
+  < 200 {"value": 0}
+http api/dht11/value
+  < 200 {"value": "0c0"}
+http api/dht11/measure
+  < 200 {"value": null}
+http bv
+  < 200 {"value": false}
+http 8?input=x
+  < 200 {"value": "x"}
+http api/blue_led
+  < 404
+http api/blue_led/value/
+  < 404

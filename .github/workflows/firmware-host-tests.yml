@@ -1,0 +1,33 @@
+name: Firmware host tests
+
+# Builds the platform-free firmware core on Linux, compares it with the MicroPython implementation and
+# runs it with sanitizers. No paths filter: it takes about a minute, and a change in src/core can make
+# the golden files out of date just as well as one in src/firmware.
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: firmware-host-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test
+        run: docker build --progress plain --target test -f src/firmware/test/Dockerfile .

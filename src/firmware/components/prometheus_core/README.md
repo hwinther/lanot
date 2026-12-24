@@ -1,0 +1,75 @@
+# prometheus_core
+
+The part of the firmware that does not know what it runs on: node tree, commands, frame parser, replies,
+schema, configuration and modules. No ESP-IDF, FreeRTOS or sockets. C11 and C++17, no exceptions or RTTI,
+and fixed buffers for everything that comes from the network (sizes in `limits.hpp`).
+
+| Header | Content |
+|---|---|
+| `lanot/lanot_core.h` | The C interface. The only header a module may include. |
+| `prometheus/dispatcher.hpp` | Runs commands: `cap`, `uname`, ..., the node tree, `reset`/`die`, custom commands |
+| `prometheus/json_api.hpp` | HTTP/JSON requests without the HTTP |
+| `prometheus/frame.hpp`, `args.hpp` | `command\rkey=value&flag\n` |
+| `prometheus/node.hpp`, `command_table.hpp` | Node tree, command keys and URLs |
+| `prometheus/schema.hpp` | `schema`, `schemauri` and the extended schema |
+| `prometheus/config.hpp` | Device configuration and board profiles |
+| `prometheus/modules.hpp` | Registered modules, and starting the configured ones |
+| `prometheus/platform.hpp` | What the platform has to implement |
+
+`src/builtin_nodes.c` (Led, Digital, Adc) is written as a module and is the example to copy.
+
+## Starting a device
+
+```cpp
+prometheus::core_init(&platform, &hal);
+lanot_register_builtin_modules();
+config.parse(config_text, config_length, &error);
+board.parse(board_text, board_length, &error);
+
+static prometheus::Node root("NodeTest");  // the class name shows up in uname
+static prometheus::ModuleManager modules(root);
+modules.load(config, board);
+static prometheus::Dispatcher dispatcher(root, platform);  // one for all servers
+```
+
+These objects are several kilobytes; make them static rather than putting them on a task stack.
+
+## Modules
+
+A module that is not in this component registers itself with `LANOT_MODULE_AUTOREGISTER`. The linker drops
+unreferenced objects from static libraries, so its ESP-IDF component needs `WHOLE_ARCHIVE`:
+
+```cmake
+idf_component_register(SRCS my_module.c REQUIRES prometheus_core WHOLE_ARCHIVE)
+```
+
+## Tests
+
+From the root of the repository:
+
+```
+docker build --target test -f src/firmware/test/Dockerfile .
+```
+
+The files in `src/firmware/test/golden` hold what the MicroPython version answers, written by
+`src/firmware/test/dump_golden.py`. The build fails if they no longer match `src/core`; run the script again
+and check the difference. `--target gcc8` compiles the core with GCC 8, for the ESP8266 toolchain later.
+
+## Differences from the MicroPython version
+
+- `eval`, the file commands, `shell`, `tftpd` and `connect` are not here. `connect` belongs in the network
+  component, as a custom command.
+- Commands, arguments and names have a maximum size. A frame over 512 bytes, or with more than 16
+  arguments, is dropped. The Python version cuts an unfinished frame to 20 bytes and keeps going.
+- `cap` lists commands in registration order. So does the Python version on CPython, but MicroPython does
+  not keep the order of a dict.
+- The command table follows the node tree, so nodes added after startup work. The Python version builds it once.
+- A command that answers nothing gives `{"value": null}` over HTTP when it is called by its key (`/b1`),
+  as it does by its URL. The Python version runs it and then answers 404.
+- The JSONP callback has to look like a JavaScript name. Anything else gives status 400.
+- Invalid UTF-8 becomes `\ufffd` in JSON; the Python version rejects the request. NaN and infinity become
+  `null`, since `NaN` is not valid JSON.
+- A node cannot be registered in two places.
+
+Kept on purpose, because clients may depend on it: `Led.value` takes only `true` as on, so `value=1` turns it
+off; arguments are not URL-decoded; the schema key drops every `root.`, so `root.subroot.a` becomes `suba`.

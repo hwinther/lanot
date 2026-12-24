@@ -1,0 +1,98 @@
+args
+  <
+args a
+  < [a]
+args a=1
+  < [a]=[1]
+args a=1&b
+  < [a]=[1] [b]
+args a=1&b=2&a=3
+  < [a]=[3] [b]=[2]
+args a=b=c
+  < [a]=[b=c]
+args =x
+  < []=[x]
+args a=
+  < [a]=[]
+args a=1&
+  < [a]=[1] []
+args &
+  < []
+args a&a=1
+  < [a]=[1]
+args a=1&a
+  < [a]
+args a=%20+x
+  < [a]=[%20+x]
+args a\rb=1
+  < [a\rb]=[1]
+frames cap\r\n
+  < [cap][]
+frames cap\r
+  < [cap][]
+frames 1\rvalue=true\n
+  < [1][value=true]
+frames 1\ra\rb\n
+  < [1][a\rb]
+frames a\r\nb\rx=1\nc\r\n
+  < [a][] [b][x=1] [c][]
+frames \r\n
+  < [][]
+frames \n\n\na\r\n
+  < [a][]
+frames noend\n
+  <
+frames \rargs\n
+  < [][args]
+frames a\r\n\nb\r\n
+  < [a][] [b][]
+frames 8\rtext=hello world&x=1\n
+  < [8][text=hello world&x=1]
+float 0
+  < 0.0 {"value": 0.0}
+float -0
+  < -0.0 {"value": -0.0}
+float 1
+  < 1.0 {"value": 1.0}
+float -1.5
+  < -1.5 {"value": -1.5}
+float 0.10000000000000001
+  < 0.1 {"value": 0.1}
+float 23.399999999999999
+  < 23.4 {"value": 23.4}
+float 100
+  < 100.0 {"value": 100.0}
+float 25.1234
+  < 25.1234 {"value": 25.1234}
+float 1000000000000000
+  < 1000000000000000.0 {"value": 1000000000000000.0}
+float 10000000000000000
+  < 1e+16 {"value": 1e+16}
+float 15000000000000000
+  < 1.5e+16 {"value": 1.5e+16}
+float 1.2345678901234568e+17
+  < 1.2345678901234568e+17 {"value": 1.2345678901234568e+17}
+float 0.0001
+  < 0.0001 {"value": 0.0001}
+float 0.00012344999999999999
+  < 0.00012345 {"value": 0.00012345}
+float 1.0000000000000001e-05
+  < 1e-05 {"value": 1e-05}
+float 1.2340000000000001e-07
+  < 1.234e-07 {"value": 1.234e-07}
+float 0.33333333333333331
+  < 0.3333333333333333 {"value": 0.3333333333333333}
+float 0.66666666666666663
+  < 0.6666666666666666 {"value": 0.6666666666666666}
+float 1e+22
+  < 1e+22 {"value": 1e+22}
+float 1e+100
+  < 1e+100 {"value": 1e+100}
+float 1.7976931348623157e+308
+  < 1.7976931348623157e+308 {"value": 1.7976931348623157e+308}
+float 4.9406564584124654e-324
+  < 5e-324 {"value": 5e-324}
+float 4095
+  < 4095.0 {"value": 4095.0}
+float -273.14999999999998
+  < -273.15 {"value": -273.15}
