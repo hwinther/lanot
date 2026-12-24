@@ -2,6 +2,7 @@
 set(prometheus_core_sources
     src/args.cpp
     src/builtin_nodes.c
+    src/bus.cpp
     src/c_api.cpp
     src/command_table.cpp
     src/config.cpp

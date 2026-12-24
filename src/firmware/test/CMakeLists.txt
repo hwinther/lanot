@@ -19,6 +19,10 @@ add_executable(unit_test unit_test.cpp c_module.c)
 target_link_libraries(unit_test PRIVATE prometheus_core)
 add_test(NAME unit COMMAND unit_test)
 
+add_executable(bus_test bus_test.cpp)
+target_link_libraries(bus_test PRIVATE prometheus_core)
+add_test(NAME bus COMMAND bus_test)
+
 add_executable(golden_test golden_test.cpp)
 target_link_libraries(golden_test PRIVATE prometheus_server)
 foreach(tree localtest nodetest quirks values)
