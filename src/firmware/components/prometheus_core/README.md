@@ -43,6 +43,27 @@ unreferenced objects from static libraries, so its ESP-IDF component needs `WHOL
 idf_component_register(SRCS my_module.c REQUIRES prometheus_core WHOLE_ARCHIVE)
 ```
 
+### Devices that come and go
+
+A driver returns `LANOT_ERR_NO_RESPONSE` from `probe` when its device is not connected. The device then starts without
+it: the module is logged, and is not an error. The command `rescan` tries those modules again, and removes the ones
+whose `check` says that the device is gone. Which addresses to look at follows from the configuration, so there is no
+list of known addresses in the code.
+
+### Buses
+
+`lanot_core.h` has I2C, 1-Wire, a pulse recorder for DHT sensors, and pixels. The I2C pins come from the board profile
+(`i2c0.sda`, `i2c0.scl`), and all modules on a bus share it. There is no SPI yet: MAX7219 is slow enough for GPIO, and a
+display will need it.
+
+`Hal` in `platform.hpp` has only the parts that depend on the chip, so that a port stays small: the I2C transfer, the
+three time slots of 1-Wire, one function for pulses and one for pixels.
+
+### ABI version
+
+`LANOT_ABI_VERSION` is 2. A module built for another version is refused with `LANOT_ERR_INVALID_VERSION`. The history and
+the rule for when to increase it are at the top of `lanot_core.h`.
+
 ## Tests
 
 From the root of the repository:

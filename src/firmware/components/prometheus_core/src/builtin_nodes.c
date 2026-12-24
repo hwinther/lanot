@@ -99,7 +99,7 @@ static const lanot_command_t led_commands[] = {
 static lanot_err_t led_probe(const lanot_config_t *cfg, lanot_node_t *parent);
 
 static const lanot_module_t led_module = {
-    "Led", 1, LANOT_ABI_VERSION, led_probe, pin_remove, led_commands,
+    "Led", 1, LANOT_ABI_VERSION, led_probe, pin_remove, led_commands, NULL,
 };
 
 /* Extra option: `state`, the value to set at startup. */
@@ -140,7 +140,7 @@ static const lanot_command_t digital_commands[] = {
 static lanot_err_t digital_probe(const lanot_config_t *cfg, lanot_node_t *parent);
 
 static const lanot_module_t digital_module = {
-    "Digital", 1, LANOT_ABI_VERSION, digital_probe, pin_remove, digital_commands,
+    "Digital", 1, LANOT_ABI_VERSION, digital_probe, pin_remove, digital_commands, NULL,
 };
 
 static lanot_err_t digital_probe(const lanot_config_t *cfg, lanot_node_t *parent) {
@@ -169,7 +169,7 @@ static const lanot_command_t adc_commands[] = {
 static lanot_err_t adc_probe(const lanot_config_t *cfg, lanot_node_t *parent);
 
 static const lanot_module_t adc_module = {
-    "Adc", 1, LANOT_ABI_VERSION, adc_probe, pin_remove, adc_commands,
+    "Adc", 1, LANOT_ABI_VERSION, adc_probe, pin_remove, adc_commands, NULL,
 };
 
 static lanot_err_t adc_probe(const lanot_config_t *cfg, lanot_node_t *parent) {

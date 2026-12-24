@@ -3,7 +3,12 @@
  *
  * Everything here is plain C11 without C++ types, so a module can be compiled separately and loaded
  * later. Changing a struct layout, an enum value or the meaning of a function changes the ABI:
- * increase LANOT_ABI_VERSION when you do. Adding a function does not.
+ * increase LANOT_ABI_VERSION when you do. Adding a function does not: a module that needs a function the
+ * core does not have fails to link or to load, and says which one is missing.
+ *
+ * ABI versions:
+ *   1  the first one
+ *   2  lanot_module_t has `check`; LANOT_ERR_NO_RESPONSE; I2C, 1-Wire, pulses, pixels and time
  *
  * Calls are not thread safe by themselves. The core runs command handlers, probe and remove with its
  * lock held; code running in a task of its own must not call into the core from there.
@@ -19,7 +24,7 @@
 extern "C" {
 #endif
 
-#define LANOT_ABI_VERSION 1u
+#define LANOT_ABI_VERSION 2u
 
 /* Same type and values as esp_err_t, without depending on ESP-IDF. */
 typedef int lanot_err_t;
@@ -32,6 +37,8 @@ typedef int lanot_err_t;
 #define LANOT_ERR_NOT_FOUND 0x105
 #define LANOT_ERR_NOT_SUPPORTED 0x106
 #define LANOT_ERR_TIMEOUT 0x107
+/* The bus works, but the device does not answer. From probe it means "not connected", which is not an error. */
+#define LANOT_ERR_NO_RESPONSE 0x108
 #define LANOT_ERR_INVALID_VERSION 0x10A
 
 typedef struct lanot_node lanot_node_t;     /* a node in the device tree */
@@ -93,11 +100,15 @@ typedef struct {
     uint32_t version;
     uint32_t abi_version; /* LANOT_ABI_VERSION */
     /* Called once per configured instance; creates its nodes with lanot_node_create. If it fails after
-     * creating nodes, `remove` is called for those, so only clean up what no node holds. */
+     * creating nodes, `remove` is called for those, so only clean up what no node holds. A driver returns
+     * LANOT_ERR_NO_RESPONSE when its device is not there; `rescan` tries again later. */
     lanot_err_t (*probe)(const lanot_config_t *cfg, lanot_node_t *parent);
     /* Releases what the node context holds. The core destroys the node itself afterwards. May be NULL. */
     void (*remove)(lanot_node_t *node);
     const lanot_command_t *commands; /* NULL when its nodes have no commands */
+    /* Is the device still connected? Called by `rescan` for every node, which is removed after two errors in a
+     * row. NULL for a module that cannot tell. */
+    lanot_err_t (*check)(lanot_node_t *node);
 } lanot_module_t;
 
 /* The descriptor is not copied. A higher version replaces a registered module with the same name;
@@ -182,6 +193,61 @@ lanot_err_t lanot_gpio_mode(int gpio, lanot_gpio_mode_t mode);
 lanot_err_t lanot_gpio_write(int gpio, bool level);
 lanot_err_t lanot_gpio_read(int gpio, bool *level);
 lanot_err_t lanot_adc_read(int gpio, int32_t *value);
+
+/* At least this long. Every other command waits meanwhile. */
+void lanot_delay_ms(uint32_t milliseconds);
+/* Since the start. Wraps around after 49 days, so only compare differences. */
+uint32_t lanot_millis(void);
+
+/*
+ * I2C, as the master. All functions wait until the transfer is done, and give up after a time that follows from its
+ * length. They return LANOT_ERR_NO_RESPONSE when the device does not acknowledge, and LANOT_ERR_TIMEOUT when the bus
+ * is stuck, which is what missing pull-ups look like.
+ */
+typedef struct {
+    uint8_t bus;
+    uint8_t address; /* 7 bits */
+    uint32_t hz;
+} lanot_i2c_t;
+
+/*
+ * Fills in *device from the configuration of a module and starts the bus if no other device has done so. Options:
+ * `bus` (default i2c0), whose pins the board profile has as "i2c0.sda" and "i2c0.scl"; `addr`, such as 0x3c, and `hz`,
+ * which replace the two arguments. Does not talk to the device.
+ */
+lanot_err_t lanot_i2c_open(const lanot_config_t *cfg, uint8_t address, uint32_t hz, lanot_i2c_t *device);
+/* Only addresses the device. */
+lanot_err_t lanot_i2c_probe(const lanot_i2c_t *device);
+lanot_err_t lanot_i2c_write(const lanot_i2c_t *device, const uint8_t *data, size_t length);
+lanot_err_t lanot_i2c_read(const lanot_i2c_t *device, uint8_t *data, size_t length);
+/* A write and a read with a repeated start between them: how most devices read a register. */
+lanot_err_t lanot_i2c_write_read(const lanot_i2c_t *device, const uint8_t *out, size_t out_length, uint8_t *in,
+                                 size_t in_length);
+
+/*
+ * 1-Wire, at standard speed. The pin needs a pull-up, 4.7 kohm; the one in the chip is too weak for more than a short
+ * wire. There is no strong pull-up, so devices need their own supply and cannot run on parasitic power.
+ */
+lanot_err_t lanot_onewire_open(int gpio);
+/* Starts a transaction. LANOT_ERR_NO_RESPONSE when there is no device. */
+lanot_err_t lanot_onewire_reset(int gpio);
+lanot_err_t lanot_onewire_write(int gpio, const uint8_t *data, size_t length);
+lanot_err_t lanot_onewire_read(int gpio, uint8_t *data, size_t length);
+/* Finds the addresses of the devices, the family code first. More than `capacity` are ignored. */
+lanot_err_t lanot_onewire_scan(int gpio, uint8_t (*roms)[8], size_t capacity, size_t *count);
+/* 0 when `data` ends with a correct checksum. */
+uint8_t lanot_onewire_crc8(const uint8_t *data, size_t length);
+
+/*
+ * For DHT11 and similar: holds an open-drain pin low for `low_ms`, lets go and measures how long the line stays high,
+ * low, high and so on, in microseconds. lengths[0] is always a high level. Stops when the line is still for more than
+ * half a millisecond, and leaves out that last level. A line that never moves gives *count 0; one that stays low gives
+ * LANOT_ERR_TIMEOUT.
+ */
+lanot_err_t lanot_pulse_read(int gpio, uint32_t low_ms, uint16_t *lengths, size_t capacity, size_t *count);
+
+/* Sends bytes to a chain of WS2812 or SK6812 LEDs, in the order the LEDs want them (green, red, blue). */
+lanot_err_t lanot_pixels_write(int gpio, const uint8_t *data, size_t length);
 
 /* --- Other ---------------------------------------------------------------------------------- */
 

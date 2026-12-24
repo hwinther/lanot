@@ -230,7 +230,7 @@ static const lanot_command_t network_commands[] = {
 static lanot_err_t network_probe(const lanot_config_t *cfg, lanot_node_t *parent);
 
 static const lanot_module_t network_module = {
-    "Network", 1, LANOT_ABI_VERSION, network_probe, NULL, network_commands,
+    "Network", 1, LANOT_ABI_VERSION, network_probe, NULL, network_commands, NULL,
 };
 
 static lanot_err_t network_probe(const lanot_config_t *cfg, lanot_node_t *parent) {
