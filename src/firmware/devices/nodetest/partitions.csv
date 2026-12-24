@@ -1,0 +1,15 @@
+# Partition table for 4 MB flash. It cannot be changed safely over OTA, so changing it means reflashing over USB.
+#
+# The table itself is at 0x10000 (CONFIG_PARTITION_TABLE_OFFSET), not at the default 0x8000, to leave room for the
+# bootloader to grow. Partitions start right after it, and app partitions must start on a 64 KiB boundary.
+#
+# nvs_keys is unused until NVS encryption is turned on. modules is reserved for the module store and data files;
+# nothing formats or mounts it yet.
+#
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x11000,  0xC000
+otadata,  data, ota,      0x1D000,  0x2000
+nvs_keys, data, nvs_keys, 0x1F000,  0x1000
+ota_0,    app,  ota_0,    0x20000,  0x180000
+ota_1,    app,  ota_1,    0x1A0000, 0x180000
+modules,  data, littlefs, 0x320000, 0xE0000
