@@ -1,0 +1,46 @@
+tcp cap\r\n
+  < 1 2 3 4 5 6 7 8 tv b0 b1 bv r0 r1 rv dh dm dt dv hr\r\n
+tcp version\r\n
+  < 1.2.3/4.5.6\r\n
+tcp nosuchcommand\r\n
+  <
+tcp \r\n
+  <
+tcp upt
+  <
+tcp ime\r\n
+  < 4242 seconds\r\n
+tcp uptime\r
+  < 4242 seconds\r\n
+tcp \n
+  <
+tcp bv\rvalue=true\n
+  < True\r\n
+tcp bv\r\n
+  < True\r\n
+tcp 1\r\n2\r\n4\r\n3\r\n
+  < True\r\nFalse\r\nNone\r\n
+tcp 8\rinput=hello\ncap\r\n
+  < hello\r\n1 2 3 4 5 6 7 8 tv b0 b1 bv r0 r1 rv dh dm dt dv hr\r\n
+tcp bv\rvalue=false\nb
+  < False\r\n
+tcp v\r\n
+  < False\r\n
+tcp die\r\n
+  < ok\r\n
+tcp reset\r\n
+  < ok\r\n
+raw GET /version HTTP/1.1\r\nHost: test\r\n\r\n
+  < HTTP/1.1 200 OK\r\nServer: ps-1.2.3\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/vnd.api+json\r\nContent-Length: 24\r\n\r\n{"value": "1.2.3/4.5.6"}
+raw GET /api/blue_led/value HTTP/1.1\r\nHost: test\r\n\r\n
+  < HTTP/1.1 200 OK\r\nServer: ps-1.2.3\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/vnd.api+json\r\nContent-Length: 16\r\n\r\n{"value": false}
+raw GET /api/test8?input=x&callback=cb HTTP/1.1\r\nHost: test\r\n\r\n
+  < HTTP/1.1 200 OK\r\nServer: ps-1.2.3\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/vnd.api+json\r\nContent-Length: 18\r\n\r\ncb({"value": "x"})
+raw GET /schemauri HTTP/1.0\r\n\r\n
+  < HTTP/1.1 200 OK\r\nServer: ps-1.2.3\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/vnd.api+json\r\nContent-Length: 355\r\n\r\n["api/test1", "api/test2", "api/test3", "api/test4", "api/test5", "api/test6", "api/test7", "api/test8", "api/digital0/value", "api/blue_led/off", "api/blue_led/on", "api/blue_led/value", "api/red_led/off", "api/red_led/on", "api/red_led/value", "api/dht11/humidity", "api/dht11/measure", "api/dht11/temperature", "api/dht11/value", "api/hygrometer/read"]
+raw GET /schema?callback=cb HTTP/1.1\r\nHost: test\r\n\r\n
+  < HTTP/1.1 200 OK\r\nServer: ps-1.2.3\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/vnd.api+json\r\nContent-Length: 942\r\n\r\ncb({"root": {"methods": {"test1": "api/test1", "test2": "api/test2", "test3": "api/test3", "test4": "api/test4", "test5": "api/test5", "test6": "api/test6", "test7": "api/test7", "test8": "api/test8"}, "class": "LocalTest", "path": "root"}, "digital0": {"methods": {"value": "api/digital0/value"}, "class": "Digital", "path": "root.digital0"}, "blue_led": {"methods": {"off": "api/blue_led/off", "on": "api/blue_led/on", "value": "api/blue_led/value"}, "class": "Led", "path": "root.blue_led"}, "red_led": {"methods": {"off": "api/red_led/off", "on": "api/red_led/on", "value": "api/red_led/value"}, "class": "Led", "path": "root.red_led"}, "dht11": {"methods": {"humidity": "api/dht11/humidity", "measure": "api/dht11/measure", "temperature": "api/dht11/temperature", "value": "api/dht11/value"}, "class": "Dht11", "path": "root.dht11"}, "hygrometer": {"methods": {"read": "api/hygrometer/read"}, "class": "Adc", "path": "root.hygrometer"}})
+raw GET /favicon.ico HTTP/1.1\r\n\r\n
+  < HTTP/1.1 200 OK\r\nServer: ps-1.2.3\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: image/x-icon\r\nContent-Length: 318\r\n\r\n\x00\x00\x01\x00\x01\x00\x10\x10\x10\x00\x01\x00\x04\x00(\x01\x00\x00\x16\x00\x00\x00(\x00\x00\x00\x10\x00\x00\x00 \x00\x00\x00\x01\x00\x04\x00\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\x84\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10\x10\x10\x00\x00\x00\x00\x00\x10\x01\x01\x00\x00\x00\x00\x00\x10\x01\x01\x00\x00\x00\x00\x01\x10\x01\x01\x00\x11\x00\x01\x00\x10\x00\x10\x01\x00\x10\x01\x00\x00\x00\x00\x01\x00\x10\x01\x00\x00\x00\x00\x01\x00\x10\x01\x00\x00\x00\x00\x00\x11\x00\x11\x10\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x11\x01\x01\x01\x00\x10\x00\x01\x00\x01\x11\x01\x01\x10\x00\x01\x00\x01\x01\x01\x10\x10\x00\x01\x00\x00\x10\x01\x00\x10\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\x00\x00\xff\xd5\x00\x00\xff\xda\x00\x00\xff\xda\x00\x00\xff\x9a\x00\x00\xce\xdd\x00\x00\xb6\xff\x00\x00\xb6\xff\x00\x00\xb6\xff\x00\x00\xcc\x7f\x00\x00\xff\xff\x00\x00\x8a\xb7\x00\x00\xb8\xa7\x00\x00\xba\x97\x00\x00\xbd\xb7\x00\x00\xff\xff\x00\x00
+raw GET /1 HTTP/1.1\r\nHost: 192.0.2.1\r\n
+  < HTTP/1.1 200 OK\r\nServer: ps-1.2.3\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/vnd.api+json\r\nContent-Length: 15\r\n\r\n{"value": true}

@@ -2,7 +2,7 @@
 """Dump what the MicroPython implementation answers, as golden files for the C++ host tests.
 
 The node trees below are built with the real `prometheus` package on CPython, on top of the mocks in
-tools/micropython-mockup, and driven through the real UDP and HTTP/JSON servers with a fake socket.
+tools/micropython-mockup, and driven through the real UDP, TCP and HTTP/JSON servers with a fake socket.
 The C++ tests build the same trees, replay the requests found in the golden files and compare.
 
     python3 src/firmware/test/dump_golden.py            # rewrite the golden files
@@ -37,6 +37,7 @@ import machine  # noqa: E402
 import prometheus  # noqa: E402
 import prometheus.server  # noqa: E402
 import prometheus.server.socketserver.jsonrest as jsonrest  # noqa: E402
+import prometheus.server.socketserver.tcp as tcp  # noqa: E402
 import prometheus.server.socketserver.udp as udp  # noqa: E402
 
 ADDRESS = ('192.0.2.1', 9195)
@@ -91,6 +92,22 @@ class FakeSocket(object):
         return len(data)
 
     sendall = send
+
+
+class FakeTcpSocket(FakeSocket):
+    """The listening socket hands out itself as the one client; each queued item is one read."""
+    accepted = False
+
+    def accept(self):
+        if self.accepted:
+            raise OSError(11, 'EAGAIN')
+        self.accepted = True
+        return self, ADDRESS
+
+    def recv(self, _size):
+        if not self.incoming:
+            raise OSError(11, 'EAGAIN')
+        return self.incoming.pop(0)
 
 
 # region Node trees
@@ -215,6 +232,17 @@ REQUESTS = {
          'api/hub/inner/adc/read', 'api/root/value', 'api/hub/root/read']),
 }
 
+# On one TCP connection, one read per item. ASCII only: the Python TCP server stops on anything else.
+TCP = [b'cap\r\n', b'version\r\n', b'nosuchcommand\r\n', b'\r\n', b'upt', b'ime\r\n', b'uptime\r', b'\n',
+       b'bv\rvalue=true\n', b'bv\r\n', b'1\r\n2\r\n4\r\n3\r\n', b'8\rinput=hello\ncap\r\n', b'bv\rvalue=false\nb', b'v\r\n',
+       b'die\r\n', b'reset\r\n']
+# Whole responses, head included. The Python answer to an unknown URL is not a complete HTTP response.
+RAW = [b'GET /version HTTP/1.1\r\nHost: test\r\n\r\n', b'GET /api/blue_led/value HTTP/1.1\r\nHost: test\r\n\r\n',
+       b'GET /api/test8?input=x&callback=cb HTTP/1.1\r\nHost: test\r\n\r\n', b'GET /schemauri HTTP/1.0\r\n\r\n',
+       b'GET /schema?callback=cb HTTP/1.1\r\nHost: test\r\n\r\n', b'GET /favicon.ico HTTP/1.1\r\n\r\n',
+       # what the generated clients send: no empty line at the end
+       b'GET /1 HTTP/1.1\r\nHost: 192.0.2.1\r\n']
+
 ARGS = [b'', b'a', b'a=1', b'a=1&b', b'a=1&b=2&a=3', b'a=b=c', b'=x', b'a=', b'a=1&', b'&', b'a&a=1', b'a=1&a',
         b'a=%20+x', b'a\rb=1']
 FRAMES = [b'cap\r\n', b'cap\r', b'1\rvalue=true\n', b'1\ra\rb\n', b'a\r\nb\rx=1\nc\r\n', b'\r\n', b'\n\n\na\r\n',
@@ -269,6 +297,27 @@ def dump_tree(name, node):
     return lines
 
 
+def dump_server(node):
+    lines = []
+    tcp_server = tcp.TcpSocketServer(node, socketwrapper=FakeTcpSocket)
+    tcp_server.pre_loop()
+    for segment in TCP:
+        tcp_server.socket.incoming.append(segment)
+        tcp_server.socket.sent = b''
+        tcp_server.loop_tick()
+        lines += ['tcp ' + escape(segment), '  < ' + escape(tcp_server.socket.sent)]
+
+    json_server = jsonrest.JsonRestServer(node, socketwrapper=FakeSocket)
+    json_server.pre_loop()
+    for request in RAW:
+        client = FakeSocket()
+        client.incoming.append(request)
+        json_server.socket.incoming.append(client)
+        json_server.loop_tick()
+        lines += ['raw ' + escape(request), '  < ' + escape(client.sent)]
+    return lines
+
+
 def dump_values():
     lines = []
     for args in ARGS:
@@ -296,6 +345,7 @@ def main():
         for name, node in trees.items():
             outputs[name] = dump_tree(name, node)
         outputs['values'] = dump_values()
+        outputs['server'] = dump_server(tree_localtest())
 
     stale = False
     for name, lines in outputs.items():

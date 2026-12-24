@@ -1,4 +1,4 @@
-# Host tests of the platform-free core. Normally run through the Dockerfile next to this file.
+# Host tests of the platform-free core and of the servers. Normally run through the Dockerfile next to this file.
 cmake_minimum_required(VERSION 3.16)
 project(lanot_firmware_tests LANGUAGES C CXX)
 
@@ -11,6 +11,8 @@ if(LANOT_SANITIZE)
 endif()
 
 add_subdirectory(../components/prometheus_core prometheus_core)
+add_subdirectory(../components/prometheus_server prometheus_server)
+find_package(Threads REQUIRED)
 enable_testing()
 
 add_executable(unit_test unit_test.cpp c_module.c)
@@ -18,7 +20,17 @@ target_link_libraries(unit_test PRIVATE prometheus_core)
 add_test(NAME unit COMMAND unit_test)
 
 add_executable(golden_test golden_test.cpp)
-target_link_libraries(golden_test PRIVATE prometheus_core)
+target_link_libraries(golden_test PRIVATE prometheus_server)
 foreach(tree localtest nodetest quirks values)
   add_test(NAME golden_${tree} COMMAND golden_test ${tree} ${CMAKE_CURRENT_SOURCE_DIR}/golden/${tree}.txt)
 endforeach()
+foreach(tree localtest nodetest quirks server)
+  add_test(NAME sockets_${tree}
+           COMMAND golden_test ${tree} ${CMAKE_CURRENT_SOURCE_DIR}/golden/${tree}.txt --sockets)
+endforeach()
+
+add_executable(server_test server_test.cpp)
+target_link_libraries(server_test PRIVATE prometheus_server Threads::Threads)
+add_test(NAME server COMMAND server_test)
+# A loop that hangs should fail, not stop the build
+set_tests_properties(server sockets_localtest sockets_nodetest sockets_quirks sockets_server PROPERTIES TIMEOUT 120)

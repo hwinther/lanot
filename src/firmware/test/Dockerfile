@@ -1,4 +1,4 @@
-# Host tests of the firmware core. Run from the root of the repository:
+# Host tests of the firmware core and servers. Run from the root of the repository:
 #
 #   docker build --target test -f src/firmware/test/Dockerfile .
 #
@@ -20,6 +20,7 @@ COPY src/firmware/test/golden src/firmware/test/golden
 RUN python3 src/firmware/test/dump_golden.py --check
 
 COPY src/firmware/components/prometheus_core src/firmware/components/prometheus_core
+COPY src/firmware/components/prometheus_server src/firmware/components/prometheus_server
 COPY src/firmware/test src/firmware/test
 RUN cmake -S src/firmware/test -B /build/release -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /build/release -j"$(nproc)" \
@@ -28,10 +29,13 @@ RUN cmake -S src/firmware/test -B /build/sanitize -DCMAKE_BUILD_TYPE=Debug -DLAN
     && cmake --build /build/sanitize -j"$(nproc)" \
     && ctest --test-dir /build/sanitize --verbose
 
-# Not part of the tests: compiles the core with GCC 8, the generation of compiler that the ESP8266 SDK uses.
+# Not part of the tests: compiles the core and servers with GCC 8, the generation of compiler that the ESP8266 SDK uses.
 FROM gcc:8.5.0@sha256:75dc6591489c16fd0c6ef4185df7b3aab07e678762ddfc4bc11d2978560f4f72 AS gcc8
 COPY src/firmware/components/prometheus_core /core
+COPY src/firmware/components/prometheus_server /server
 RUN mkdir /out && cd /out \
     && g++ -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I/core/include -c /core/src/*.cpp \
+    && g++ -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I/core/include -I/server/include \
+        -c $(ls /server/src/*.cpp | grep -v server_task) \
     && gcc -std=c11 -Wall -Wextra -Werror -I/core/include -c /core/src/*.c \
     && size *.o
