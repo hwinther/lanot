@@ -434,7 +434,7 @@ void test_schemas() {
   std::map<std::string, std::string> expected;
   StringSink extended;
   write_extended_schema(rig.dispatcher.table(), rig.root, extended);
-  expected["schemaext"] = extended.text;
+  expected["schema/v2"] = extended.text;
   for (const std::string target : {"schema", "schemauri", "schema?callback=cb"}) {
     StringSink sink;
     CHECK(api.handle(target.data(), target.size(), sink) == HttpStatus::kOk);
@@ -445,13 +445,13 @@ void test_schemas() {
   for (const auto& entry : expected) {
     CHECK_STR(http_result(http_get(rig.server, entry.first)), "200 " + entry.second);
   }
-  CHECK_STR(http_result(http_get(rig.server, "schemaext?callback=cb")), "400 ");
+  CHECK_STR(http_result(http_get(rig.server, "schema/v2?callback=cb")), "400 ");
   CHECK_STR(http_result(http_get(rig.server, "schema?callback=a-b")), "400 ");
 
   // a slow reader gets it in small pieces
   {
     TestClient slow(SOCK_STREAM, rig.server.http_port(), 1024);
-    slow.send("GET /schemaext HTTP/1.1\r\n\r\n");
+    slow.send("GET /schema/v2 HTTP/1.1\r\n\r\n");
     std::string response;
     const int64_t end = test_ms() + 10000;
     while (!slow.closed() && test_ms() < end) {
@@ -482,7 +482,7 @@ void test_interrupted_schema() {
   ServerOptions options;
   options.http_response_timeout = 100;
   const HttpContext context = {dispatcher, root, options};
-  const std::string request = "GET /schemaext HTTP/1.1\r\n\r\n";
+  const std::string request = "GET /schema/v2 HTTP/1.1\r\n\r\n";
 
   for (const bool change : {true, false}) {
     int pair[2];
@@ -526,12 +526,12 @@ void test_cross_origin() {
   {
     Rig rig;
     CHECK(http_get(rig.server, "version").find(header) != std::string::npos);
-    CHECK(http_get(rig.server, "schemaext").find(header) != std::string::npos);
+    CHECK(http_get(rig.server, "schema/v2").find(header) != std::string::npos);
   }
   ServerOptions options = loopback_options();
   options.cross_origin = false;
   Rig rig(options);
-  for (const char* target : {"version", "schema", "schemaext", "favicon.ico", "nosuch", "version?callback=cb"}) {
+  for (const char* target : {"version", "schema", "schema/v2", "favicon.ico", "nosuch", "version?callback=cb"}) {
     CHECK(http_get(rig.server, target).find("Access-Control") == std::string::npos);
   }
   g_silent_calls = 0;
@@ -675,7 +675,7 @@ void test_random_input() {
   Rig rig(options);
   std::mt19937 random(20261224);
   const std::vector<std::string> pieces = {"\r", "\n", "\r\n", "GET /", " HTTP/1.1\r\n", "Host: x\r\n", "?", "&", "=",
-                                           "x", "e", "e\rx=1\n", "cap", "schema", "schemaext", "callback=", "quit\r\n",
+                                           "x", "e", "e\rx=1\n", "cap", "schema", "schema/v2", "callback=", "quit\r\n",
                                            "version\r\n", "api/echo", std::string(1, '\0'), "\xff\xc3", "h\r\n",
                                            std::string(700, 'z'), std::string(3000, '\n')};
   std::vector<std::unique_ptr<TestClient>> clients;

@@ -157,7 +157,7 @@ void HttpClient::respond(const HttpContext& context, uint32_t now) {
     return begin(context, 200, "image/x-icon", kFaviconSize, kFaviconSize, now);
   }
 
-  if (target.is("schemaext")) {
+  if (target.is("schema/v2")) {
     if (has_callback) return respond_empty(context, 400, now);  // new, so no old client needs JSONP here
     schema_ = Schema::kExtended;
   } else if (target.is("schema")) {
