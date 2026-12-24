@@ -1,0 +1,284 @@
+// The page of one device.
+import { h, statusBadge, style } from "./dom.js";
+import { buildModel, collectArgs, formatUptime, formatValue } from "./model.js";
+import { Monitor } from "./monitor.js";
+
+const INPUT = {
+  int: { type: "number", step: "1", inputmode: "numeric" },
+  float: { type: "number", step: "any", inputmode: "decimal" },
+};
+
+// `back`: a link to the list of the hub, or null.
+export function deviceView(device, back) {
+  let views = new Map(); // url -> function(value, error)
+  const badge = statusBadge();
+  const title = h("h1", { class: "text-2xl font-semibold wrap-anywhere", tabindex: "-1" }, device.name || "Device");
+  const facts = h("p", { class: style.muted });
+  const problem = h("div", { role: "alert" });
+  const nodes = h("fieldset", { class: "grid min-w-0 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3" });
+  const pause = h("button", { type: "button", class: style.plain, onclick: togglePause }, "Pause updates");
+  const element = h(
+    "main",
+    {},
+    h(
+      "header",
+      { class: "flex flex-wrap items-end justify-between gap-4 py-6" },
+      h("div", { class: "min-w-0 space-y-1" }, back, title, badge.element, facts),
+      pause,
+    ),
+    problem,
+    nodes,
+  );
+
+  const info = {};
+  const monitor = new Monitor(
+    device,
+    {
+      status(status, error) {
+        badge.set(status);
+        // Commands would only wait for a timeout
+        nodes.disabled = status !== "online";
+        nodes.classList.toggle("opacity-60", status === "offline");
+        showProblem(status === "offline" ? error : null);
+      },
+      schema(schema) {
+        const model = buildModel(schema);
+        if (!device.name) title.textContent = model.device;
+        document.title = title.textContent;
+        views = new Map();
+        nodes.replaceChildren(...model.nodes.map((node) => nodeCard(node, monitor, views)));
+        if (model.nodes.length === 0) nodes.append(h("p", { class: style.muted }, "This device has no functions."));
+      },
+      info(name, value) {
+        info[name] = value;
+        const parts = [info.version && `Version ${info.version}`, info.uptime && `up ${formatUptime(info.uptime)}`];
+        facts.textContent = parts.filter(Boolean).join(", ");
+        if (info.uname) facts.title = info.uname;
+      },
+      value: (url, value, error) => views.get(url)?.(value, error),
+    },
+    { urls: () => [...views.keys()] },
+  );
+
+  let shownProblem = "";
+  function showProblem(error) {
+    const text = error === null ? "" : describe(error, monitor.lastAnswer);
+    if (text === shownProblem) return; // or a screen reader reads it again at every attempt
+    shownProblem = text;
+    problem.replaceChildren();
+    if (error === null) return;
+    problem.append(
+      h(
+        "div",
+        { class: `${style.problem} mb-4 flex flex-wrap items-center justify-between gap-4` },
+        h("p", { class: "min-w-0 flex-1 basis-64" }, text),
+        h("button", { type: "button", class: style.plain, onclick: () => monitor.refresh() }, "Try again now"),
+      ),
+    );
+  }
+
+  function togglePause() {
+    monitor.paused = !monitor.paused;
+    pause.textContent = monitor.paused ? "Resume updates" : "Pause updates";
+  }
+
+  const onVisible = () => document.hidden || monitor.refresh();
+  document.addEventListener("visibilitychange", onVisible);
+  monitor.run();
+  return {
+    element,
+    title,
+    close() {
+      document.removeEventListener("visibilitychange", onVisible);
+      monitor.stop();
+    },
+  };
+}
+
+function describe(error, lastAnswer) {
+  if (error.kind === "missing") {
+    return "This device does not describe its functions (/schema/v2). It may run the MicroPython version or older firmware.";
+  }
+  if (lastAnswer === null) return `${error.message}. Trying again.`;
+  return `${error.message}. The values are from ${lastAnswer.toLocaleTimeString()}. Trying again.`;
+}
+
+function nodeCard(node, monitor, views) {
+  const note = h("p", { role: "status", class: "empty:hidden" });
+  const tell = (text, kind = "normal") => {
+    note.className = `${style.note[kind]} empty:hidden`;
+    note.textContent = text;
+  };
+  // Runs a command and says how it went. Returns undefined if it failed.
+  const run = async (control, args) => {
+    tell(`${control.label} …`);
+    try {
+      const value = await monitor.command(control.url, args);
+      if (!control.replies) tell(`${control.label}: sent`);
+      // The device answers null when a command fails, and says no more than that
+      else if (value === null) tell(`${control.label}: the device gave no result`, "error");
+      else tell(`${control.label}: ${formatValue(value)}${control.unit && ` ${control.unit}`}`);
+      return value;
+    } catch (error) {
+      tell(`${control.label}: ${error.message}`, "error");
+      return undefined;
+    }
+  };
+
+  const buttons = node.controls.filter((c) => c.control === "button");
+  const rows = node.controls.filter((c) => c.control !== "button");
+  return h(
+    "section",
+    { class: `${style.card} flex min-w-0 flex-col gap-4 p-4`, "aria-label": node.title },
+    h(
+      "div",
+      { class: "flex items-baseline justify-between gap-3" },
+      h("h2", { class: "font-semibold wrap-anywhere" }, node.title),
+      h("span", { class: style.muted, title: node.path }, node.className),
+    ),
+    ...rows.map((c) => (c.control === "switch" ? switchRow(c, node, run, views) : fieldRow(c, run, views))),
+    buttons.length === 0
+      ? null
+      : h(
+          "div",
+          { class: "flex flex-wrap gap-2" },
+          ...buttons.map((c) =>
+            h("button", { type: "button", class: style.plain, onclick: () => run(c, {}) }, c.label),
+          ),
+        ),
+    note,
+  );
+}
+
+function valueText(control) {
+  const element = h("span", { class: style.value.none }, "…");
+  const show = (value, error) => {
+    const missing = value === null || value === undefined;
+    element.className = style.value[error ? "error" : missing || value === "" ? "none" : "normal"];
+    element.textContent = error
+      ? error.message
+      : formatValue(value) + (missing || !control.unit ? "" : ` ${control.unit}`);
+    element.title = typeof value === "number" ? String(value) : "";
+  };
+  return { element, show };
+}
+
+function switchRow(control, node, run, views) {
+  let on = null;
+  const text = valueText(control);
+  const button = h(
+    "button",
+    {
+      type: "button",
+      role: "switch",
+      "aria-checked": "false",
+      "aria-label": `${node.title}: ${control.label}`,
+      disabled: true,
+      onclick: async () => {
+        const wanted = !on;
+        button.disabled = true;
+        const value = await run(control, { [control.args[0].name]: String(wanted) });
+        show(typeof value === "boolean" ? value : on, null);
+      },
+      class:
+        "group inline-flex h-11 w-16 shrink-0 cursor-pointer items-center rounded-full outline-teal-600 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50",
+    },
+    h(
+      "span",
+      {
+        class:
+          "flex h-8 w-16 items-center rounded-full bg-stone-300 p-1 transition-colors group-aria-checked:bg-teal-700 dark:bg-stone-700 dark:group-aria-checked:bg-teal-500",
+      },
+      h("span", {
+        class: "size-6 rounded-full bg-white shadow transition-transform group-aria-checked:translate-x-8",
+      }),
+    ),
+  );
+  const show = (value, error) => {
+    on = value === true;
+    text.show(value, error);
+    button.setAttribute("aria-checked", String(on));
+    button.disabled = Boolean(error) || typeof value !== "boolean";
+  };
+  views.set(control.url, show);
+  return h("div", { class: "flex items-center justify-between gap-3" }, text.element, button);
+}
+
+function fieldRow(control, run, views) {
+  const row = h("div", { class: "space-y-2" });
+  if (control.poll) {
+    const text = valueText(control);
+    views.set(control.url, text.show);
+    row.append(
+      h(
+        "div",
+        { class: "flex items-baseline justify-between gap-3" },
+        h("span", { class: "text-stone-600 dark:text-stone-400" }, control.label),
+        text.element,
+      ),
+    );
+    if (control.args.length === 0) return row;
+  }
+
+  const inputs = control.args.map((arg) => argumentInput(arg));
+  const single = control.args.length === 1 && control.poll;
+  const submit = control.kind === "write" ? "Set" : control.kind === "read" ? "Read" : control.label;
+  const form = h(
+    "form",
+    {
+      class: single ? "flex items-end gap-2" : "space-y-3",
+      onsubmit: async (event) => {
+        event.preventDefault();
+        const args = collectArgs(
+          control.args,
+          inputs.map((input) => input.value),
+        );
+        if (control.kind === "write" && Object.keys(args).length === 0) return inputs[0].focus();
+        const value = await run(control, args);
+        if (value === undefined || value === null || !control.poll) return;
+        views.get(control.url)(value, null);
+        form.reset();
+      },
+    },
+    ...control.args.map((arg, i) =>
+      h(
+        "label",
+        { class: "block min-w-0 flex-1 text-sm" },
+        // The value above it already names the only argument
+        h(
+          "span",
+          { class: single ? "sr-only" : "mb-1 block text-stone-600 dark:text-stone-400" },
+          (single ? `New ${control.label.toLowerCase()}` : arg.label) +
+            (arg.unit && ` (${arg.unit})`) +
+            (arg.required || single ? "" : ", optional"),
+        ),
+        inputs[i],
+      ),
+    ),
+    h("button", { class: style.primary }, submit),
+  );
+  row.append(form);
+  return row;
+}
+
+function argumentInput(arg) {
+  if (arg.type === "bool") {
+    return h(
+      "select",
+      { class: style.input, required: arg.required === true },
+      h("option", { value: "" }, "Not set"),
+      h("option", { value: "true" }, "On"),
+      h("option", { value: "false" }, "Off"),
+    );
+  }
+  const type = Object.hasOwn(INPUT, arg.type) ? INPUT[arg.type] : { type: "text", autocapitalize: "none" };
+  const secret = arg.name === "password" ? { type: "password" } : {};
+  return h("input", {
+    ...type,
+    ...secret,
+    class: style.input,
+    required: arg.required === true,
+    autocomplete: "off",
+    maxlength: "400",
+  });
+}

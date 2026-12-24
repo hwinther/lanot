@@ -1,0 +1,104 @@
+// Turns the extended schema of a device into what is shown: nodes with controls. No DOM in here.
+import { isCommandUrl } from "./api.js";
+
+// What the schema cannot tell about a class. Everything else is shown from the schema alone, so a new module needs
+// nothing here.
+const CLASSES = {
+  Led: { hide: ["on", "off"] }, // the switch for `value` does the same
+};
+
+export class SchemaError extends Error {}
+
+export function friendly(name) {
+  const text = name.replaceAll("_", " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// One method becomes one control:
+//   switch  a bool to read and set
+//   button  an action without arguments
+//   field   anything else: a value if `poll`, inputs if there are `args`
+function control(method) {
+  const args = Array.isArray(method.args) ? method.args : [];
+  const readable = method.kind === "read" || method.kind === "write";
+  const base = {
+    name: method.name,
+    label: method.name === "read" ? "Value" : friendly(method.name), // "Read 2138" is odd
+    url: method.url,
+    kind: method.kind,
+    type: method.type,
+    unit: method.unit ?? "",
+    replies: method.replies === true,
+    args: args.map((arg) => ({ ...arg, label: friendly(arg.name), unit: arg.unit ?? "" })),
+    poll: readable && method.replies === true && !args.some((arg) => arg.required),
+  };
+  if (base.poll && method.kind === "write" && method.type === "bool" && args.length === 1 && args[0].type === "bool") {
+    return { ...base, control: "switch" };
+  }
+  if (method.kind === "action" && args.length === 0) return { ...base, control: "button" };
+  return { ...base, control: "field" };
+}
+
+export function buildModel(schema) {
+  if (schema?.version !== 1 || !Array.isArray(schema.nodes)) {
+    throw new SchemaError("This page does not know the schema version of the device");
+  }
+  const nodes = schema.nodes.map((node) => {
+    const methods = (Array.isArray(node.methods) ? node.methods : []).filter(
+      (method) => typeof method.name === "string" && isCommandUrl(method.url),
+    );
+    let controls = methods.map(control);
+    if (controls.some((c) => c.control === "switch")) {
+      const hide = Object.hasOwn(CLASSES, node.class) ? CLASSES[node.class].hide : [];
+      controls = controls.filter((c) => !hide.includes(c.name));
+    }
+    const path = String(node.path);
+    const parts = path.split(".").slice(1); // without "root"
+    return {
+      path,
+      title: parts.length > 0 ? parts.map(friendly).join(" / ") : friendly(String(schema.device)),
+      className: String(node.class),
+      controls,
+    };
+  });
+  return { device: String(schema.device), nodes: nodes.filter((node) => node.controls.length > 0) };
+}
+
+export function formatValue(value) {
+  if (value === null || value === undefined) return "No value";
+  if (typeof value === "boolean") return value ? "On" : "Off";
+  if (typeof value === "number") return String(Math.round(value * 100) / 100);
+  if (typeof value === "string") return value === "" ? "Empty" : value;
+  return JSON.stringify(value);
+}
+
+// The answer to `uptime` is "4242 seconds".
+export function formatUptime(text) {
+  const seconds = Number.parseInt(text, 10);
+  if (Number.isNaN(seconds)) return String(text);
+  const units = [
+    [86400, "d"],
+    [3600, "h"],
+    [60, "min"],
+    [1, "s"],
+  ];
+  const first = units.findIndex(([size]) => seconds >= size);
+  if (first < 0) return "0 s";
+  let rest = seconds;
+  const parts = [];
+  for (const [size, unit] of units.slice(first, first + 2)) {
+    const count = Math.floor(rest / size);
+    rest -= count * size;
+    if (count > 0) parts.push(`${count} ${unit}`);
+  }
+  return parts.join(" ");
+}
+
+// Input texts to arguments. Empty inputs are left out; required ones cannot be.
+export function collectArgs(args, texts) {
+  const result = {};
+  args.forEach((arg, i) => {
+    if (texts[i] !== "") result[arg.name] = texts[i];
+  });
+  return result;
+}

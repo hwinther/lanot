@@ -1,0 +1,121 @@
+// Talks to devices, directly or through the hub. The paths are the same in both cases; only the base and the way a
+// command is sent differ. See "Hub API" in README.md.
+
+const TIMEOUT_MS = 12000;
+
+// kind: "offline" (the device does not answer), "hub" (the hub does not), "missing" (404), "failed" (anything else)
+export class ApiError extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+// The firmware does not decode URLs, and browsers encode these. So the device would show "a%20b" for "a b".
+// % and + are here because they would change meaning the day it does decode.
+const UNSENDABLE = /[^\x21-\x7e]|["#%&'+<>]/g;
+
+export function unsendable(text) {
+  const found = [...new Set(String(text).match(UNSENDABLE) ?? [])];
+  return found.map((c) => (c === " " ? "space" : c));
+}
+
+// URLs come from the device. Without this check one could point at another device behind the same hub.
+export function isCommandUrl(url) {
+  return typeof url === "string" && /^api(\/\w+)+$/.test(url);
+}
+
+// Runs one task at a time, because a device has places for three HTTP clients and other programs use them too.
+// Urgent tasks, the ones a person is waiting for, go first.
+export class Queue {
+  #urgent = [];
+  #normal = [];
+  #busy = false;
+
+  run(task, urgent = false) {
+    return new Promise((resolve, reject) => {
+      (urgent ? this.#urgent : this.#normal).push(() => task().then(resolve, reject));
+      this.#next();
+    });
+  }
+
+  async #next() {
+    if (this.#busy) return;
+    this.#busy = true;
+    for (let job; (job = this.#urgent.shift() ?? this.#normal.shift());) await job();
+    this.#busy = false;
+  }
+}
+
+async function request(url, options, viaHub) {
+  let response;
+  let body = null;
+  try {
+    response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS), ...options });
+    const text = await response.text();
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Error responses of a device are empty
+    }
+  } catch {
+    throw viaHub
+      ? new ApiError("hub", "The hub does not answer")
+      : new ApiError("offline", "The device does not answer");
+  }
+  if (response.ok && body !== null) return body;
+  if (response.ok) throw new ApiError("failed", "The answer is not JSON");
+  const message = typeof body?.message === "string" ? body.message : `The answer was status ${response.status}`;
+  if (body?.error === "device_offline") throw new ApiError("offline", message);
+  throw new ApiError(response.status === 404 ? "missing" : "failed", message);
+}
+
+export class Device {
+  #queue = new Queue();
+
+  constructor({ id = "", name = "", base = "", viaHub = false } = {}) {
+    Object.assign(this, { id, name, base, viaHub });
+  }
+
+  #get(path, urgent) {
+    return this.#queue.run(() => request(this.base + path, {}, this.viaHub), urgent);
+  }
+
+  schema() {
+    return this.#get("schema/v2");
+  }
+
+  // "version", "uname" or "uptime"
+  async info(name) {
+    return (await this.#get(name)).value;
+  }
+
+  // args: an object with strings. Through the hub a command is a POST, which other web sites cannot send.
+  async call(url, args = {}, urgent = false) {
+    if (!isCommandUrl(url)) throw new ApiError("failed", "The device described a command with an invalid address");
+    for (const [name, value] of Object.entries(args)) {
+      const bad = unsendable(name + value);
+      if (bad.length > 0) throw new ApiError("failed", `The device cannot take these characters: ${bad.join(" ")}`);
+    }
+    if (this.viaHub) {
+      const options = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) };
+      return (await this.#queue.run(() => request(this.base + url, options, true), urgent)).value;
+    }
+    const query = Object.entries(args).map(([name, value]) => `${name}=${value}`);
+    return (await this.#get(url + (query.length > 0 ? `?${query.join("&")}` : ""), urgent)).value;
+  }
+}
+
+// The devices of the hub this page came from, or null when it came from a device, which answers 404.
+export async function hubDevices() {
+  try {
+    const { devices } = await request("hub/v1/devices", {}, true);
+    if (!Array.isArray(devices)) throw new ApiError("failed", "The hub sent a list this page does not understand");
+    return devices.map(({ id, name }) => {
+      return new Device({ id, name: name || id, base: `hub/v1/devices/${encodeURIComponent(id)}/`, viaHub: true });
+    });
+  } catch (error) {
+    if (error.kind === "missing") return null;
+    throw error;
+  }
+}
