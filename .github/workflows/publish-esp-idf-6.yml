@@ -1,0 +1,58 @@
+name: Publish esp-idf-6 (C/C++ firmware) image
+
+on:
+  workflow_dispatch:
+    inputs:
+      esp_idf_version:
+        description: 'ESP-IDF version'
+        required: false
+        default: '6.1.1'
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/publish-esp-idf-6.yml"
+      - "tools/build-ports/esp32-idf6/Dockerfile"
+
+permissions: {}
+
+concurrency:
+  group: publish-esp-idf-6
+  cancel-in-progress: false
+
+env:
+  ESP_IDF_VERSION: "${{ github.event.inputs.esp_idf_version || '6.1.1' }}"
+
+jobs:
+  publish-docker-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the docker image
+        run: |
+          tag="ghcr.io/hwinther/lanot/esp-idf-6:$ESP_IDF_VERSION"
+          docker build tools/build-ports/esp32-idf6 --build-arg "ESP_IDF_VERSION=v$ESP_IDF_VERSION" -t "$tag"
+
+      - name: Check that the firmware targets are available
+        run: |
+          targets="$(docker run --rm "ghcr.io/hwinther/lanot/esp-idf-6:$ESP_IDF_VERSION" idf.py --list-targets)"
+          echo "$targets"
+          for target in esp32 esp32c6 esp32s31; do
+            grep -qx "$target" <<< "$targets"
+          done
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # No :latest tag: consumers name the ESP-IDF version they build with.
+      - name: Push the docker image
+        run: docker push "ghcr.io/hwinther/lanot/esp-idf-6:$ESP_IDF_VERSION"
