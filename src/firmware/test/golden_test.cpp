@@ -2,6 +2,9 @@
 // builds the same node tree, checks the command table and URLs, and replays every request.
 //
 //   golden_test <localtest|nodetest|quirks|values> <golden file>
+//   golden_test <localtest|nodetest|quirks|server> <golden file> --sockets
+//
+// With --sockets the requests go over real connections to a NetworkServer.
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -9,6 +12,7 @@
 
 #include "check.hpp"
 #include "fakes.hpp"
+#include "server_rig.hpp"
 
 using namespace prometheus;
 
@@ -259,8 +263,9 @@ std::string url_line(const CommandEntry& entry) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 3) {
-    printf("usage: golden_test <tree> <golden file>\n");
+  const bool sockets = argc == 4 && strcmp(argv[3], "--sockets") == 0;
+  if (argc != 3 && !sockets) {
+    printf("usage: golden_test <tree> <golden file> [--sockets]\n");
     return 2;
   }
   std::ifstream file(argv[2]);
@@ -277,7 +282,7 @@ int main(int argc, char** argv) {
   const std::string name = argv[1];
   Tree tree;
   Node* root = nullptr;
-  if (name == "localtest") root = &localtest(tree);
+  if (name == "localtest" || name == "server") root = &localtest(tree);
   if (name == "nodetest") root = &nodetest(tree);
   if (name == "quirks") root = &quirks(tree);
   if (name == "values") root = &tree.root("Unused", nullptr);
@@ -291,6 +296,17 @@ int main(int argc, char** argv) {
   FrameParser parser;
   CommandTable table;
   CHECK_EQ(table.rebuild(*root), LANOT_OK);
+
+  ServerOptions options = loopback_options();
+  options.http_header_pause = 20;
+  NetworkServer server(dispatcher, *root, options);
+  std::unique_ptr<TestClient> udp;
+  std::unique_ptr<TestClient> tcp;
+  if (sockets) {
+    CHECK(server.start());
+    udp = std::make_unique<TestClient>(SOCK_DGRAM, server.udp_port());
+    tcp = std::make_unique<TestClient>(SOCK_STREAM, server.tcp_port());
+  }
 
   size_t commands = 0;
   size_t urls = 0;
@@ -313,9 +329,13 @@ int main(int argc, char** argv) {
 
     std::string actual;
     if (kind == "udp") {
-      actual = send_datagram(dispatcher, parser, input);
+      actual = sockets ? exchange(server, *udp, input) : send_datagram(dispatcher, parser, input);
     } else if (kind == "http") {
-      actual = run_http(api, input);
+      actual = sockets ? http_result(http_get(server, input)) : run_http(api, input);
+    } else if (kind == "tcp" && sockets) {
+      actual = exchange(server, *tcp, input);
+    } else if (kind == "raw" && sockets) {
+      actual = http_request(server, input);
     } else if (kind == "args") {
       actual = run_args(input);
     } else if (kind == "frames") {
@@ -333,8 +353,10 @@ int main(int argc, char** argv) {
     check::that(actual == expected, argv[2], requests,
                 line + "\n    C++    " + actual + "\n    Python " + expected);
   }
-  CHECK_EQ(commands, table.size());
-  CHECK_EQ(urls, table.size());
+  if (name != "server") {
+    CHECK_EQ(commands, table.size());
+    CHECK_EQ(urls, table.size());
+  }
   CHECK(requests > 0);
   CHECK_EQ(platform.locked, 0);
   printf("%s: %zu commands, %zu urls, %d requests\n", argv[1], commands, urls, requests);
