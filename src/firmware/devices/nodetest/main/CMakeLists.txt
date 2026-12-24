@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS "app_main.cpp"
-    PRIV_REQUIRES app_update esp_app_format esp_partition prometheus_core prometheus_platform_idf
+    PRIV_REQUIRES app_update esp_app_format esp_partition nvs_flash
+                  prometheus_core prometheus_net prometheus_ota prometheus_platform_idf prometheus_server
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
 

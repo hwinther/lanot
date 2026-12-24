@@ -6,13 +6,18 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "lanot/lanot_net.h"
+#include "nvs_flash.h"
 #include "prometheus/config.hpp"
 #include "prometheus/dispatcher.hpp"
 #include "prometheus/modules.hpp"
+#include "prometheus/network_server.hpp"
 #include "prometheus/node.hpp"
+#include "prometheus/server_task.hpp"
 #include "prometheus_idf/console.hpp"
 #include "prometheus_idf/hal.hpp"
 #include "prometheus_idf/platform.hpp"
+#include "prometheus_ota/confirm.hpp"
 #include "sdkconfig.h"
 
 // Built into the image by CMakeLists.txt, zero terminated. Loading them from the modules partition comes later.
@@ -32,7 +37,7 @@ static void log_config_error(const char *what, const prometheus::ConfigError &er
     ESP_LOGE(TAG, "%s, line %u: %s", what, static_cast<unsigned>(error.line), error.message);
 }
 
-/* Several kilobytes, so there is one static instance. */
+/* Tens of kilobytes, so there is one static instance. */
 struct Device {
     prometheus::IdfPlatform platform;
     prometheus::IdfHal hal;
@@ -41,6 +46,8 @@ struct Device {
     prometheus::Node root{"NodeTest"}; /* the class name, which clients see in uname */
     prometheus::ModuleManager modules{root};
     prometheus::Dispatcher dispatcher{root, platform}; /* one for all servers and the console */
+    prometheus::NetworkServer server{dispatcher, root};
+    bool server_started = false; /* network task only */
 };
 
 /* Builds the node tree from the configuration. Errors in it are logged and never fatal: a device with a mistake in
@@ -49,6 +56,7 @@ static void start_core(Device &device)
 {
     prometheus::core_init(&device.platform, &device.hal);
     ESP_ERROR_CHECK(lanot_register_builtin_modules());
+    ESP_ERROR_CHECK(lanot_net_register());
 
     prometheus::ConfigError error = {};
     if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
@@ -63,6 +71,66 @@ static void start_core(Device &device)
     device.modules.load(device.config, device.board);
     ESP_LOGI(TAG, "board %s, %u modules configured", device.board.name(),
              static_cast<unsigned>(device.config.module_count()));
+}
+
+/* NVS holds the WiFi credentials, so it is only erased in the two cases where ESP-IDF says that nothing else helps. */
+static esp_err_t start_storage(bool new_image)
+{
+    esp_err_t error = nvs_flash_init();
+    if (error != ESP_ERR_NVS_NO_FREE_PAGES && error != ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        return error;
+    }
+    ESP_LOGE(TAG, "cannot use NVS: %s", esp_err_to_name(error));
+    if (new_image) {
+        /* The previous image could read it, or this one would not have been downloaded. Does not return if there is
+         * an image to go back to. */
+        ESP_LOGE(TAG, "going back to the previous image");
+        esp_ota_mark_app_invalid_rollback_and_reboot();
+    }
+    ESP_LOGE(TAG, "erasing NVS, the WiFi credentials have to be entered again");
+    error = nvs_flash_erase();
+    return error == ESP_OK ? nvs_flash_init() : error;
+}
+
+/* Runs in the network task. The servers listen on every address and keep their ports when the connection goes away, so
+ * they are started once. */
+static void on_network(void *ctx, lanot_net_event_t event)
+{
+    Device &device = *static_cast<Device *>(ctx);
+    if (event != LANOT_NET_EVENT_UP && event != LANOT_NET_EVENT_SETUP_OPENED) {
+        return;
+    }
+    if (device.server_started || device.platform.stop_requested()) {
+        return;
+    }
+    const esp_err_t error = prometheus::start_server_task(device.server);
+    device.server_started = error == ESP_OK;
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "no servers: %s", esp_err_to_name(error));
+    }
+}
+
+/* For `die`. */
+static void stop_server(void *server)
+{
+    static_cast<prometheus::NetworkServer *>(server)->request_stop();
+}
+
+/* Without a network the serial console still works, so nothing here is fatal. */
+static void start_network(Device &device, bool new_image)
+{
+    esp_err_t error = start_storage(new_image);
+    if (error == ESP_OK) {
+        const char *name = device.config.get("device");
+        lanot_net_config_t config = {};
+        config.device_name = name != nullptr ? name : "lanot";
+        config.callback = on_network;
+        config.callback_ctx = &device;
+        error = lanot_net_start(&config);
+    }
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "no network: %s", esp_err_to_name(error));
+    }
 }
 
 extern "C" void app_main(void)
@@ -81,18 +149,23 @@ extern "C" void app_main(void)
     }
 
     static Device device;
+    device.platform.set_stop_handler(stop_server, &device.server);
     start_core(device);
 
-    /* The network and the servers are to start here, on device.dispatcher. */
-
-    static prometheus::SerialConsole console(device.dispatcher);
+    /* Before the network, so that it can be used when the network does not start. */
+    prometheus::ConsoleHooks hooks;
+    hooks.run = lanot_net_local_command;
+    hooks.hides_input = lanot_net_hides_input;
+    static prometheus::SerialConsole console(device.dispatcher, hooks);
     const esp_err_t console_error = console.start();
     if (console_error != ESP_OK) {
         ESP_LOGE(TAG, "no serial console: %s", esp_err_to_name(console_error));
     }
 
-    /* With rollback enabled, an image started for the first time after OTA is rolled back at the next reset unless
-     * it is confirmed here. Booting is all this app is checked for; once there is a network, confirm only when it
-     * is up. */
-    ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+    const bool new_image = prometheus::ota::image_is_new();
+    start_network(device, new_image);
+
+    if (new_image) {
+        prometheus::ota::confirm_when_working(device.server);
+    }
 }
