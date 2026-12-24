@@ -1,0 +1,338 @@
+# C/C++ firmware plan
+
+Status: planning, no code written yet. Last updated 2026-12-24.
+
+This document records the plan for a C/C++ version of the `prometheus`
+MicroPython framework in `src/core/prometheus`, and the decisions taken while
+planning it. The MicroPython version stays in place and keeps working until the
+C/C++ version is at the same level.
+
+## Goals
+
+- A C/C++ firmware for ESP32-family chips that speaks the same protocol as
+  today's `prometheus`, so the existing clients (`deploy/clients`, `html5ui`,
+  `test/clients`) keep working unchanged.
+- One firmware image per chip target, with the device described by
+  configuration instead of per-device code.
+- A module interface with a versioned C ABI, so modules can be built in now and
+  loaded at runtime later.
+- Keep the door open for ESP8266 as a later, separate branch of work.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Framework | ESP-IDF, ESP32 family only. ESP-IDF v6.1.1 for the new firmware. |
+| Location | New folder in this repo, `src/firmware/`. MicroPython code is left untouched. |
+| Protocol | Compatible with today's commands and URLs, minus the unsafe admin commands. |
+| First scope | Core framework plus the `nodetest` device. Other devices follow. |
+| Chip tiers | ESP32-C6 for battery-powered nodes. ESP32-S31 for mains-powered nodes (display, console, module loading). Classic ESP32 (NodeMCU-32S) as a development target for the boards already on hand; no new purchases of it. |
+| Module loading | Built-in modules everywhere. Runtime loading on classic ESP32 and ESP32-S31. ESP32-C6 gets built-in modules and full OTA only, because loading there requires turning off the PMP IDRAM split. |
+| ESP8266 | Stays on MicroPython for now. A C/C++ port is a later, separate track limited to the platform layer. |
+| MicroPython | The fork is updated to v1.29.0 and its build image to ESP-IDF v5.5.2 (the version that release recommends). It keeps its own build image; released MicroPython does not support ESP-IDF 6 yet. |
+| TLS | OTA and module downloads go over TLS. HTTP/JSON, UDP and TCP stay plaintext for now. |
+| Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch, once its status is confirmed. Long-term goal, not required from day one. |
+| Command authentication | Long-term goal: per-device shared key, HMAC over command plus a monotonic counter (HOTP-like, replay-safe). Not required from day one. |
+| PCB and hardware | Separate track. Prototyping happens on breadboard first and does not block firmware work. |
+
+## The three layers
+
+1. **Core**: network stack, events, protocol servers, buffers, command
+   registry. Shipped as firmware, updated by OTA.
+2. **Modules**: device drivers and experimental protocol modules (for example
+   SSL or IRC bridges onto the command registry). Statically linked and
+   self-registering through a module descriptor. Later also loadable.
+3. **Device configuration**: which pins and services are enabled on this
+   device. Data in NVS or a JSON file, not code. Survives OTA.
+
+Module descriptor (plain C, no C++ types across the boundary):
+
+```c
+typedef struct {
+    const char *name;
+    uint32_t version;
+    uint32_t abi_version;
+    esp_err_t (*probe)(const lanot_config_t *cfg, lanot_node_t *parent);
+    void (*remove)(lanot_node_t *node);
+    const lanot_command_t *commands;
+} lanot_module_t;
+```
+
+Modules call the core only through one defined set of exported C functions.
+That set is the ABI.
+
+## Layout
+
+```
+src/firmware/
+  components/
+    prometheus_core/     node tree, command registry, frame parser (no ESP-IDF dependencies)
+    prometheus_net/      WiFi STA/AP, provisioning, NVS configuration
+    prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080, USB serial console
+    prometheus_drivers/  one file per driver, written against a small bus interface
+    prometheus_ota/      OTA over TLS
+  boards/                board profiles (logical pin names to GPIOs)
+  devices/nodetest/      main/, sdkconfig.defaults, partitions.csv
+  test/                  host tests of the core
+```
+
+## Rules that keep ESP8266 cheap to add later
+
+- The core has no platform dependencies and is testable on Linux.
+- UDP and TCP servers are written against BSD sockets.
+- Drivers are written against our own bus interface (I2C, SPI, onewire, GPIO,
+  ADC), not directly against ESP-IDF.
+- Shared code stays within C11 and C++17.
+
+## Tracks
+
+| Track | Content | Depends on |
+|---|---|---|
+| A. MicroPython maintenance | Fork to v1.29.0, build image on ESP-IDF v5.5.2, ESP8266 build included | Nothing |
+| B. C/C++ firmware | Phases 1 to 8 | Nothing |
+| C. Module loading | Phase 9 | Track B |
+| D. ESP8266 in C/C++ | Platform layer only, likely on ESP8266 RTOS SDK | Track B |
+| E. PCB and hardware | Function connector, adapter boards, board profiles | Breadboard experience from B |
+| F. Local console | Phase 10 | Track B, display hardware |
+| G. Web UI and hub | Shared UI build, hub container, USB page | Track B phase 4 |
+
+Tracks A and B can run in parallel. Track A is worth doing first or alongside,
+because the ESP8266 boards are what is actually in use and an up-to-date
+MicroPython device is the reference the C/C++ version is compared against.
+
+### Track A notes
+
+- `tools/mods/` carries local changes to `mpconfigport.h`, `main.c`, the
+  ESP8266 linker script and `modframebuf.c` that must be carried forward.
+- The manifests under `tools/` refer to `upip` and `uasyncio`, which are
+  believed to be removed or renamed upstream. To be checked when the submodule
+  is checked out.
+- `publish-esp-idf-5.yml` tags every build as `esp-idf-5` and moves `latest`.
+  It needs a separate image name before an ESP-IDF 6 image is published.
+
+## Track B phases
+
+**1. Skeleton and build**
+- New build image for ESP-IDF v6.1.1, published next to the 5.5.x image.
+- ESP-IDF project with CI targets `esp32`, `esp32c6` and `esp32s31`.
+- Partition table with two OTA slots, NVS, and a module/data partition. The
+  module partition is reserved from the first build because the partition table
+  cannot be changed safely over OTA.
+- Confirm that `elf_loader` and `esp-pqc` work with ESP-IDF v6.1.1.
+
+**2. Core**
+- `Node` with `register(prefix, name, child)`, producing the same command keys
+  (prefix + data value) and the same URLs (`api/<path>/<method>`) as today.
+- Static command tables per class instead of decorators and a startup remap.
+- Port of the `Buffer` frame parser (`\n` split, `\r` end, `key=value&...`
+  arguments) with fixed buffer sizes.
+- Module descriptor and the exported core C interface.
+- Configuration layer and board profiles.
+- Command replies go to a generic text sink, not directly to a socket.
+- Host tests comparing the command table and `schema` output against the
+  Python version for the same node. This is the compatibility proof.
+
+**3. Network and provisioning**
+- STA with fallback to AP, as in `pnetwork.py`, but event-driven.
+- SSID and password stored in NVS instead of `sta_if.cfg`.
+- AP password unique per device instead of one fixed value.
+- `connect ssid:password` kept, but only in AP mode.
+
+**4. Servers**
+- UDP and TCP on 9195 with `cap`, `uname`, `version`, `sysinfo`, `uptime` and
+  all registered commands.
+- HTTP on 8080: `schema`, `schemauri`, `favicon.ico`, `callback=` (JSONP), same
+  content type and CORS header.
+- Console over USB serial using ESP-IDF's console component.
+- Several simultaneous clients, each server in its own FreeRTOS task.
+
+**5. Security and OTA (day one)**
+- Removed: `eval`, `shell`, `tftpd`, and the file commands over the network.
+- `reset` and `die` work as today, behind a switch like today's
+  `reset_enabled`.
+- OTA fetches firmware over TLS from a URL stored in the device configuration.
+  An OTA command can only make the device fetch from that source.
+- Flashing over USB always works as a fallback.
+- The signature format for OTA images and modules has an algorithm field from
+  the start, so signing can be turned on or changed later without a new format.
+
+**6. Drivers for nodetest**
+- Built in: `Led`, `Digital`, `Adc`.
+- I2C with auto-detection and `rescan`: SSD1306 (0x3c), DS1307 (0x68), AT24C32
+  (0x57), CCS811 (0x5a), ADS1115 (0x48), Nano (0x08), BMP280 (0x76), HDC1080
+  (0x40).
+- Onewire DS18x20, DHT11/22, NeoPixel, MAX7219.
+- Order: SSD1306, DHT and DS18x20 first, the rest as hardware is wired up.
+
+**7. The nodetest device**
+- `LocalEvents` ported as its own task that refreshes the display.
+- Verified against `test/clients/nodetest.py` and `html5ui` with no client
+  changes.
+
+**8. Release**
+- `release.yml` builds and publishes the C/C++ firmware next to the
+  MicroPython binaries.
+- New workflow steps follow the existing convention: actions pinned by full
+  SHA with a version comment.
+
+## Later phases
+
+**9. Module loading (track C)**
+- Espressif `elf_loader` (v2.1.0 at the time of writing), shared objects via
+  `dlopen`/`dlclose`, symbols exported with `esp_elf_register_symbol()`.
+- Starts with an experiment on classic ESP32: build one driver (for example
+  SSD1306) as a `.so`, measure free internal RAM before and after loading with
+  WiFi and servers up, confirm `dlclose` returns the memory. Then ESP32-S31,
+  loading from PSRAM.
+- Module store on the module partition, signature and ABI-version check before
+  activation, rollback to a safe mode without loaded modules after repeated
+  boot crashes, and a `modules` command showing name, version and hash.
+- A loaded module with the same name and a higher version overrides the
+  built-in one ("light OTA").
+- `elf_loader` has no signature verification; that is ours to add.
+- WASM (WAMR) is a fallback only if isolation of experimental code becomes a
+  real need.
+
+**10. Local console (track F, S31 tier)**
+- Terminal on an SPI colour display, Bluetooth HID keyboard.
+- Remote commands to other nodes from the console (`@sensor01 d`), building on
+  the chain/proxy client idea.
+- `ls`, `cat`, `rm` against the module/data partition from the local console.
+- Possible REPL as a loadable module (embedded MicroPython or another small
+  interpreter). Not investigated yet.
+
+**Security, long term**
+- Signed commands with a per-device shared key and counter.
+- Signed OTA images and modules.
+- Post-quantum hybrid key exchange, HTTPS on the device, and a small private
+  certificate authority.
+
+## Track E: PCB and hardware
+
+- Design the main board around a fixed connector defined by function (I2C,
+  onewire, SPI, ADC, NeoPixel, DHT, 3.3 V, ground), not around one chip.
+- A small adapter board per chip module maps its pins to that connector:
+  ESP32-S31, ESP32-C6, NodeMCU ESP32, and possibly ESP8266.
+- The firmware has one board profile per adapter. Breadboard prototyping
+  doubles as the test of each profile.
+- To account for: ESP8266 has one ADC input and few pins, so optional signals
+  should be grouped; classic ESP32 has input-only pins, strapping pins and ADC
+  channels that do not work with WiFi on; the antenna needs clearance, so the
+  adapter should overhang the board edge; battery and mains tiers have
+  different power needs.
+- The mains-tier board should have an SPI display connector and possibly an SD
+  card slot.
+
+## Track G: web UI and hub
+
+Design principle: devices stay standalone. One device and a network stack is
+enough. Anything central is built on top and is optional.
+
+**One UI build, two ways to run it**
+- On the device: static files, gzipped into the firmware and served by the
+  HTTP server. The device list is just the device itself.
+- Central hub: the same files in a container, plus a small backend that
+  discovers devices, proxies calls to them and holds the firmware catalogue.
+- The UI is rendered client-side from the device schema, with a small library
+  (not React, not HTMX: HTMX would need the HTML rendered both in C on the
+  device and again in the hub). Decided.
+- Styling with Tailwind. It is a build-time tool; the output is a plain CSS
+  file with only the classes in use. Class names must appear as whole strings
+  in the source, so dynamic controls use a fixed class-to-style table. The
+  build runs in a container and in CI.
+
+**Hub backend**
+- Go, standard library only, on the same distroless non-root base as
+  `wshno/static-server`.
+- Decided: reuse `wshno/static-server` for the file serving (path safety,
+  header and cache rules, SPA fallback, health check, graceful shutdown). It is
+  `package main` today and only allows GET and HEAD, so it is first split into
+  an importable handler package plus its command, as a separate PR in that
+  repo when the hub work starts. Its image and behaviour for existing users
+  must not change. The hub is then a separate binary that mounts that handler
+  at `/` and adds its own routes for the device proxy, discovery, firmware
+  catalogue and metrics.
+- Not doing: adding proxying to static-server itself, since hub targets are
+  discovered at runtime and that would stretch its scope.
+- Sources live in this repo: `src/ui/` and `src/hub/`. The hub can move to its
+  own repo later if it grows.
+
+**Extended schema**
+- The existing `schema` stays unchanged for current clients.
+- A new schema endpoint adds, per method: read/write/action, value type, unit
+  and arguments.
+- The UI has dedicated controls for known classes and a generic fallback, so
+  new modules show up without UI changes.
+
+**Discovery (hub)**
+- Manual add, scan of a given address range, optional self-registration from
+  the device (hub address in device configuration), and broadcast/mDNS when the
+  hub runs with host networking.
+- mDNS on the device regardless.
+
+**OTA from the hub**
+- The hub reads releases from the GitHub repo, compares with each device's
+  `version` and `uname`, and tells the device to fetch the right image.
+- The device fetches over TLS from GitHub or from a hub with a publicly issued
+  certificate, using the ESP-IDF certificate bundle. No private CA needed.
+
+**USB page (no hub needed)**
+- Flash over USB from the browser with Web Serial, WiFi setup over USB, a
+  browser console against the USB serial console, and file view of the data
+  partition.
+- Can be a static page on GitHub Pages for this repo.
+- A page served over HTTPS cannot call devices over plain HTTP, so that page
+  only does the USB functions and the hub proxies device calls itself.
+
+**Standalone on a new network**
+- In AP mode the device serves the same UI with a WiFi setup page.
+
+**History**
+- The hub can poll devices and expose the values as metrics for an existing
+  monitoring system, instead of building storage and graphs.
+
+**Container**
+- Rootless, read-only filesystem, runs on Docker or Kubernetes.
+
+Steps:
+1. Extended schema (part of phase 4).
+2. Shared UI build, embedded in the firmware, with WiFi setup in AP mode.
+3. Hub container: discovery, proxy, firmware catalogue, OTA button.
+4. USB page: flashing, WiFi setup, console.
+
+Open: whether the browser flashing tools support ESP32-S31 yet.
+
+## Explicitly left out of the first round
+
+- `crypto.py` (home-made RSA) and `sslsocket.py`; mbedTLS replaces them when
+  needed.
+- `nodedata.py`, `irc.py`, `console.py`; not used by nodetest.
+- Other devices (greenhouse, rover, test01 to test03).
+- Thread/Zigbee transport. Servers are built so a new transport can be added as
+  a module.
+
+## Open items
+
+- Pin map for the first breadboard setup (needed in phase 6).
+- Exact size of the module/data partition.
+- Hardcoded credentials in the example devices and test sketches should be
+  removed from the repo and rotated.
+- Status and memory cost of `esp-pqc` on ESP32-C6 and ESP32-S31.
+- Whether Ethernet on ESP32-S31 is available (sources disagree); check the
+  datasheet.
+- Price and availability of ESP32-S31 modules.
+
+## Things verified during planning, and things that were not
+
+Verified on 2026-12-24:
+- ESP-IDF v6.1.1 (2026-11-16) is the latest stable 6.x release.
+- MicroPython v1.29.0 (2026-08-24) recommends ESP-IDF v5.5.2; ESP-IDF v6.1
+  support exists only on its `master` branch.
+- `elf_loader` lists ESP32, ESP32-C6 and ESP32-S31 as supported, with PSRAM
+  execution on S31 but not on classic ESP32 or C6.
+
+Not verified:
+- Anything on real hardware.
+- The contents of the MicroPython fork (submodule not checked out).
+- ESP8266 RTOS SDK API details.
+- Memory figures for WAMR, `esp-pqc` and loaded modules on our targets.
