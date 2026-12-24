@@ -12,6 +12,7 @@ endif()
 
 add_subdirectory(../components/prometheus_core prometheus_core)
 add_subdirectory(../components/prometheus_server prometheus_server)
+add_subdirectory(../components/prometheus_drivers prometheus_drivers)
 find_package(Threads REQUIRED)
 enable_testing()
 
@@ -23,8 +24,16 @@ add_executable(bus_test bus_test.cpp)
 target_link_libraries(bus_test PRIVATE prometheus_core)
 add_test(NAME bus COMMAND bus_test)
 
+add_executable(drivers_test drivers_test.cpp)
+target_link_libraries(drivers_test PRIVATE prometheus_drivers)
+add_test(NAME drivers COMMAND drivers_test)
+
+add_executable(golden_drivers_test golden_drivers_test.cpp)
+target_link_libraries(golden_drivers_test PRIVATE prometheus_drivers)
+add_test(NAME golden_drivers COMMAND golden_drivers_test ${CMAKE_CURRENT_SOURCE_DIR}/golden/drivers.txt)
+
 add_executable(golden_test golden_test.cpp)
-target_link_libraries(golden_test PRIVATE prometheus_server)
+target_link_libraries(golden_test PRIVATE prometheus_server prometheus_drivers)
 foreach(tree localtest nodetest quirks values)
   add_test(NAME golden_${tree} COMMAND golden_test ${tree} ${CMAKE_CURRENT_SOURCE_DIR}/golden/${tree}.txt)
 endforeach()
@@ -37,12 +46,17 @@ add_executable(server_test server_test.cpp)
 target_link_libraries(server_test PRIVATE prometheus_server Threads::Threads)
 add_test(NAME server COMMAND server_test)
 
+# Where HTTP arguments differ from the Python version on purpose, so there is no golden file
+add_executable(url_test url_test.cpp)
+target_link_libraries(url_test PRIVATE prometheus_server)
+add_test(NAME url COMMAND url_test)
+
 # prometheus_net has host tests of its own; this only needs the module "Network"
 set(net ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_net)
 set(ota ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_ota)
 add_executable(config_test config_test.cpp ${net}/src/net_commands.c)
 target_include_directories(config_test PRIVATE ${net}/include)
-target_link_libraries(config_test PRIVATE prometheus_core)
+target_link_libraries(config_test PRIVATE prometheus_core prometheus_drivers)
 add_test(NAME config COMMAND config_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 add_executable(image_check_test image_check_test.cpp ${ota}/src/image_check.cpp)

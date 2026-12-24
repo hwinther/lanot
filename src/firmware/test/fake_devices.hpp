@@ -151,3 +151,76 @@ inline std::vector<uint16_t> dht_pulses(const Bytes& data) {
   lengths.push_back(50);
   return lengths;
 }
+
+// Every channel measures something else.
+class FakeAds1115 : public WideRegisters {
+ public:
+  std::array<uint16_t, 4> channels{};
+  std::vector<uint16_t> configs;
+
+  bool write(const Bytes& data) override {
+    WideRegisters::write(data);
+    if (data[0] == 1 && data.size() == 3) {
+      configs.push_back(static_cast<uint16_t>(data[1] << 8 | data[2]));
+      const uint16_t value = channels[data[1] >> 4 & 3];
+      registers[0] = {static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)};
+    }
+    return true;
+  }
+};
+
+// Remembers what it was told, and reads give one prepared answer each. The Nano, and displays that are only written to.
+class FakeTalker : public FakeI2cDevice {
+ public:
+  std::vector<Bytes> written;
+  std::vector<Bytes> answers;
+
+  bool write(const Bytes& data) override {
+    written.push_back(data);
+    return true;
+  }
+  bool read(size_t, Bytes& data) override {
+    if (answers.empty()) return true;
+    data = answers.front();
+    answers.erase(answers.begin());
+    return true;
+  }
+};
+
+// Everything that nodetest looks for, in the state it has after power on. The DHT11 and the thermometers are on every
+// pin, so that it does not matter where the board profile has them.
+struct Breadboard {
+  FakeTalker ssd1306;
+  ByteRegisters ds1307;
+  WideRegisters ccs811;
+  FakeAds1115 ads1115;
+  FakeTalker nano;
+  ByteRegisters bmp280;
+  WideRegisters hdc1080;
+  FakeThermometers thermometers;
+
+  explicit Breadboard(FakeHal& hal) {
+    hal.i2c[{0, 0x3c}] = &ssd1306;
+    hal.i2c[{0, 0x68}] = &ds1307;
+    hal.i2c[{0, 0x5a}] = &ccs811;
+    hal.i2c[{0, 0x48}] = &ads1115;
+    hal.i2c[{0, 0x08}] = &nano;
+    hal.i2c[{0, 0x76}] = &bmp280;
+    hal.i2c[{0, 0x40}] = &hdc1080;
+    ccs811.registers = {{0x00, {0x10}}, {0x20, {0x81}}};
+    bmp280.set(0xd0, {0x58});
+    // The example in chapter 3.12 of the BMP280 datasheet: 25.08 degrees and 100656 Pa with the 32-bit formulas
+    const int calibration[] = {27504, 26435, -1000, 36477, -10685, 3024, 2855, 140, -7, 15500, -14600, 6000};
+    for (int i = 0; i < 12; ++i) {
+      bmp280.set(static_cast<uint8_t>(0x88 + 2 * i),
+                 {static_cast<uint8_t>(calibration[i] & 0xff), static_cast<uint8_t>(calibration[i] >> 8 & 0xff)});
+    }
+    bmp280.set(0xf7, {0x65, 0x5a, 0xc0, 0x7e, 0xed, 0x00});
+    hdc1080.registers = {{0x00, {0x64, 0x00}}, {0x01, {0x80, 0x00}}, {0xff, {0x10, 0x50}}};
+    thermometers.add({0x28, 0xff, 0x64, 0x1e, 0x0f, 0x2a, 0x03}, {0x91, 0x01, 0xff, 0xff, 0x7f, 0xff, 0x0c, 0x10});
+    for (int gpio = 0; gpio < 64; ++gpio) {
+      hal.onewire[gpio] = &thermometers;
+      hal.pulses[gpio] = dht_pulses({0, 0, 0, 0, 0});
+    }
+  }
+};

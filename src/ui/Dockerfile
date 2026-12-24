@@ -29,7 +29,8 @@ RUN npm run build
 
 FROM build AS test
 COPY --from=sim-schema /schema.json /tmp/schema.json
-RUN diff /tmp/schema.json test/schema.json && npm run format:check && npm test
+COPY --from=sim-build /build/device_sim /tmp/device_sim
+RUN diff /tmp/schema.json test/schema.json && npm run format:check && DEVICE_SIM=/tmp/device_sim npm test
 
 FROM scratch AS dist
 COPY --from=build /ui/dist/ /

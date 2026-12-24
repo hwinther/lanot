@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { Device, hubDevices, Queue, unsendable } from "../src/api.js";
+import { Device, encodeArgs, hubDevices, Queue } from "../src/api.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => (globalThis.fetch = realFetch));
@@ -16,7 +16,7 @@ function answer(status, body) {
   return requests;
 }
 
-test("a device gets a GET with the arguments as they are", async () => {
+test("a device gets a GET with the arguments in the URL", async () => {
   const requests = answer(200, { value: true });
   assert.equal(await new Device().call("api/led/value", { value: "true", n: "-1.5" }), true);
   assert.equal(requests[0].url, "api/led/value?value=true&n=-1.5");
@@ -32,13 +32,28 @@ test("the hub gets a POST with JSON", async () => {
   assert.equal(headers["Content-Type"], "application/json");
 });
 
-test("nothing is sent that would arrive as something else", async () => {
+test("arguments are encoded for a device, and left to the hub to encode", async () => {
   const requests = answer(200, { value: null });
-  await assert.rejects(new Device().call("api/d/text", { text: "a b&c" }), /space &/);
-  await assert.rejects(new Device().call("api/../reset"), /invalid address/);
+  const args = { text: "blå b&c=50% +1" };
+  await new Device().call("api/d/text", args);
+  await new Device({ base: "hub/v1/devices/a/", viaHub: true }).call("api/d/text", args);
+  assert.equal(requests[0].url, "api/d/text?text=bl%C3%A5%20b%26c%3D50%25%20%2B1");
+  assert.equal(requests[1].body, JSON.stringify(args));
+});
+
+test("what the firmware refuses is not sent", async () => {
+  const requests = answer(200, { value: null });
+  const hub = { base: "hub/v1/devices/a/", viaHub: true };
+  for (const device of [new Device(), new Device(hub)]) {
+    for (const text of ["a\nb", "\t", "\0", "\x7f", "\x85", "\ud83d"]) {
+      await assert.rejects(device.call("api/d/text", { text }), /control characters/);
+    }
+    await assert.rejects(device.call("api/d/text", { text: "å".repeat(83) }), /too long/);
+    await assert.rejects(device.call("api/../reset"), /invalid address/);
+  }
   assert.equal(requests.length, 0);
-  assert.deepEqual(unsendable("blåbær 50%"), ["å", "æ", "space", "%"]);
-  assert.deepEqual(unsendable("a-b_c.d:e/f=g,h!"), []);
+  assert.equal(encodeArgs({ text: "å".repeat(82) }).length, 497);
+  assert.equal(encodeArgs({}), "");
 });
 
 test("errors say who failed", async () => {

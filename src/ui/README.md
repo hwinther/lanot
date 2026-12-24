@@ -49,6 +49,9 @@ docker run --rm -p 8080:8080 lanot-device-sim
 `test/schema.json` is what the simulator answers. The build fails if the firmware starts to answer something else.
 To update it: `docker build --target sim-schema --output src/ui/test -f src/ui/Dockerfile .`
 
+`test/device.test.js` sends text to the simulator and reads it back. It runs in the Docker build, and is skipped by
+`npm test` unless `DEVICE_SIM` is the path of the simulator.
+
 ## How methods are shown
 
 | In the schema                                            | On the page                         |
@@ -67,8 +70,10 @@ page is hidden or paused. After a failure it waits 3 seconds, then longer, up to
 
 Things to know:
 
-- **Some characters are refused**: space, `"`, `#`, `%`, `&`, `'`, `+`, `<`, `>` and everything outside ASCII. The
-  firmware does not decode URLs, so the device would get `a%20b` for `a b`. The page says so and sends nothing.
+- **Arguments are percent-encoded**, and the firmware
+  [decodes them](../firmware/components/prometheus_server/README.md#http). So any text can be sent, except control
+  characters such as tabs, and more than 500 bytes after the encoding, where `æ` takes six. The page says so and sends
+  nothing.
 - **A failed command** gives `null` over HTTP, without a reason. The page then says that the device gave no result.
 - **MicroPython devices** have no `/schema/v2`. The page says so; html5ui still works for them.
 
@@ -84,7 +89,7 @@ What the page needs from a hub. The paths of a device are the same as on the dev
 | `POST /hub/v1/devices/<id>/api/<path>/<method>`                  | `{"value": ...}`                                            |
 
 - **Every command is a `POST`**, also one that only reads, since the hub does not know which do. The body is JSON, with
-  the arguments as strings: `{"value": "true"}`, or `{}`. `Content-Type: application/json` is required. Another web
+  the arguments as strings: `{"value": "true"}`, or `{}`. They are not encoded; the hub does that for the device. `Content-Type: application/json` is required. Another web
   site cannot send that without permission from the hub, which never gives it. Arguments in the body also stay out of
   access logs.
 - **Errors** are `{"error": "<code>", "message": "<text to show>"}`. The page looks at two things: the code

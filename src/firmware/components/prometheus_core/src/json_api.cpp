@@ -30,7 +30,9 @@ HttpStatus JsonApi::handle(const char* target, size_t length, TextSink& sink) {
   const char* question = static_cast<const char*>(memchr(target, '?', length));
   const size_t path_length = question != nullptr ? static_cast<size_t>(question - target) : length;
   Args query;
-  if (question != nullptr && !query.parse(question + 1, length - path_length - 1)) return HttpStatus::kBadRequest;
+  if (question != nullptr && !query.parse(question + 1, length - path_length - 1, ArgsFormat::kUrl)) {
+    return HttpStatus::kBadRequest;
+  }
 
   const char* callback = query.string("callback");
   if (query.has("callback") && (callback == nullptr || !valid_callback(callback))) return HttpStatus::kBadRequest;
