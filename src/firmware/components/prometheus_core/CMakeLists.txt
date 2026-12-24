@@ -14,7 +14,8 @@ set(prometheus_core_sources
     src/reply.cpp
     src/schema.cpp)
 
-if(ESP_PLATFORM)
+# Not ESP_PLATFORM: ESP8266_RTOS_SDK does not set it yet when it scans the requirements of components
+if(COMMAND idf_component_register)
     idf_component_register(SRCS ${prometheus_core_sources} INCLUDE_DIRS include)
     return()
 endif()
