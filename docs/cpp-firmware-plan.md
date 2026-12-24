@@ -1,6 +1,8 @@
 # C/C++ firmware plan
 
-Status: planning, no code written yet. Last updated 2026-12-24.
+Status: phases 1 and 2 and track A are in review as pull requests (#33, #36,
+#37, #38), with bug fixes to the MicroPython framework in #34 and #35. Nothing
+has run on real hardware yet. Last updated 2026-12-24.
 
 This document records the plan for a C/C++ version of the `prometheus`
 MicroPython framework in `src/core/prometheus`, and the decisions taken while
@@ -31,7 +33,7 @@ C/C++ version is at the same level.
 | ESP8266 | Stays on MicroPython for now. A C/C++ port is a later, separate track limited to the platform layer. |
 | MicroPython | The fork is updated to v1.29.0 and its build image to ESP-IDF v5.5.2 (the version that release recommends). It keeps its own build image; released MicroPython does not support ESP-IDF 6 yet. |
 | TLS | OTA and module downloads go over TLS. HTTP/JSON, UDP and TCP stay plaintext for now. |
-| Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch, once its status is confirmed. Long-term goal, not required from day one. |
+| Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch. Long-term goal, not required from day one. `esp-pqc` 0.1.0 is marked experimental, replaces ESP-IDF's mbedTLS, and does not list ESP32-S31, so this waits. |
 | Command authentication | Long-term goal: per-device shared key, HMAC over command plus a monotonic counter (HOTP-like, replay-safe). Not required from day one. |
 | Hardware security | Flash encryption, secure boot and related features go in a separate release profile, later. They are irreversible, so they stay off on prototype boards. |
 | PCB and hardware | Separate track. Prototyping happens on breadboard first and does not block firmware work. |
@@ -103,13 +105,18 @@ MicroPython device is the reference the C/C++ version is compared against.
 
 ### Track A notes
 
-- `tools/mods/` carries local changes to `mpconfigport.h`, `main.c`, the
-  ESP8266 linker script and `modframebuf.c` that must be carried forward.
-- The manifests under `tools/` refer to `upip` and `uasyncio`, which are
-  believed to be removed or renamed upstream. To be checked when the submodule
-  is checked out.
-- `publish-esp-idf-5.yml` tags every build as `esp-idf-5` and moves `latest`.
-  It needs a separate image name before an ESP-IDF 6 image is published.
+- The fork was upstream v1.27.0 plus six commits (custom boards, the SPIRAM
+  variant, the C6 board, network init in `inisetup.py`). All six apply to
+  v1.29.0 without conflicts, on the fork branch `microwsh-1.29`.
+- `tools/mods/` is an unused copy from 2018 and does not need carrying
+  forward. Whether to delete it, and the old `tools/*_mpconfigport.h` and
+  `tools/*inisetup.py` copies, is open.
+- The manifests under `tools/` were unused and are removed; the real ones live
+  in the fork's board folders.
+- `ESP32_MICROWSH_C6` has only 4% of its app partition free with MicroPython
+  1.29.
+- With ESP-IDF 5.5.2, MicroPython 1.29 uses the new ESP-IDF I2C driver. `scan`
+  and `rescan` need a check on a real ESP32 board.
 
 ## Track B phases
 
@@ -119,7 +126,9 @@ MicroPython device is the reference the C/C++ version is compared against.
 - Partition table with two OTA slots, NVS, and a module/data partition. The
   module partition is reserved from the first build because the partition table
   cannot be changed safely over OTA.
-- Confirm that `elf_loader` and `esp-pqc` work with ESP-IDF v6.1.1.
+- Confirmed: `esp32s31` is a full target in v6.1.1. `elf_loader` 2.1.0
+  declares all three targets and this ESP-IDF version (not compiled yet).
+  `esp-pqc` does not list ESP32-S31.
 
 **2. Core**
 - `Node` with `register(prefix, name, child)`, producing the same command keys
@@ -128,7 +137,8 @@ MicroPython device is the reference the C/C++ version is compared against.
 - Port of the `Buffer` frame parser (`\n` split, `\r` end, `key=value&...`
   arguments) with fixed buffer sizes.
 - Module descriptor and the exported core C interface.
-- Configuration layer and board profiles.
+- Configuration layer and board profiles. Implemented as INI-like text
+  (`[Led blue_led]`, `pin = led0`) so the core needs no JSON parser.
 - Command replies go to a generic text sink, not directly to a socket.
 - Host tests comparing the command table and `schema` output against the
   Python version for the same node. This is the compatibility proof.
@@ -363,10 +373,16 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 ## Open items
 
 - Pin map for the first breadboard setup (needed in phase 6).
-- Exact size of the module/data partition.
+- Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules
+  (LittleFS), 48 KiB NVS, partition table at `0x10000`. To be confirmed
+  before the first device is flashed, since the table cannot change over OTA.
+- Quirks kept for compatibility, to decide: `Led.value` only treats `true` as
+  on, HTTP arguments are not URL-decoded, schema keys drop every `root.`.
+- `sslsocket.py`, `crypto.py` and `irc.py` in the MicroPython framework are
+  broken and need rework or removal.
 - Hardcoded credentials in the example devices and test sketches should be
   removed from the repo and rotated.
-- Status and memory cost of `esp-pqc` on ESP32-C6 and ESP32-S31.
+- Memory cost of `esp-pqc` on ESP32-C6, and ESP32-S31 support in it.
 - Which of the hardware security features ESP32-S31 has; not checked yet.
 - Whether Ethernet on ESP32-S31 is available (sources disagree); check the
   datasheet.
@@ -380,9 +396,15 @@ Verified on 2026-12-24:
   support exists only on its `master` branch.
 - `elf_loader` lists ESP32, ESP32-C6 and ESP32-S31 as supported, with PSRAM
   execution on S31 but not on classic ESP32 or C6.
+- The firmware skeleton builds for `esp32`, `esp32c6` and `esp32s31` in the
+  ESP-IDF 6.1.1 image, and the `esp32` build boots in QEMU.
+- The core produces the same command table and `schema` output as the Python
+  framework for three node trees (host tests), and builds as an ESP-IDF
+  component for `esp32` and `esp32c6`.
+- MicroPython 1.29.0 builds for all boards with ESP-IDF 5.5.2; the ESP32
+  build boots in QEMU as far as the radio init.
 
 Not verified:
 - Anything on real hardware.
-- The contents of the MicroPython fork (submodule not checked out).
 - ESP8266 RTOS SDK API details.
 - Memory figures for WAMR, `esp-pqc` and loaded modules on our targets.
