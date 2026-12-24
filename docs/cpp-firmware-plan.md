@@ -208,6 +208,9 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
   (0x40).
 - Onewire DS18x20, DHT11/22, NeoPixel, MAX7219.
 - Order: SSD1306, DHT and DS18x20 first, the rest as hardware is wired up.
+- Status: written and tested on fake devices, not on hardware. AT24C32 is left,
+  because the MicroPython version has no commands for it. The answers are
+  compared with the Python drivers, except for BMP280.
 
 **7. The nodetest device**
 - `LocalEvents` ported as its own task that refreshes the display.

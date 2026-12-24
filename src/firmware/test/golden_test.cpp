@@ -11,7 +11,9 @@
 #include <memory>
 
 #include "check.hpp"
-#include "fakes.hpp"
+#include "fake_devices.hpp"
+#include "golden.hpp"
+#include "lanot/lanot_drivers.h"
 #include "server_rig.hpp"
 
 using namespace prometheus;
@@ -50,7 +52,6 @@ lanot_err_t echo(lanot_node_t*, const lanot_args_t* args, lanot_reply_t* reply) 
 }
 
 extern const char kTest[] = "test";
-extern const char kDht[] = "0c0";
 extern const char kRed[] = "red";
 extern const char kPlain[] = "plain";
 extern const char kZeta[] = "zeta";
@@ -69,14 +70,6 @@ const lanot_command_t kLocalTest[] = {
     reads("test8", "8", echo), reads("test1", "1", reply_bool<true>), reads("test2", "2", reply_bool<false>),
     reads("test3", "3"),       silent("test4", "4"),                  reads("test5", "5", reply_zero),
     reads("test7", "7", reply_text<kTest>), reads("test6", "6", reply_text<kTest>), LANOT_COMMAND_END};
-const lanot_command_t kDht11[] = {silent("measure", "m"), reads("temperature", "t", reply_zero),
-                                  reads("humidity", "h", reply_zero), reads("value", "v", reply_text<kDht>),
-                                  LANOT_COMMAND_END};
-const lanot_command_t kSsd1306[] = {reads("text", "t"), LANOT_COMMAND_END};
-const lanot_command_t kValueOnly[] = {reads("value", "v"), LANOT_COMMAND_END};
-const lanot_command_t kAds1115[] = {reads("read", "v"), LANOT_COMMAND_END};
-const lanot_command_t kNano[] = {silent("digital_out", "do"), reads("digital_in", "di"), reads("infrain", "ii"),
-                                 silent("infraout", "io"), LANOT_COMMAND_END};
 const lanot_command_t kRgbLed[] = {reads("colour", "c", reply_text<kRed>), LANOT_COMMAND_END};
 const lanot_command_t kPlainNode[] = {reads("first", "a", reply_text<kPlain>),
                                       reads("shadowed", "uptime", reply_text<kShadowed>), LANOT_COMMAND_END};
@@ -111,7 +104,7 @@ Node& localtest(Tree& tree) {
   module(root, "Digital", "digital0", "prefix = t\npin = gpio0");
   module(root, "Led", "blue_led", "prefix = b\npin = gpio14");
   module(root, "Led", "red_led", "prefix = r\npin = gpio15");
-  tree.add(root, "d", "dht11", "Dht11", kDht11);
+  module(root, "Dht11", "dht11", "prefix = d\npin = gpio12");
   module(root, "Adc", "hygrometer", "prefix = h\npin = gpio36");
   return root;
 }
@@ -120,14 +113,14 @@ Node& nodetest(Tree& tree) {
   // `rescan` of Esp8266Pcb is missing in the Python version too: commands are looked up by exact class name.
   Node& root = tree.root("NodeTest", nullptr);
   module(root, "Adc", "adc1", "prefix = a\npin = gpio36");
-  tree.add(root, "ss", "ssd", "SSD1306", kSsd1306);
-  tree.add(root, "ds", "ds1307", "DS1307", kValueOnly);
-  tree.add(root, "cc", "ccs811", "Ccs811", kValueOnly);
-  tree.add(root, "ad", "ads", "ADS1115", kAds1115);
-  tree.add(root, "na", "nano", "NanoI2C", kNano);
-  tree.add(root, "bm", "bmp280", "Bmp280", kValueOnly);
-  tree.add(root, "hd", "hdc1080", "Hdc1080", kValueOnly);
-  tree.add(root, "d", "dht11", "Dht11", kDht11);
+  module(root, "SSD1306", "ssd", "prefix = ss");
+  module(root, "DS1307", "ds1307", "prefix = ds");
+  module(root, "Ccs811", "ccs811", "prefix = cc");
+  module(root, "ADS1115", "ads", "prefix = ad");
+  module(root, "NanoI2C", "nano", "prefix = na");
+  module(root, "Bmp280", "bmp280", "prefix = bm");
+  module(root, "Hdc1080", "hdc1080", "prefix = hd");
+  module(root, "Dht11", "dht11", "prefix = d\npin = gpio12");
   return root;
 }
 
@@ -158,56 +151,6 @@ Node& quirks(Tree& tree) {
 }
 
 // --- Golden files ---
-
-std::string escape(const std::string& data) {
-  std::string out;
-  for (const char c : data) {
-    const unsigned char byte = static_cast<unsigned char>(c);
-    if (c == '\\') {
-      out += "\\\\";
-    } else if (c == '\r') {
-      out += "\\r";
-    } else if (c == '\n') {
-      out += "\\n";
-    } else if (byte >= 0x20 && byte < 0x7f) {
-      out += c;
-    } else {
-      char text[8];
-      snprintf(text, sizeof text, "\\x%02x", byte);
-      out += text;
-    }
-  }
-  return out;
-}
-
-std::string unescape(const std::string& text) {
-  std::string out;
-  for (size_t i = 0; i < text.size(); ++i) {
-    if (text[i] != '\\') {
-      out += text[i];
-      continue;
-    }
-    const char kind = text.at(++i);
-    if (kind == 'x') {
-      out += static_cast<char>(strtol(text.substr(i + 1, 2).c_str(), nullptr, 16));
-      i += 2;
-    } else {
-      out += kind == 'r' ? '\r' : kind == 'n' ? '\n' : kind;
-    }
-  }
-  return out;
-}
-
-std::string trim_end(std::string text) {
-  while (!text.empty() && text.back() == ' ') text.pop_back();
-  return text;
-}
-
-std::string run_http(JsonApi& api, const std::string& target) {
-  StringSink sink;
-  const HttpStatus status = api.handle(target.data(), target.size(), sink);
-  return std::to_string(static_cast<int>(status)) + " " + sink.text;
-}
 
 std::string run_args(const std::string& text) {
   Args args;
@@ -278,6 +221,8 @@ int main(int argc, char** argv) {
   FakeHal hal;
   core_init(&platform, &hal);
   CHECK_EQ(lanot_register_builtin_modules(), LANOT_OK);
+  CHECK_EQ(lanot_drivers_register(), LANOT_OK);
+  const Breadboard breadboard(hal);
 
   const std::string name = argv[1];
   Tree tree;
