@@ -45,6 +45,7 @@ url = https://example.com/lanot-nodetest-{target}.ota.bin
 - Chip, device and size are checked before anything is erased.
 - The slot to start from changes last, after the checksum, the signature and the image itself have been checked. A power
   cut or a broken download before that leaves the device on the image it was running.
+- Only over IPv4, like the servers.
 - One update at a time, and none while the running image is on trial.
 - With `die` the servers stop, but an update that is running goes on and ends with a restart, which starts them again.
 

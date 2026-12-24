@@ -3,6 +3,7 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -69,7 +70,11 @@ void IdfPlatform::log(lanot_log_level_t level, const char* message) {
   }
 }
 
-void IdfPlatform::lock() { xSemaphoreTake(mutex_, portMAX_DELAY); }
+void IdfPlatform::lock() {
+  xSemaphoreTake(mutex_, portMAX_DELAY);
+  // Every command starts here. One datagram can hold many slow ones, and only a single one that hangs is a fault.
+  if (esp_task_wdt_status(nullptr) == ESP_OK) esp_task_wdt_reset();
+}
 void IdfPlatform::unlock() { xSemaphoreGive(mutex_); }
 
 }  // namespace prometheus

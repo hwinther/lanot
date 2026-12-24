@@ -438,8 +438,10 @@ Verified on 2026-12-24:
 - The core produces the same command table and `schema` output as the Python
   framework for three node trees (host tests), and builds as an ESP-IDF
   component for `esp32` and `esp32c6`.
-- `nodetest` with WiFi and the servers builds for all three chips and uses 53%
-  (`esp32`), 57% (`esp32s31`) and 62% (`esp32c6`) of an OTA slot. In QEMU, with
+- `nodetest` with WiFi, the servers, the drivers and OTA builds for all three
+  chips and uses 63% (`esp32`), 69% (`esp32s31`) and 74% (`esp32c6`) of an OTA
+  slot. In QEMU, an `esp32` image updates itself over HTTPS, refuses images it
+  should not install, and survives a power cut during the download. With
   a stand-in for the WiFi driver, the servers answer over lwIP and the
   bootloader rolls back an image that was not confirmed.
 - MicroPython 1.29.0 builds for all boards with ESP-IDF 5.5.2; the ESP32

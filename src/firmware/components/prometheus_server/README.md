@@ -75,8 +75,9 @@ rate is above what the MicroPython version could answer, so existing clients sho
 There is no password to guess, so there is no limit on wrong attempts. Starting an update has a limit of its own, see
 [prometheus_ota](../prometheus_ota/README.md).
 
-The task of the servers is watched by the task watchdog: a command that takes longer than
-`CONFIG_ESP_TASK_WDT_TIMEOUT_S`, 5 seconds, resets the chip.
+The task of the servers is watched by the task watchdog: a single command that takes longer than
+`CONFIG_ESP_TASK_WDT_TIMEOUT_S`, 5 seconds, resets the chip. `IdfPlatform::lock()` starts the time again for each command,
+so many slow ones in a row are not a problem.
 
 ## Differences from the Python version
 

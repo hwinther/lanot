@@ -31,6 +31,8 @@ CONFIG_LWIP_MAX_SOCKETS=20
 # On by default, and listed for the same reason as the watchdogs: prometheus_net and prometheus_server need them
 CONFIG_LWIP_SO_REUSE=y
 CONFIG_LWIP_IP4_FRAG=y
+# The servers only listen on IPv4. Without this the device has IPv6 addresses that nothing answers on, and 30 kB more
+CONFIG_LWIP_IPV6=n
 CONFIG_LWIP_DHCPS=y
 CONFIG_ESP_WIFI_ENABLED=y
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
