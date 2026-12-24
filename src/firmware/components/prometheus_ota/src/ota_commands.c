@@ -98,7 +98,11 @@ static const lanot_command_t ota_commands[] = {
 static lanot_err_t ota_probe(const lanot_config_t *cfg, lanot_node_t *parent);
 
 static const lanot_module_t ota_module = {
-    "Ota", 1, LANOT_ABI_VERSION, ota_probe, NULL, ota_commands,
+    .name = "Ota",
+    .version = 1,
+    .abi_version = LANOT_ABI_VERSION,
+    .probe = ota_probe,
+    .commands = ota_commands,
 };
 
 static lanot_err_t ota_probe(const lanot_config_t *cfg, lanot_node_t *parent) {
