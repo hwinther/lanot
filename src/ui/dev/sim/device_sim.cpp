@@ -68,6 +68,24 @@ class SimHal final : public Hal {
     *value = static_cast<int32_t>(2048 + 900 * std::sin(seconds() / 20 + gpio));
     return LANOT_OK;
   }
+  void delay_ms(uint32_t milliseconds) override {
+    const timespec pause = {static_cast<time_t>(milliseconds / 1000), static_cast<long>(milliseconds % 1000) * 1000000L};
+    nanosleep(&pause, nullptr);
+  }
+  uint32_t millis() override { return static_cast<uint32_t>(seconds() * 1000); }
+
+  // The simulated device has no buses: nothing in its configuration uses one.
+  lanot_err_t i2c_open(int, int, int) override { return LANOT_ERR_NOT_SUPPORTED; }
+  lanot_err_t i2c_probe(int, uint8_t, uint32_t) override { return LANOT_ERR_NOT_SUPPORTED; }
+  lanot_err_t i2c_transfer(const lanot_i2c_t&, const uint8_t*, size_t, uint8_t*, size_t, uint32_t) override {
+    return LANOT_ERR_NOT_SUPPORTED;
+  }
+  lanot_err_t onewire_open(int) override { return LANOT_ERR_NOT_SUPPORTED; }
+  lanot_err_t onewire_reset(int, bool*) override { return LANOT_ERR_NOT_SUPPORTED; }
+  lanot_err_t onewire_write_bit(int, bool) override { return LANOT_ERR_NOT_SUPPORTED; }
+  lanot_err_t onewire_read_bit(int, bool*) override { return LANOT_ERR_NOT_SUPPORTED; }
+  lanot_err_t pulse_read(int, uint32_t, uint16_t*, size_t, size_t*) override { return LANOT_ERR_NOT_SUPPORTED; }
+  lanot_err_t pixels_write(int, const uint8_t*, size_t) override { return LANOT_ERR_NOT_SUPPORTED; }
 
  private:
   static constexpr int kPins = 64;
