@@ -1,0 +1,7 @@
+idf_component_register(
+    SRCS src/console.cpp src/hal.cpp src/platform.cpp
+    INCLUDE_DIRS include
+    REQUIRES esp_adc prometheus_core
+    PRIV_REQUIRES esp_app_format esp_driver_gpio esp_driver_uart esp_driver_usb_serial_jtag esp_hw_support esp_timer
+)
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
