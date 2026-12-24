@@ -1,6 +1,11 @@
 # What requirements.txt in ESP8266_RTOS_SDK asks for, with exact versions. The hashes are those of the wheels for
 # Python 3.11 on x86-64 Linux, the only place the toolchain in this image runs.
-# setuptools: the SDK needs pkg_resources, which newer versions no longer have.
+# These are deliberately not the newest versions, and the SDK is no longer developed, so they stay as they are:
+# - cryptography: the SDK asks for >=2.1.4,<35 and checks it on every build. 3.4.8 is the last version below 35.
+# - pyparsing: the SDK asks for >=2.0.3,<2.4.0.
+# - setuptools: the SDK's check imports pkg_resources. 81.0.0 is the last version that has it.
+# They are build tools inside the image and are not part of the firmware. Security alerts for them cannot be fixed by
+# an update; close such pull requests.
 cffi==2.1.1 --hash=sha256:34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632
 click==8.5.1 --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
 cryptography==3.4.8 --hash=sha256:9965c46c674ba8cc572bc09a03f4c649292ee73e1b683adb1ce81e82e9a6a0fb
@@ -10,4 +15,4 @@ pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec
 pyelftools==0.33 --hash=sha256:f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036
 pyparsing==2.3.1 --hash=sha256:f6c5ef0d7480ad048c054c37632c67fca55299990fff127850181659eea33fc3
 pyserial==3.5 --hash=sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0
-setuptools==69.5.1 --hash=sha256:c636ac361bc47580504644275c9ad802c50415c7522212252c033bd15f301f32
+setuptools==81.0.0 --hash=sha256:fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6
