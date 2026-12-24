@@ -1,8 +1,10 @@
 # C/C++ firmware plan
 
-Status: phases 1 and 2 and track A are in review as pull requests (#33, #36,
-#37, #38), with bug fixes to the MicroPython framework in #34 and #35. Nothing
-has run on real hardware yet. Last updated 2026-12-24.
+Status: track A and phases 1 to 4 are done, and `nodetest` runs the core, WiFi
+and the servers. Bug fixes to the MicroPython framework are in review (#34 and
+#35). Next: the first flash of a NodeMCU-32S, see `src/firmware/README.md`, then
+the rest of phase 5 (OTA over TLS). Nothing has run on real hardware yet. Last
+updated 2026-12-24.
 
 This document records the plan for a C/C++ version of the `prometheus`
 MicroPython framework in `src/core/prometheus`, and the decisions taken while
@@ -74,10 +76,10 @@ src/firmware/
     prometheus_net/      WiFi STA/AP, provisioning, NVS configuration
     prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080
     prometheus_drivers/  one file per driver, written against a small bus interface
-    prometheus_ota/      OTA over TLS
+    prometheus_ota/      keeping or giving up a new image; OTA over TLS to come
   boards/                board profiles (logical pin names to GPIOs)
   devices/nodetest/      main/, sdkconfig.defaults, partitions.csv
-  test/                  host tests of the core
+  test/                  host tests of the core, the servers and the configuration files
 ```
 
 ## Rules that keep ESP8266 cheap to add later
@@ -152,7 +154,8 @@ MicroPython device is the reference the C/C++ version is compared against.
   the firmware is published openly, so anything derivable from it is known.
 - AP/setup mode only opens at first boot or on a button press, and closes
   itself after a few minutes.
-- `connect ssid:password` kept, but only in AP mode.
+- `connect ssid:password` kept, but only in AP mode. The serial console is the
+  exception: whoever is at the device can set and forget the network at any time.
 
 **4. Servers**
 - UDP and TCP on 9195 with `cap`, `uname`, `version`, `sysinfo`, `uptime` and
@@ -160,7 +163,8 @@ MicroPython device is the reference the C/C++ version is compared against.
 - HTTP on 8080: `schema`, `schemauri`, `favicon.ico`, `callback=` (JSONP), same
   content type and CORS header.
 - Console over USB serial using ESP-IDF's console component.
-- Several simultaneous clients, each server in its own FreeRTOS task.
+- Several simultaneous clients. All servers share one FreeRTOS task, since
+  commands run one at a time anyway.
 
 **5. Security and OTA (day one)**
 - Removed: `eval`, `shell`, `tftpd`, and the file commands over the network.
@@ -168,6 +172,9 @@ MicroPython device is the reference the C/C++ version is compared against.
   `reset_enabled`.
 - OTA fetches firmware over TLS from a URL stored in the device configuration.
   An OTA command can only make the device fetch from that source.
+- A new image is confirmed when it is on the network. The exceptions, for a
+  device without credentials or with its access point off, are in
+  `components/prometheus_ota/README.md`.
 - Flashing over USB works as a fallback in the development profile. It does
   not once flash encryption is enabled; see the release profile below.
 - No shared secrets in the firmware image. Release binaries are public.
@@ -380,8 +387,6 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 - The `nodetest` board profiles for ESP32-C6 and ESP32-S31 are placeholders. On
   ESP32-S31 the ADC input range ends at 2 V, not 3.3 V, which the PCB track has
   to account for.
-- CI builds the board profiles and the device configuration into the image but
-  does not parse them; a host test should.
 - Quirks kept for compatibility, to decide: `Led.value` only treats `true` as
   on, HTTP arguments are not URL-decoded, schema keys drop every `root.`.
 - `sslsocket.py`, `crypto.py` and `irc.py` in the MicroPython framework are
@@ -407,6 +412,10 @@ Verified on 2026-12-24:
 - The core produces the same command table and `schema` output as the Python
   framework for three node trees (host tests), and builds as an ESP-IDF
   component for `esp32` and `esp32c6`.
+- `nodetest` with WiFi and the servers builds for all three chips and uses 53%
+  (`esp32`), 57% (`esp32s31`) and 62% (`esp32c6`) of an OTA slot. In QEMU, with
+  a stand-in for the WiFi driver, the servers answer over lwIP and the
+  bootloader rolls back an image that was not confirmed.
 - MicroPython 1.29.0 builds for all boards with ESP-IDF 5.5.2; the ESP32
   build boots in QEMU as far as the radio init.
 
