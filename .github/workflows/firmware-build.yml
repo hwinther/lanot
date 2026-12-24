@@ -1,0 +1,103 @@
+name: Firmware build
+
+# Builds the C/C++ firmware in src/firmware for every supported chip.
+#
+# There is no paths filter on pull_request: "firmware-build" can then be a required check. The build itself is
+# skipped when a pull request does not touch the firmware.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/firmware-build.yml"
+      - "src/firmware/**"
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: firmware-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.detect.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # On a pull request HEAD is the merge commit, so its first parent is the base branch.
+      - name: Detect firmware changes
+        id: detect
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet HEAD^1 HEAD -- src/firmware .github/workflows/firmware-build.yml; then
+            build=false
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [esp32, esp32c6, esp32s31]
+    env:
+      # Published by publish-esp-idf-6.yml
+      IMAGE: ghcr.io/hwinther/lanot/esp-idf-6:6.1.1
+      TARGET: ${{ matrix.target }}
+    steps:
+      # Full history, because the version in the firmware comes from git describe.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The checkout belongs to the runner user and the container runs as root, which git refuses to read
+      # unless the directory is marked as safe.
+      - name: Build
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
+            "$IMAGE" \
+            idf.py -B "build/$TARGET" -DSDKCONFIG="build/$TARGET/sdkconfig" -DIDF_TARGET="$TARGET" build
+
+  firmware-build:
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          WANTED: ${{ needs.changes.outputs.build }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "changes=$CHANGES wanted=$WANTED build=$BUILD"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$WANTED" = true ]; then
+            [ "$BUILD" = success ]
+          else
+            [ "$BUILD" = skipped ]
+          fi

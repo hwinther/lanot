@@ -1,0 +1,27 @@
+# Settings for all targets. Target-specific ones go in sdkconfig.defaults.<target> next to this file.
+
+# Flash layout
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="devices/nodetest/partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# OTA: go back to the previous image if a new one is not confirmed before the next reset
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Stack protection
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+
+# Watchdogs. Most are on by default and are listed so that a changed default is noticed; the task watchdog
+# only logs by default, here it resets the chip.
+CONFIG_BOOTLOADER_WDT_ENABLE=y
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+
+# Flash encryption and secure boot are irreversible and belong in the later release profile, not here.
