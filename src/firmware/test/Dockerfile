@@ -1,4 +1,4 @@
-# Host tests of the firmware core and servers. Run from the root of the repository:
+# Host tests of the firmware core and servers, and of the configuration files. Run from the root of the repository:
 #
 #   docker build --target test -f src/firmware/test/Dockerfile .
 #
@@ -21,6 +21,10 @@ RUN python3 src/firmware/test/dump_golden.py --check
 
 COPY src/firmware/components/prometheus_core src/firmware/components/prometheus_core
 COPY src/firmware/components/prometheus_server src/firmware/components/prometheus_server
+COPY src/firmware/components/prometheus_net src/firmware/components/prometheus_net
+COPY src/firmware/components/prometheus_ota src/firmware/components/prometheus_ota
+COPY src/firmware/boards src/firmware/boards
+COPY src/firmware/devices src/firmware/devices
 COPY src/firmware/test src/firmware/test
 RUN cmake -S src/firmware/test -B /build/release -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /build/release -j"$(nproc)" \

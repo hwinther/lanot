@@ -18,7 +18,13 @@ class IdfPlatform final : public Platform {
   // The board name shown by `uname`. Not copied. Set it before other tasks use the platform.
   void set_machine(const char* machine) { info_.machine = machine; }
 
-  // Set by `die`. Servers should close their sockets and end their task when they see it.
+  // Called by `die`, to tell the servers to stop. It runs with the core lock held, in the task of whoever sent the
+  // command, so it must only leave a message. Set it before other tasks use the platform.
+  void set_stop_handler(void (*handler)(void* ctx), void* ctx) {
+    stop_handler_ = handler;
+    stop_ctx_ = ctx;
+  }
+  // `die` has been called. Servers must not be started after that.
   bool stop_requested() const { return stop_requested_; }
 
   const SystemInfo& info() override { return info_; }
@@ -35,6 +41,8 @@ class IdfPlatform final : public Platform {
   StaticSemaphore_t mutex_storage_;
   SemaphoreHandle_t mutex_;
   std::atomic<bool> stop_requested_{false};
+  void (*stop_handler_)(void* ctx) = nullptr;
+  void* stop_ctx_ = nullptr;
 };
 
 }  // namespace prometheus

@@ -1,7 +1,7 @@
 name: Firmware host tests
 
-# Builds the platform-free firmware core on Linux, compares it with the MicroPython implementation and
-# runs it with sanitizers. No paths filter: it takes about a minute, and a change in src/core can make
+# Builds the platform-free parts of the firmware on Linux, compares them with the MicroPython implementation,
+# runs them with sanitizers and reads the board and device configurations. No paths filter: it takes about a minute, and a change in src/core can make
 # the golden files out of date just as well as one in src/firmware.
 
 on:
@@ -29,5 +29,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and test
+      - name: Core, servers and configuration files
         run: docker build --progress plain --target test -f src/firmware/test/Dockerfile .
+
+      - name: Network component
+        if: ${{ !cancelled() }}
+        run: docker build --progress plain -f src/firmware/components/prometheus_net/test/Dockerfile .

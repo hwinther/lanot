@@ -25,10 +25,14 @@ are separated by `&`. A frame typed in its network form, `bv\rvalue=true\n`, doe
 
 Unlike the network servers, the console says so when a command is unknown.
 
+`ConsoleHooks` adds commands that only the console has, and tells which input is a password and shows as stars. The
+device connects them to [prometheus_net](../prometheus_net/README.md), so that WiFi can be set up at any time from here.
+
 ## Behaviour to know about
 
-- `die` only sets `IdfPlatform::stop_requested()`. The network servers are to stop when they see it; the console keeps
-  running, as the REPL did after `die` in the MicroPython version.
+- `die` stops the network servers, through the handler given to `IdfPlatform::set_stop_handler()`. The console keeps
+  running, as the REPL did after `die` in the MicroPython version. Only a reset starts the servers again.
+- Every command takes the core lock, a mutex, whichever task it comes from. `ConsoleHooks::run` is the exception.
 - `reset` restarts the chip after half a second, so that the reply gets out first.
 - An output is also readable, so `Led.value` without arguments gives the level on the pin. Inputs get no pull-up or
   pull-down.

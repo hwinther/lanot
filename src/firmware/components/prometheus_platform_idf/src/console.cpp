@@ -85,6 +85,7 @@ void SerialConsole::input(char c) {
     }
     length_ = 0;
     too_long_ = false;
+    memset(line_, 0, sizeof line_);  // it may have been a password
     return;
   }
   if (c == '\b' || c == 0x7f) {
@@ -95,12 +96,14 @@ void SerialConsole::input(char c) {
     return;
   }
   if (static_cast<unsigned char>(c) < ' ') return;
+  if (c == ' ' && length_ == 0) return;
   if (length_ + 2 > kMaxFrame) {  // the \r counts as part of the frame
     too_long_ = true;
     return;
   }
+  const bool hidden = hooks_.hides_input != nullptr && hooks_.hides_input(line_, length_);
   line_[length_++] = c;
-  putchar(c);
+  putchar(hidden ? '*' : c);
 }
 
 bool SerialConsole::is_tree_command(const char* word, size_t length) {
@@ -109,6 +112,16 @@ bool SerialConsole::is_tree_command(const char* word, size_t length) {
 }
 
 void SerialConsole::run_line() {
+  if (hooks_.run != nullptr) {
+    line_[length_] = '\0';
+    BufferSink sink(reply_, sizeof reply_);
+    Reply reply(sink, ReplyFormat::kText);
+    if (hooks_.run(line_, &reply)) {
+      print_reply(sink);
+      return;
+    }
+  }
+
   char* space = static_cast<char*>(memchr(line_, ' ', length_));
   if (space != nullptr && is_tree_command(line_, static_cast<size_t>(space - line_))) {
     *space = '\r';
@@ -136,7 +149,10 @@ void SerialConsole::run_frame(const Frame& frame) {
     puts("unknown command");
     return;
   }
+  print_reply(sink);
+}
 
+void SerialConsole::print_reply(const BufferSink& sink) {
   // Replies end in \r\n. The console adds the \r to each \n by itself.
   size_t length = sink.length();
   while (length > 0 && (reply_[length - 1] == '\r' || reply_[length - 1] == '\n')) --length;

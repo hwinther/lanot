@@ -7,6 +7,7 @@ ESP-IDF v6.1.1 firmware for `esp32`, `esp32c6` and `esp32s31`. The plan and the 
 |---|---|
 | `components/` | Shared components. ESP-IDF picks up every component placed here. |
 | `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs |
+| `test/` | Host tests, see [Tests](#tests) |
 | `boards/` | Board profiles: which GPIO a logical pin is on, see [boards/README.md](boards/README.md) |
 
 ## Building
@@ -28,8 +29,8 @@ defaults when `sdkconfig` does not exist yet.
 
 ## Trying commands
 
-The firmware takes the commands of the MicroPython version on the serial console (`idf.py monitor`, or any terminal at
-115200 baud). Arguments come after a space:
+The firmware takes the commands of the MicroPython version over UDP and TCP on port 9195, as HTTP/JSON on port 8080, and
+on the serial console (`idf.py monitor`, or any terminal at 115200 baud). On the console, arguments come after a space:
 
 ```
 cap
@@ -38,4 +39,71 @@ bv value=true
 True
 ```
 
-More in [prometheus_platform_idf](components/prometheus_platform_idf/README.md).
+More in [prometheus_platform_idf](components/prometheus_platform_idf/README.md) for the console and
+[prometheus_server](components/prometheus_server/README.md) for the network.
+
+These work on the console only, at any time:
+
+| Command | What it does |
+|---|---|
+| `connect <ssid>:<password>` | Tries the network, and stores it once it has worked. The password shows as stars. |
+| `forget` | Erases the stored network and opens the setup network |
+| `setup` | Opens the setup network for 5 minutes |
+
+Over the network, `connect` and the `Network` commands `wc` and `wf` only work while the setup network is open.
+
+## First flash
+
+Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything happens over the USB cable.
+
+1. Build for `esp32` as above. On a Linux machine with the board and Docker, add `-it --device /dev/ttyUSB0` to that
+   command and end it with this instead of `build`:
+
+   ```sh
+   idf.py -B build/esp32 -DSDKCONFIG=build/esp32/sdkconfig -DIDF_TARGET=esp32 -p /dev/ttyUSB0 erase-flash flash monitor
+   ```
+
+   For a machine that only has `esptool`, end it with `build merge-bin -o nodetest-esp32.bin`, copy
+   `build/esp32/nodetest-esp32.bin`, and run this with the port of the board:
+
+   ```sh
+   esptool --chip esp32 --port <port> erase-flash
+   esptool --chip esp32 --port <port> write-flash 0x0 nodetest-esp32.bin
+   ```
+
+   Hold the BOOT button if the flashing does not start. Erasing removes whatever was there before, such as MicroPython.
+   Leave `erase-flash` out later on: it also erases the WiFi credentials, and so does the merged file.
+2. On the serial console, try `cap`, `uname`, `b1` (the blue LED goes on), `b0` and `ar`.
+3. The console also shows the name and password of the setup network, `nodetest-` and six characters. There are two
+   ways to get the board onto your own network:
+   - type `connect <ssid>:<password>` on the console, or
+   - join the setup network with a computer and send the same command there:
+
+     ```sh
+     printf 'connect <ssid>:<password>\r\n' | nc -u -w1 192.168.4.1 9195
+     ```
+
+   `wm` tells how it goes, `we` why it failed, and `wi` the address. The setup network closes 10 seconds after the
+   connection is made. It also closes after 5 minutes without anyone joining it; type `setup` to open it again.
+4. From a computer on the same network:
+
+   ```sh
+   ip=192.0.2.10   # what wi answered
+   curl -i http://$ip:8080/version
+   curl http://$ip:8080/api/blue_led/on
+   curl http://$ip:8080/schema/v2
+   printf 'version\r\n' | nc -u -w1 $ip 9195
+   printf 'cap\r\nwm\r\nquit\r\n' | nc -w3 $ip 9195
+   ```
+5. Type `reset`. The board should be back at the same address by itself.
+
+## Tests
+
+Run from the root of the repository. The build fails if a test fails. CI runs both.
+
+```sh
+docker build --target test -f src/firmware/test/Dockerfile .
+docker build -f src/firmware/components/prometheus_net/test/Dockerfile .
+```
+
+The first also starts every `devices/*/*.conf` on every `boards/*.conf`, so a mistake in one of them is found there.

@@ -44,7 +44,7 @@ typedef enum {
 } lanot_net_error_t;
 
 typedef enum {
-    LANOT_NET_EVENT_UP = 0,           /* connected with an IP address: start servers, confirm an OTA image */
+    LANOT_NET_EVENT_UP = 0,           /* connected with an IP address: servers are needed */
     LANOT_NET_EVENT_DOWN = 1,         /* the connection was lost; it reconnects by itself */
     LANOT_NET_EVENT_SETUP_OPENED = 2, /* the setup network is up: servers are needed here too */
     LANOT_NET_EVENT_SETUP_CLOSED = 3,
@@ -67,6 +67,7 @@ typedef struct {
     lanot_net_mode_t mode;
     lanot_net_error_t error;
     bool setup_open;                  /* credentials can be changed over the network */
+    bool credentials_unusable;        /* something was stored at startup, but this firmware cannot use it */
     char ssid[LANOT_NET_SSID_SIZE];   /* the network it is on or tries to join; empty without credentials */
     char setup_ssid[LANOT_NET_SSID_SIZE];
     char hostname[LANOT_NET_HOSTNAME_SIZE];
@@ -99,6 +100,15 @@ lanot_err_t lanot_net_setup_password(char *buffer, size_t size);
 /* Registers the module "Network" and the command `connect <ssid>:<password>`. Call it once, after
  * core_init and before the configuration is loaded. */
 lanot_err_t lanot_net_register(void);
+
+/* For a console that only someone at the device can use. Never call these for input from the network. */
+
+/* Runs `connect <ssid>:<password>`, `forget` or `setup` (opens the setup network), whether the setup network
+ * is open or not. False, without an answer, when the line is something else. */
+bool lanot_net_local_command(const char *line, lanot_reply_t *reply);
+
+/* Whether the next character typed after `line` belongs to a password and must not be shown. */
+bool lanot_net_hides_input(const char *line, size_t length);
 
 #ifdef __cplusplus
 }
