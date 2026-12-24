@@ -26,7 +26,7 @@ class PollCompat(object):
             self.is_windows = True
             self.pollable = None
             self.objects = dict()
-        elif sys.platform == 'linux2':
+        elif sys.platform in ('linux', 'linux2'):
             self.is_linux = True
             self.pollable = select.poll()
         else:

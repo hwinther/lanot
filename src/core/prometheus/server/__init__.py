@@ -84,7 +84,7 @@ class Server(object):
             logging.notice('entering Server.handle_data')
             logging.notice('input: %s' % repr(command))
 
-        if command is b'' or command is None:
+        if not command:
             return
 
         if context is None:
@@ -92,7 +92,11 @@ class Server(object):
 
         # TODO: handle byte data instead of converting to string, might save some memory
         if type(command) is bytes:
-            command = command.decode('utf-8')
+            try:
+                command = command.decode('utf-8')
+            except UnicodeError:
+                logging.error('invalid cmd: %s' % repr(command))
+                return False
 
         replied = False
         command_length = len(command)
@@ -132,7 +136,12 @@ class Server(object):
         elif command in self.instance.cached_remap:
             registered_method = self.instance.cached_remap[command]  # type: prometheus.RegisteredMethod
             # print('invoking method ref')
-            return_value = registered_method.method_reference(**context)
+            try:
+                return_value = registered_method.method_reference(**context)
+            except (TypeError, ValueError, IndexError) as exception:
+                # the arguments come from the network, a bad one should not stop the server
+                logging.error('cmd %s failed: %s' % (command, repr(exception)))
+                return False
             if registered_method.return_type is not None:
                 # if type(return_value) is bool:
                 #     return_value = repr(return_value).encode('ascii')
@@ -140,7 +149,7 @@ class Server(object):
                 replied = True
         elif os_enabled and self.handle_data_os(command=command, command_length=command_length,
                                                 source=source, context=context, **kwargs):
-            pass
+            replied = True
         elif reset_enabled and command == 'die':
             logging.warn('die command received')
             self.reply('ok', source=source, context=context, **kwargs)
@@ -188,8 +197,8 @@ class Server(object):
             self.reply(self.os_safe_function(os.mkdir, command[6:]), source=source, context=context, **kwargs)
         elif command_length > 7 and command[0:7] == 'remove ':
             self.reply(self.os_safe_function(os.remove, command[7:]), source=source, context=context, **kwargs)
-        elif command_length > 7 and command[0:7] == 'rename ' and command[7:].find(' ') is not -1:
-            self.reply(self.os_safe_function(os.rename, command[7:].split(' ', 1)), source=source, context=context,
+        elif command_length > 7 and command[0:7] == 'rename ' and command[7:].find(' ') != -1:
+            self.reply(self.os_safe_function(os.rename, *command[7:].split(' ', 1)), source=source, context=context,
                        **kwargs)
         elif command_length > 6 and command[0:6] == 'rmdir ':
             self.reply(self.os_safe_function(os.rmdir, command[6:]), source=source, context=context, **kwargs)
