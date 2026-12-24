@@ -15,9 +15,12 @@ COPY tools/micropython-mockup tools/micropython-mockup
 COPY src/core src/core
 COPY src/devices/cpython-local-test src/devices/cpython-local-test
 COPY src/devices/esp8266-nodetest/nodetest.py src/devices/esp8266-nodetest/nodetest.py
-COPY src/firmware/test/dump_golden.py src/firmware/test/dump_golden.py
+COPY src/firmware/test/dump_golden.py src/firmware/test/dump_drivers.py src/firmware/test/
+COPY src/firmware/test/python_drivers src/firmware/test/python_drivers
+COPY tools/hdc1080 tools/hdc1080
+COPY src/firmware/components/prometheus_drivers/src/font8x8.c src/firmware/components/prometheus_drivers/src/font8x8.c
 COPY src/firmware/test/golden src/firmware/test/golden
-RUN python3 src/firmware/test/dump_golden.py --check
+RUN python3 src/firmware/test/dump_golden.py --check && python3 src/firmware/test/dump_drivers.py --check
 
 COPY src/firmware/components/prometheus_core src/firmware/components/prometheus_core
 COPY src/firmware/components/prometheus_server src/firmware/components/prometheus_server

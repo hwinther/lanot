@@ -25,7 +25,8 @@ typedef struct {
     uint8_t roms[MAX_DEVICES][8];
 } ds18x20_t;
 
-/* The thermometers on the line, in the order of the search, which is always the same for the same devices. */
+/* The thermometers on the line. The search in MicroPython takes the branches the other way around, and clients know the
+ * thermometers by their place in the answer, so this goes from the last to the first. */
 static lanot_err_t scan(ds18x20_t *line) {
     uint8_t roms[2 * MAX_DEVICES][8];
     size_t found = 0;
@@ -34,7 +35,7 @@ static lanot_err_t scan(ds18x20_t *line) {
         return err;
     }
     line->count = 0;
-    for (size_t i = 0; i < found && line->count < MAX_DEVICES; ++i) {
+    for (size_t i = found; i-- > 0 && line->count < MAX_DEVICES;) {
         const uint8_t family = roms[i][0];
         if (family == FAMILY_DS18S20 || family == FAMILY_DS1822 || family == FAMILY_DS18B20) {
             memcpy(line->roms[line->count++], roms[i], 8);

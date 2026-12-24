@@ -28,6 +28,10 @@ add_executable(drivers_test drivers_test.cpp)
 target_link_libraries(drivers_test PRIVATE prometheus_drivers)
 add_test(NAME drivers COMMAND drivers_test)
 
+add_executable(golden_drivers_test golden_drivers_test.cpp)
+target_link_libraries(golden_drivers_test PRIVATE prometheus_drivers)
+add_test(NAME golden_drivers COMMAND golden_drivers_test ${CMAKE_CURRENT_SOURCE_DIR}/golden/drivers.txt)
+
 add_executable(golden_test golden_test.cpp)
 target_link_libraries(golden_test PRIVATE prometheus_server prometheus_drivers)
 foreach(tree localtest nodetest quirks values)

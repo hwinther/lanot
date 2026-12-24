@@ -79,6 +79,7 @@ class FakeHal : public prometheus::Hal {
   std::map<int, FakeOneWire*> onewire;                // by GPIO
   std::map<int, std::vector<uint16_t>> pulses;        // what comes after the start pulse; nothing when it is missing
   std::map<int, std::vector<uint8_t>> pixels;
+  std::vector<std::vector<uint8_t>> pixels_written;   // all of them, from any pin
   std::function<void(int, bool)> on_write;            // sees every level written to a pin
   bool stuck = false;  // all buses held low
   std::map<int, std::pair<int, int>> i2c_pins;
@@ -140,6 +141,7 @@ class FakeHal : public prometheus::Hal {
   }
   lanot_err_t pixels_write(int gpio, const uint8_t* data, size_t length) override {
     pixels[gpio].assign(data, data + length);
+    pixels_written.push_back(pixels[gpio]);
     return result();
   }
 

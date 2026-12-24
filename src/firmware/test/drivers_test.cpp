@@ -1,5 +1,5 @@
 // The drivers on fake buses. The expected answers come from the datasheets and from reading the MicroPython drivers in
-// src/core/prometheus; they were not recorded from the Python version. golden_test compares names and URLs with it.
+// src/core/prometheus. golden_drivers_test compares with what the Python version answers.
 #include <cstring>
 #include <memory>
 
@@ -194,8 +194,7 @@ void test_ds18x20() {
   CHECK_STR(rig.udp("sv"), "85.0000");
   line.add({0x28, 1, 2, 3, 4, 5, 6}, {0x5e, 0xff, 0xff, 0xff, 0x7f, 0xff, 0x02, 0x10});
   rig.udp("rescan");
-  const std::string both = rig.udp("sv");
-  CHECK(both == "85.0000,-10.1250" || both == "-10.1250,85.0000");
+  CHECK_STR(rig.udp("sv"), "-10.1250,85.0000");  // the order of the search in MicroPython
   line.devices[2].scratchpad[0] ^= 1;  // a disturbed bit
   CHECK_STR(rig.udp("sv"), "85.0000");
   line.devices.erase(line.devices.begin());
