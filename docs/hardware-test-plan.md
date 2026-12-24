@@ -1,0 +1,226 @@
+# Hardware test plan
+
+Nothing in the C/C++ firmware has run on a board yet, and the MicroPython update
+to v1.29.0 has only been built. This plan collects the hardware checks from the
+pull requests into one pass. Tick the boxes and write down what differs; a
+failed step is a useful result.
+
+Parts 1 to 3 test what is on `main`. Parts 4 and 5 test open pull requests and
+can wait. Part 1 is the one that matters most.
+
+Use placeholder values from your own network where the plan says `<ssid>`,
+`<password>` and `<ip>`. Do not paste real ones into issues or pull requests.
+
+## What you need
+
+- A NodeMCU-32S (classic ESP32) and a USB cable.
+- A computer with `esptool` and a serial terminal at 115200 baud.
+- A second device (phone or laptop) that can join a WiFi network.
+- `curl` and `nc` on a computer on the same network as the board.
+- For part 3: an ESP8266 board and an ESP32 board with an I2C device connected.
+
+## Getting the C/C++ firmware
+
+Either download it from CI or build it.
+
+- **From CI:** open the latest green "Firmware build" run on `main` under
+  Actions and download the artifact `nodetest-esp32`. It holds one file,
+  `nodetest-esp32.bin`, with bootloader, partition table and application.
+- **Build it:** see "Building" and "First flash" in
+  [`src/firmware/README.md`](../src/firmware/README.md).
+
+Flash it. Erasing removes whatever is on the board, such as MicroPython:
+
+```sh
+esptool --chip esp32 --port <port> erase-flash
+esptool --chip esp32 --port <port> write-flash 0x0 nodetest-esp32.bin
+```
+
+Hold the BOOT button if flashing does not start. Leave `erase-flash` out on
+later flashes of the same board unless a step asks for it: it also erases the
+stored WiFi credentials, and so does writing the merged file.
+
+## Part 1: C/C++ firmware on a NodeMCU-32S
+
+On the serial console, arguments come after a space (`bv value=true`).
+
+### 1.1 Boot and console
+
+- [ ] The boot log shows `board nodemcu-32s` and that the modules were
+      configured, with no error lines.
+- [ ] `cap` answers a list of commands that includes `ar b0 b1 bv`.
+- [ ] `uname` answers a line starting with `esp32 NodeTest`.
+- [ ] `version` and `sysinfo` answer. Write down the free memory from `sysinfo`:
+      ______
+- [ ] `b1` switches the blue LED on and `b0` switches it off.
+- [ ] `bv` answers `True` after `b1` and `False` after `b0`. (QEMU could not
+      show this.)
+- [ ] `ar` answers a number between 0 and 4095 and the board does **not**
+      reset. (`ar` reset the chip in the emulator, so this is the first
+      command to distrust.)
+- [ ] An unknown command and a very long line give an error answer, not a
+      crash.
+
+### 1.2 Setup network
+
+- [ ] On first boot the console shows the name of the setup network
+      (`nodetest-` and six characters) and its password.
+- [ ] A phone can join it with that password. Try both iOS and Android if you
+      can: the network is WPA2/WPA3 mixed.
+- [ ] After `reset` the password is the same. (On a second board it should be
+      different.)
+- [ ] The setup network closes by itself after 5 minutes without a client.
+      `setup` on the console opens it again.
+
+### 1.3 Joining your network
+
+- [ ] `connect <ssid>:<wrong password>`: the password shows as stars, and `we`
+      answers `wrong password`. The setup network stays usable.
+- [ ] `connect <ssid>:<password>`: `wm` answers `connected` and `wi` answers
+      an address. Write it down: ______
+- [ ] The setup network closes about 10 seconds after the connection.
+- [ ] `wr` answers a signal strength in dBm and `ws` the network name.
+- [ ] Neither the console nor the log ever shows the WiFi password in clear
+      text.
+- [ ] `reset`: the board is back on the same network by itself.
+- [ ] Optional, instead of the console: join the setup network with a computer
+      and send the command there.
+
+      ```sh
+      printf 'connect <ssid>:<password>\r\n' | nc -u -w1 192.168.4.1 9195
+      ```
+
+### 1.4 Servers
+
+From a computer on the same network:
+
+```sh
+ip=<ip>
+printf 'version\r\n' | nc -u -w1 $ip 9195
+printf 'cap\r\nversion\r\nquit\r\n' | nc -w3 $ip 9195
+curl -i http://$ip:8080/version
+curl http://$ip:8080/api/blue_led/on
+curl -i "http://$ip:8080/schema?callback=cb"
+curl -s http://$ip:8080/schema/v2 | python3 -m json.tool
+curl -i http://$ip:8080/nosuch
+printf 'GET /version HTTP/1.1\r\nHost: x\r\n' | nc -w2 $ip 8080
+```
+
+- [ ] UDP on 9195 answers the version.
+- [ ] TCP on 9195 answers `cap` and `version`, and `quit` closes the
+      connection.
+- [ ] `/version` answers 200 with JSON.
+- [ ] `/api/blue_led/on` switches the LED on.
+- [ ] `/schema?callback=cb` answers JSON wrapped in `cb(...)`.
+- [ ] `/schema/v2` is valid JSON that lists `blue_led`, `adc1` and `net`.
+- [ ] `/nosuch` answers 404.
+- [ ] The request without the final empty line is still answered, after about
+      0.2 seconds.
+- [ ] Over the network, `connect` and the `wc` and `wf` commands are refused
+      while the setup network is closed.
+
+### 1.5 Memory under load
+
+```sh
+for i in $(seq 200); do curl -sf -o /dev/null http://$ip:8080/version || echo failed; done
+```
+
+- [ ] No request fails.
+- [ ] `sysinfo` afterwards: free memory is about what it was before, and does
+      not keep falling when the loop is run a second time. Before ______,
+      after ______, after the second run ______
+
+There is no command yet that reports free task stack, so the stack sizes of the
+server (8192 bytes) and network (4096 bytes) tasks stay estimates. A crash with
+a stack overflow message in the log during this part is the thing to look for.
+
+### 1.6 Network going away
+
+- [ ] Router or access point off for 10 minutes, then on: the board
+      reconnects, and no setup network appeared in the meantime.
+- [ ] Power the board up with the router off: the setup network opens after
+      about 30 seconds. Turn the router on: the board connects.
+- [ ] `forget` on the console erases the stored network and opens the setup
+      network.
+
+### 1.7 `die` and `reset`
+
+- [ ] `die` stops the servers (the `curl` commands fail) while the console
+      still answers.
+- [ ] `reset` restarts the board and the servers answer again.
+- [ ] `reset` sent over the network (`printf 'reset\r\n' | nc -u -w1 $ip 9195`)
+      gets an answer before the board restarts.
+
+### 1.8 Existing clients
+
+- [ ] `test/clients/nodetest.py` against the board, as far as the commands it
+      uses exist (only `Led`, `Adc` and `Network` are in this firmware so far).
+- [ ] `src/gui/html5ui/index.html` pointed at the board shows the nodes.
+
+## Part 2: other chips (only if you have the boards)
+
+The `esp32c6` and `esp32s31` images are built in CI (`nodetest-esp32c6`,
+`nodetest-esp32s31`) and have never been started. Their board profiles are
+placeholders, so check the LED and ADC pins in `src/firmware/boards/` against
+the board first.
+
+- [ ] The image boots and the console answers `cap`. On these chips the
+      console may be on the USB-Serial-JTAG port.
+- [ ] 1.1 to 1.4 above. On ESP32-S31 the ADC goes through the calibration
+      driver, and full scale (4095) means 2 V.
+
+## Part 3: MicroPython v1.29.0 (on `main` since pull request 38)
+
+Build the firmware the usual way (`tools/micropython-make.sh` or the release
+workflow); neither has been run end to end after the update, so a build failure
+here is also a result.
+
+- [ ] Flash size of the ESP8266 boards: `esptool --port <port> flash-id` says
+      4MB on both the Lolin and the NodeMCU. (This decides whether they can
+      move to the C/C++ firmware later; 1 MB boards cannot.)
+- [ ] ESP8266 (`NODEMCUESP12E`): boots, joins the network, and answers on
+      UDP/TCP 9195 and HTTP 8080 as before. Write down `gc.mem_free()` after
+      boot: ______
+- [ ] ESP8266 without a stored network: the access point comes up and accepts
+      `connect`.
+- [ ] ESP32 (`NODEMCU32S`): boots and joins the network.
+- [ ] ESP32 I2C: `scan` and `rescan` find the connected devices. MicroPython
+      1.29 on ESP-IDF 5.5.2 uses the new ESP-IDF I2C driver by default, so
+      this is the most likely place for a difference.
+- [ ] `ESP32_MICROWSH_C6`, if you have the board: boots. Its application
+      partition is 96% full.
+
+## Part 4: MicroPython bug fixes (open pull requests 34 and 35)
+
+These need firmware built from the pull request branches, so they can wait
+until the pull requests are reviewed.
+
+- [ ] ESP8266 and ESP32: HTTP requests, and TCP connect, command, disconnect a
+      few times, while watching free memory.
+- [ ] One bad datagram does not stop the device:
+      `printf '\377\r\n' | nc -u -w1 <ip> 9195`, then a normal `version`
+      command still answers. On `main` this is expected to stop the server
+      loop.
+- [ ] DS18x20: a normal reading, and `timeout` with the sensor unplugged.
+- [ ] Pull request 35: `curl http://<ip>:8080/schema` returns complete JSON on
+      an ESP8266 and on an ESP32.
+
+## Part 5: web UI and hub (open pull requests 44 and 45)
+
+So far these have only run against a simulated device. With the board from
+part 1 on the network, start the hub as described in `src/hub/README.md` on the
+pull request branch, with the board's address in its device list.
+
+- [ ] The hub lists the board, and its page shows the LED switch, the ADC
+      value and the network status.
+- [ ] The switch turns the LED on the board on and off.
+- [ ] Unplug the board: the page says the device does not answer. Plug it in:
+      the page recovers by itself.
+- [ ] The page is usable on a phone.
+
+## What to report back
+
+- Which boxes failed, with the console output around the failure.
+- The memory numbers from 1.1, 1.5 and part 3.
+- The whole boot log of the first boot in part 1, with the setup password
+  removed.
