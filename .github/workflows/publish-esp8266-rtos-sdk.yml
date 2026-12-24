@@ -1,0 +1,57 @@
+name: Publish esp8266-rtos-sdk (C/C++ firmware) image
+
+# The version is in tools/build-ports/esp8266-rtos/Dockerfile, as a commit of the SDK. A change of commit needs a new
+# tag here and in the workflows that use the image.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/publish-esp8266-rtos-sdk.yml"
+      - "tools/build-ports/esp8266-rtos/**"
+
+permissions: {}
+
+concurrency:
+  group: publish-esp8266-rtos-sdk
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/hwinther/lanot/esp8266-rtos-sdk:3.4-57350732
+
+jobs:
+  publish-docker-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the docker image
+        run: docker build tools/build-ports/esp8266-rtos -t "$IMAGE"
+
+      # The tag names the commit, so it must not get out of step with the Dockerfile.
+      - name: Check the commit and build an example
+        run: |
+          docker run --rm -e "TAG=$IMAGE" "$IMAGE" bash -ec '
+            commit="$(git -C "$IDF_PATH" rev-parse HEAD)"
+            echo "$commit"
+            [[ "$commit" == "${TAG##*-}"* ]]
+            cp -r "$IDF_PATH/examples/get-started/hello_world" /tmp/
+            idf.py -C /tmp/hello_world build
+          '
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # No :latest tag: consumers name the version they build with.
+      - name: Push the docker image
+        run: docker push "$IMAGE"
