@@ -8,6 +8,7 @@ ESP-IDF v6.1.1 firmware for `esp32`, `esp32c6` and `esp32s31`. The plan and the 
 | `components/` | Shared components. ESP-IDF picks up every component placed here. |
 | `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs |
 | `test/` | Host tests, see [Tests](#tests) |
+| `tools/` | `ota_image.py`, which packs and signs images for updates |
 | `boards/` | Board profiles: which GPIO a logical pin is on, see [boards/README.md](boards/README.md) |
 
 ## Building
@@ -96,6 +97,15 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
    printf 'cap\r\nwm\r\nquit\r\n' | nc -w3 $ip 9195
    ```
 5. Type `reset`. The board should be back at the same address by itself.
+
+## Updating over the network
+
+The build also writes `build/<target>/lanot-nodetest-<target>.ota.bin`. Put it on a web server with HTTPS and a publicly
+issued certificate, and set `url` under `[Ota ota]` in `devices/nodetest/nodetest.conf` before the first flash. The
+command `ota` then fetches it; `om`, `op` and `oe` tell how it goes. See
+[prometheus_ota](components/prometheus_ota/README.md) for what is checked, and how to sign images.
+
+`reset_enabled = false` in the same file turns off `reset` and `die`, on the serial console too.
 
 ## Tests
 

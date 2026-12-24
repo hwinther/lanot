@@ -1,0 +1,118 @@
+/*
+ * The command `ota`, and the module "Ota" with the option `url`.
+ *
+ * No command takes a URL or anything else that decides what is installed: commands are not authenticated.
+ */
+#include <string.h>
+
+#include "lanot/lanot_ota.h"
+
+static void start(lanot_reply_t *reply) {
+    switch (lanot_ota_start()) {
+        case LANOT_OTA_STARTED: lanot_reply_str(reply, "Update started"); return;
+        case LANOT_OTA_NO_SOURCE: lanot_reply_str(reply, "No update source configured"); return;
+        case LANOT_OTA_BUSY: lanot_reply_str(reply, "An update is running already"); return;
+        case LANOT_OTA_ON_TRIAL: lanot_reply_str(reply, "The running image is still on trial"); return;
+        case LANOT_OTA_TOO_SOON: lanot_reply_str(reply, "Too soon after the last attempt"); return;
+        case LANOT_OTA_FAILED: break;
+    }
+    lanot_reply_str(reply, "Out of memory");
+}
+
+static bool ota_command(void *ctx, const char *command, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)ctx;
+    (void)args;
+    if (strcmp(command, "ota") != 0) {
+        return false;
+    }
+    start(reply);
+    return true;
+}
+
+static const char *state_name(lanot_ota_state_t state) {
+    switch (state) {
+        case LANOT_OTA_IDLE: return "idle";
+        case LANOT_OTA_CONNECTING: return "connecting";
+        case LANOT_OTA_DOWNLOADING: return "downloading";
+        case LANOT_OTA_VERIFYING: return "verifying";
+        case LANOT_OTA_RESTARTING: return "restarting";
+    }
+    return "unknown";
+}
+
+static lanot_err_t ota_start(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    start(reply);
+    return LANOT_OK;
+}
+
+static lanot_err_t ota_mode(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_ota_status_t status;
+    lanot_ota_get_status(&status);
+    lanot_reply_str(reply, state_name(status.state));
+    return LANOT_OK;
+}
+
+static lanot_err_t ota_progress(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_ota_status_t status;
+    lanot_ota_get_status(&status);
+    lanot_reply_int(reply, status.percent);
+    return LANOT_OK;
+}
+
+static lanot_err_t ota_error(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_ota_status_t status;
+    lanot_ota_get_status(&status);
+    lanot_reply_str(reply, status.error[0] != '\0' ? status.error : "none");
+    return LANOT_OK;
+}
+
+/* None before the source has offered one. */
+static lanot_err_t ota_version(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_ota_status_t status;
+    lanot_ota_get_status(&status);
+    if (status.version[0] != '\0') {
+        lanot_reply_str(reply, status.version);
+    }
+    return LANOT_OK;
+}
+
+static const lanot_command_t ota_commands[] = {
+    {"start", "s", true, ota_start, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
+    {"mode", "m", true, ota_mode, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"progress", "p", true, ota_progress, LANOT_READ, LANOT_TYPE_INT, "%", NULL},
+    {"error", "e", true, ota_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"version", "v", true, ota_version, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    LANOT_COMMAND_END,
+};
+
+static lanot_err_t ota_probe(const lanot_config_t *cfg, lanot_node_t *parent);
+
+static const lanot_module_t ota_module = {
+    "Ota", 1, LANOT_ABI_VERSION, ota_probe, NULL, ota_commands,
+};
+
+static lanot_err_t ota_probe(const lanot_config_t *cfg, lanot_node_t *parent) {
+    const char *url = lanot_config_str(cfg, "url");
+    if (url != NULL) {
+        const lanot_err_t err = lanot_ota_set_source(url);
+        if (err != LANOT_OK) {
+            return err;
+        }
+    }
+    return lanot_node_create(parent, &ota_module, lanot_config_name(cfg), lanot_config_prefix(cfg), NULL, NULL);
+}
+
+lanot_err_t lanot_ota_register(void) {
+    const lanot_err_t err = lanot_module_register(&ota_module);
+    return err == LANOT_OK ? lanot_custom_command_register(ota_command, NULL) : err;
+}

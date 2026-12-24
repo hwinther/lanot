@@ -7,6 +7,7 @@
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "lanot/lanot_net.h"
+#include "lanot/lanot_ota.h"
 #include "nvs_flash.h"
 #include "prometheus/config.hpp"
 #include "prometheus/dispatcher.hpp"
@@ -57,6 +58,7 @@ static void start_core(Device &device)
     prometheus::core_init(&device.platform, &device.hal);
     ESP_ERROR_CHECK(lanot_register_builtin_modules());
     ESP_ERROR_CHECK(lanot_net_register());
+    ESP_ERROR_CHECK(lanot_ota_register());
 
     prometheus::ConfigError error = {};
     if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
@@ -66,6 +68,14 @@ static void start_core(Device &device)
     }
     if (device.config.parse(lanot_device_conf, strlen(lanot_device_conf), &error) != LANOT_OK) {
         log_config_error("device configuration", error);
+    }
+    const char *reset_enabled = device.config.get("reset_enabled");
+    if (reset_enabled != nullptr) {
+        bool enabled = false; /* also when the value makes no sense: whoever wrote it wanted a limit */
+        if (!prometheus::parse_bool(reset_enabled, &enabled)) {
+            ESP_LOGE(TAG, "reset_enabled is neither true nor false, taking it as false");
+        }
+        device.dispatcher.set_reset_enabled(enabled);
     }
     /* Logs each module that does not start. No lock needed, no other task uses the core yet. */
     device.modules.load(device.config, device.board);

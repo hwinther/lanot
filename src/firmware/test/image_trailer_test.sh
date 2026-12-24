@@ -1,0 +1,48 @@
+#!/bin/sh
+# Packs and signs files with tools/ota_image.py and openssl, the way the documentation says, and has
+# image_trailer_test check them. The keys exist for the duration of this test.
+set -eu
+test_program=$1
+tool=$2
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+
+ota_image() { python3 "$tool" "$@"; }
+must_fail() {
+    if "$@" 2>error.txt; then
+        echo "should have failed: $*"
+        exit 1
+    fi
+    if grep Traceback error.txt; then exit 1; fi
+}
+
+# An image starts with 0xe9 and has a length that is a multiple of 16
+{ printf '\351'; head -c 4111 /dev/urandom; } >app.bin
+head -c 1001 /dev/urandom >module.bin
+for key in one two; do
+    openssl ecparam -name prime256v1 -genkey -noout -out "$key.pem"
+    openssl ec -in "$key.pem" -pubout -out "$key.pub.pem" 2>/dev/null
+    ota_image public-key "$key.pub.pem" >"$key.hex" 2>/dev/null
+done
+
+ota_image pack app.bin unsigned.ota
+ota_image pack --type module module.bin module.ota
+# Signing something that is packed already replaces the trailer
+ota_image prepare unsigned.ota one.pub.pem to_sign
+openssl dgst -sha256 -sign one.pem -out signature to_sign
+ota_image attach app.bin to_sign signature signed.ota
+ota_image prepare --type module module.bin two.pub.pem to_sign_module
+openssl dgst -sha256 -sign two.pem -out signature_module to_sign_module
+ota_image attach module.bin to_sign_module signature_module module_signed.ota
+for file in unsigned.ota module.ota signed.ota module_signed.ota; do ota_image show "$file" >/dev/null; done
+
+must_fail ota_image pack module.bin out.ota             # not an app
+must_fail ota_image prepare app.bin one.pem out         # never takes a private key
+must_fail ota_image attach module.bin to_sign signature out.ota
+must_fail ota_image attach app.bin to_sign to_sign out.ota
+must_fail ota_image show app.bin
+{ cat unsigned.ota | head -c 100; printf X; tail -c +102 unsigned.ota; } >changed.ota
+must_fail ota_image show changed.ota
+
+"$test_program" "$dir"

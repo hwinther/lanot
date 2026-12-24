@@ -1,9 +1,9 @@
 # C/C++ firmware plan
 
-Status: track A and phases 1 to 4 are done, and `nodetest` runs the core, WiFi
+Status: track A and phases 1 to 5 are done, and `nodetest` runs the core, WiFi
 and the servers. Bug fixes to the MicroPython framework are in review (#34 and
 #35). Next: the first flash of a NodeMCU-32S, see `src/firmware/README.md`, then
-the rest of phase 5 (OTA over TLS). Nothing has run on real hardware yet. Last
+phase 6. Nothing has run on real hardware yet. Last
 updated 2026-12-24.
 
 This document records the plan for a C/C++ version of the `prometheus`
@@ -76,7 +76,7 @@ src/firmware/
     prometheus_net/      WiFi STA/AP, provisioning, NVS configuration
     prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080
     prometheus_drivers/  one file per driver, written against a small bus interface
-    prometheus_ota/      keeping or giving up a new image; OTA over TLS to come
+    prometheus_ota/      OTA over TLS, image format with signatures, keeping or giving up a new image
   boards/                board profiles (logical pin names to GPIOs)
   devices/nodetest/      main/, sdkconfig.defaults, partitions.csv
   test/                  host tests of the core, the servers and the configuration files
@@ -186,6 +186,11 @@ MicroPython device is the reference the C/C++ version is compared against.
   tightened once the hub proxies calls (see track G).
 - The signature format for OTA images and modules has an algorithm field from
   the start, so signing can be turned on or changed later without a new format.
+- Done. The server is checked against the ESP-IDF certificate bundle, signing
+  is implemented and off, and no command accepts a URL. Details, limits and the
+  commands for the owner are in `components/prometheus_ota/README.md` and
+  `FORMAT.md`. None of the removed commands exist in the C/C++ code, and a host
+  test checks that they get no answer.
 
 **6. Drivers for nodetest**
 - Built in: `Led`, `Digital`, `Adc`.
@@ -380,6 +385,8 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 
 ## Open items
 
+- Where devices fetch updates from: `url` in `nodetest.conf` is not set yet.
+- When to start signing releases, and with which key.
 - Pin map for the first breadboard setup (needed in phase 6).
 - Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules
   (LittleFS), 48 KiB NVS, partition table at `0x10000`. To be confirmed

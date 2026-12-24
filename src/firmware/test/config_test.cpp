@@ -9,6 +9,7 @@
 #include "check.hpp"
 #include "fakes.hpp"
 #include "lanot/lanot_net.h"
+#include "prometheus_ota/update_rules.hpp"
 
 // The module "Network" is real, what is behind it is not.
 lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
@@ -18,6 +19,13 @@ lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
 lanot_err_t lanot_net_set_credentials(const char*, const char*) { return LANOT_OK; }
 lanot_err_t lanot_net_forget(void) { return LANOT_OK; }
 lanot_err_t lanot_net_open_setup(void) { return LANOT_OK; }
+// Nor behind the module "Ota", except the check of the URL.
+lanot_err_t lanot_ota_set_source(const char* url) {
+  char out[prometheus::ota::kMaxSourceUrl];
+  return prometheus::ota::make_source_url(url, "esp32s31", out) ? LANOT_OK : LANOT_ERR_INVALID_ARG;
+}
+lanot_ota_start_t lanot_ota_start(void) { return LANOT_OTA_NO_SOURCE; }
+void lanot_ota_get_status(lanot_ota_status_t* status) { *status = {}; }
 
 namespace {
 
@@ -58,6 +66,8 @@ void test_device(const ConfFile& file, const std::vector<ConfFile>& boards) {
   const char* name = config.get("device");
   CHECK_STR(name != nullptr ? name : "", file.path.parent_path().filename().string());
   CHECK(config.module_count() > 0);
+  bool reset_enabled = false;
+  if (config.get("reset_enabled") != nullptr) CHECK(parse_bool(config.get("reset_enabled"), &reset_enabled));
 
   for (const ConfFile& board_file : boards) {
     static BoardProfile board;
@@ -92,6 +102,7 @@ int main(int argc, char** argv) {
   const fs::path firmware = argv[1];
   lanot_register_builtin_modules();
   CHECK_EQ(lanot_net_register(), LANOT_OK);
+  CHECK_EQ(lanot_ota_register(), LANOT_OK);
 
   const std::vector<ConfFile> boards = conf_files(firmware / "boards");
   CHECK(!boards.empty());

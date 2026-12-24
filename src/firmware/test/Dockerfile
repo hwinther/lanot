@@ -5,7 +5,7 @@
 # The build fails if a test fails.
 FROM debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS tools
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends cmake g++ make python3 \
+    && apt-get install -y --no-install-recommends cmake g++ libssl-dev make openssl python3 \
     && rm -rf /var/lib/apt/lists/*
 
 FROM tools AS test
@@ -26,6 +26,7 @@ COPY src/firmware/components/prometheus_ota src/firmware/components/prometheus_o
 COPY src/firmware/boards src/firmware/boards
 COPY src/firmware/devices src/firmware/devices
 COPY src/firmware/test src/firmware/test
+COPY src/firmware/tools src/firmware/tools
 RUN cmake -S src/firmware/test -B /build/release -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /build/release -j"$(nproc)" \
     && ctest --test-dir /build/release --verbose
