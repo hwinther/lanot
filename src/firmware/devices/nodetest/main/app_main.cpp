@@ -32,6 +32,13 @@ extern const char lanot_device_conf[] asm("_binary_lanot_device_conf_start");
 
 static const char *TAG = "lanot";
 
+/* ESP32-C6 only gets built-in modules, so its partition table has no place for others. */
+#if CONFIG_IDF_TARGET_ESP32C6
+static constexpr bool kHasModulesPartition = false;
+#else
+static constexpr bool kHasModulesPartition = true;
+#endif
+
 static void log_partition(const esp_partition_t *partition)
 {
     ESP_LOGI(TAG, "partition %s at 0x%" PRIx32 ", %" PRIu32 " KiB", partition->label, partition->address,
@@ -196,8 +203,10 @@ extern "C" void app_main(void)
         esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_LITTLEFS, "modules");
     if (modules != nullptr) {
         log_partition(modules);
-    } else {
-        ESP_LOGE(TAG, "no modules partition, the flashed partition table does not match this firmware");
+    }
+    if ((modules != nullptr) != kHasModulesPartition) {
+        ESP_LOGE(TAG, "%s modules partition, the flashed partition table does not match this firmware",
+                 kHasModulesPartition ? "no" : "unexpected");
     }
 
     static Device device;
