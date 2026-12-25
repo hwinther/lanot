@@ -9,7 +9,8 @@ tried, and no emulator has them. Every figure for power on this page is an estim
 [hardware test plan](hardware-test-plan.md) is for that.
 
 It comes from `src/devices/esp32c6-room-sensor`, a C project of its own. The messages are the same, `<room>_<source>_<state>`,
-so a node can take the place of a MicroPython `esp32-room-*` device without a change to the bridge.
+so a node can take the place of a MicroPython `esp32-room-*` device without a change to the bridge. New is `<room>_firmware_<version>`
+with each heartbeat.
 
 ## Why a device of its own
 
@@ -20,9 +21,9 @@ program, `devices/room-sensor`, and not a mode of `nodetest`.
 | Shared with the always-on nodes | Only in the battery node | Not in it |
 |---|---|---|
 | Format of the configuration and the board profiles, and the parsers (`prometheus_core`) | `prometheus_battery`: what to do at a wake-up, and the state machines of the sensors | Servers on UDP, TCP and HTTP, web page |
-| Pins, I2C, log and version (`prometheus_platform_idf`) | `LowPowerHal`: deep sleep, wake-up pins, battery voltage, ESP-NOW | Joining a network, setup network |
-| HDC1080 driver (`prometheus_drivers`) | A check that a configuration can work, since a node that sleeps cannot be asked | Commands, console, updates over the network |
-| Partition table of ESP32-C6 | | |
+| Pins, I2C, log and version (`prometheus_platform_idf`) | `LowPowerHal`: deep sleep, wake-up pins, battery voltage, ESP-NOW | Setup network |
+| HDC1080 driver (`prometheus_drivers`) | A check that a configuration can work, since a node that sleeps cannot be asked | Commands, console |
+| Partition table of ESP32-C6, joining a network (`prometheus_net`), fetching an update (`prometheus_ota`) | `NodeUpdater`: when to stay awake for an update, and whether to keep it | |
 
 `LowPowerHal` is an interface beside the `Hal` of the core, not a part of it. The always-on images, ESP8266 included, would
 otherwise have to implement functions that they never call.
@@ -37,7 +38,7 @@ The [README of the component](../src/firmware/components/prometheus_battery/READ
   short wake-ups without it.
 - **The first message that does not arrive ends the attempt**, and the next one comes after 60 seconds, then 120, and so on up to the
   heartbeat interval. A bridge without power does not empty the battery.
-- **No WiFi association.** ESP-NOW sends one frame and gets one acknowledgement. The calibration of the radio is stored in NVS and
+- **No WiFi association**, except for an update. ESP-NOW sends one frame and gets one acknowledgement. The calibration of the radio is stored in NVS and
   not repeated.
 - **Battery and climate are measured before the radio starts**, once per heartbeat.
 - **A short start.** The bootloader is silent and does not check the image again after a sleep. The ROM is told to be
@@ -79,45 +80,228 @@ plugging in USB**, or hold BOOT and tap RESET, then flash:
 esptool --chip esp32c6 --port <port> write-flash 0x0 room-sensor.bin
 ```
 
-This also puts back the state of a new node, as any reset does. On `room-sensor-01a` it is the same with a 3.3 V serial adapter
+This also puts back the state of a new node, as any reset does, and erases what is stored on it: the file covers all of the flash up to
+the end of the image. On `room-sensor-01a` it is the same with a 3.3 V serial adapter
 on J2.
 
 To see the log, set `awake = 5000` in the configuration. The node then stays awake for five seconds before each sleep with the full log
 on, which is time enough for a terminal that reconnects by itself, such as `idf.py monitor`. Set it back for use on a battery.
 
-## Proposal: setting up and updating a node that sleeps
+## Updating a node that sleeps
 
-A node has no servers and no network, so nobody can send it a new configuration or a new image. Today both are done over USB: the
-configuration is compiled in, one image for each node. That is enough for the first nodes. It gets tedious with ten of them on the
-walls. These are the ways out. All figures are estimates, except the sizes of the images.
+Nobody can reach a node that sleeps, so it asks. With each heartbeat it reports its version and asks the bridge whether an update
+waits. If the answer says so, it stays awake, joins WiFi, installs the image with `prometheus_ota` and restarts. The new image is kept
+when the bridge has answered it, and given up otherwise.
 
-Sizes: `room-sensor` is 794 KiB and `nodetest` for ESP32-C6 is 1149 KiB, without the web page. A slot has 1984 KiB.
+**Status:** the node's side is built, tested on a computer against a made-up bridge, and compiled. The listening, ESP-NOW receive,
+the change from ESP-NOW to WiFi and the download have not run on a chip. **No bridge can answer yet**, so until the
+[next step](#the-bridge) nothing is updated. All figures for energy and time are estimates.
 
-| | A. USB only, as now | B. Setup firmware in the other slot | C. Setup mode in the same image | D. The bridge says that an update waits |
-|---|---|---|---|---|
-| How | Open the node, connect a cable | Hold the button while connecting the battery: the node changes to the other slot, which has the normal always-on firmware with its setup network and page | Hold the button while connecting the battery: the same program starts the setup network, page and updates instead of the sensors | With each heartbeat, the node listens for an answer from the bridge. If it says so, the node joins WiFi and fetches the image |
-| Power at a normal wake-up | None | None: the button is only looked at after power-on | Close to none: code in flash is not loaded, and the part that is copied to memory is 120 kB in both images today. To be measured | The radio listens for 20 to 50 ms more per heartbeat, about 0.05 mAh a day, 3 % of the budget |
-| Power when used | None | About 100 mA while it is open, 8 mAh for five minutes | The same | 1 to 2 mAh for each update |
-| Flash | None | The whole other slot | About 400 to 450 KiB more in each slot, so about 1250 KiB of 1984 | The same as C, since it needs WiFi and the download as well |
-| Going back after a bad update | USB | The setup firmware is always there, but nothing goes back by itself | The bootloader goes back, as on the always-on nodes | As C |
-| Work | None | Small: change slot, and read the configuration from NVS. The setup firmware itself can only be updated over USB | Medium: the two programs have to share `sdkconfig` and one image | Large: also the bridge, which was not to change, WiFi credentials on every node, and an answer that is authenticated. Anyone nearby could otherwise make the nodes drain their batteries |
+### On the air
 
-**Recommendation: C, in three steps, and A until then.**
+ESP-NOW, text, at most 250 bytes. After the sensor values of a heartbeat come two more messages:
 
-1. The node reads its configuration from NVS, and uses the one that is compiled in when there is none. One image then fits every node
-   with the same board, and the one from CI becomes usable. The configuration can be written over USB.
-2. Setup mode: with the button held at power-on, the node opens the setup network with a page for the room, the bridge and
-   the sensors. It closes after five minutes and the node goes to sleep, so a node that ends up there by accident does not empty its
-   battery.
-3. Updates in setup mode, with `prometheus_ota` as it is, into the other slot. The new image is kept when the bridge has
-   acknowledged a message from it. Two things to mind: a change of slot has to end in a restart and not in a sleep, because the
-   bootloader does not look at the slots again after a sleep, and a sleep while the image is on trial must not count as a failure.
+```
+office_firmware_v1.2.3
+lanot1 ask office xiao-esp32c6 v1.2.3 00112233445566778899aabbccddeeff 2dfb97eebedf882350296e4587adc9a66dde4a5e10148de9a2eb9f77eb95fd9f
+```
 
-Why not B: it saves the work of joining the programs, but leaves two images to keep in step and one that is never updated. D is worth a
-new look when C is in use and walking around with a ladder is still too much. It builds on C.
+The bridge answers one of these, at once:
 
-On a XIAO, the button is the one on `switch0`. The BOOT button does not work for this: held at power-on, it stops the chip in the
-ROM. A node without a button needs another sign, for example a magnet at the door contact within ten seconds after power-on.
+```
+lanot1 none 00e991c592b9a1326bf9ce963bf3a765fc9d705911d0813937ae8c115441935f
+lanot1 update v1.3.0 f8d1654b716818bd0e7e4f0cdb482122e3e86d53b4dfd83058a20aa7741fa4a1
+```
+
+- `ask <room> <board> <version> <nonce> <mac>`. The nonce is 16 random bytes in hex, new for each question. Characters in the
+  version and the board other than letters, digits, `.`, `+` and `-` are sent as `-`.
+- The MAC is HMAC-SHA-256 with the [device key](command-authentication.md#the-key) over these strings, each written as
+  `<length in bytes>:<bytes>,`. The node ID is the MAC address of the node in hex, which the bridge has as the sender:
+
+  | | Signed |
+  |---|---|
+  | `ask` | `lanot1-node`, `ask`, node ID, room, board, version, nonce |
+  | `none` | `lanot1-node`, `none`, node ID, nonce |
+  | `update` | `lanot1-node`, `update`, node ID, nonce, version that waits |
+
+  The examples have the test key of [command-authentication.md](command-authentication.md#examples) and the node ID
+  `a0b1c2d3e4f5`.
+- **The MicroPython bridge keeps working.** It publishes the first message as one more sensor, `firmware`, so the versions are in MQTT
+  today. The second has no underscore, so it is an "unknown message format" there: printed and forgotten.
+- **A node only asks if it could update:** it has `[Ota]`, a key, and a public key for images or `allow_unsigned_images`.
+  Otherwise there is no question and no listening.
+- **The window is 50 ms** (`listen`), from the acknowledgement of the question to the first valid answer. The bridge needs a few
+  milliseconds: two HMACs and one frame, from a table in its memory. The rest is for its access point, whose traffic uses the same
+  radio. It is too short to ask the hub each time. A false message does not end the window, and does not make it longer.
+- A missing answer is no failure of the heartbeat, unless the image is on trial.
+
+### States
+
+```mermaid
+stateDiagram-v2
+    Asleep --> Send: pin or timer
+    Send --> Asleep: no heartbeat due, or not delivered
+    Send --> Listen: heartbeat delivered
+    Listen --> Asleep: no answer, "none", or not allowed now
+    Listen --> Join: "update", attempt stored
+    Join --> Asleep: 20 s, or no network stored
+    Join --> Download: has an address
+    Download --> Asleep: refused, failed, or 3 minutes
+    Download --> Trial: restart
+    Trial --> Asleep: answered, confirmed
+    Trial --> OldImage: 6 attempts without an answer, or any reset
+    OldImage --> Asleep
+```
+
+| Kept in | What | When it is lost |
+|---|---|---|
+| RTC memory | On trial or not, attempts to reach the bridge on trial, time of the last reset and of the last attempt to update | At every reset |
+| NVS `lanot_node/update` | The version that was last tried, and how often in a row | Cleared when an image is confirmed |
+| NVS `lanot_node/conf`, `lanot_auth/key`, `lanot_net/station` | Configuration, key, WiFi network | Only by flashing over USB |
+| `otadata` | Which slot starts, and whether it is on trial. Belongs to the bootloader | |
+
+The attempt is stored **before** the radio changes to WiFi. A power cut at any point leaves the old image or a confirmed new one, and
+counts as an attempt. Only after confirming can the stored attempt be wrong; it then has the running version, and is ignored.
+
+### Who may keep a node awake
+
+Whoever has its key. Without that, anyone in range could empty the battery.
+
+- **The answer is signed for this question.** The nonce makes a recorded answer worthless, the node ID one for another node. No
+  counter is needed, so nothing is written to flash. It is the key and the HMAC of the
+  [signed commands](command-authentication.md), with another first string, so neither can pass for the other. A battery node takes no
+  commands, so whoever has its key can announce updates to it and nothing else.
+- **The question is signed too.** It costs less than a millisecond, and the bridge can then trust the version.
+- **One attempt a day** (`pause`), whatever the bridge says. After a failure the same version waits 1, 2, 4 and up to 32 days; another
+  version waits one day. After a reset the pause starts again, since the clock may have as well.
+- **Not below 3.6 V** (`min_battery`), measured in the same heartbeat before the radio starts. A battery that cannot be measured
+  counts as low. `[Ota]` without `[Battery]` is refused, unless `min_battery = 0`. This is no attempt, so a new battery helps at once.
+- **An attempt ends:** 20 s for joining, 3 minutes for the download, one more for checking it.
+
+What stays possible: jamming, which no signature stops, and messages that keep the receiver busy within the 50 ms.
+
+### WiFi or ESP-NOW for the image
+
+**WiFi, with the TLS update that the always-on nodes have.** The image is 1,079 kB with it, and was 813 kB without.
+
+| | WiFi and TLS | ESP-NOW from the bridge |
+|---|---|---|
+| Time | 3 s to join, 3 s for TLS, 1,079 kB at 50 kB/s = 22 s, 5 s to check and restart: **about 30 s** | 813 kB in pieces of 230 = 3,530 frames of about 3.5 ms at 1 Mbit/s: **12 s at best**, two to five times that with losses, flash and a bridge that shares its radio |
+| Energy at 0.1 A | 30 s = **0.8 mAh** | 0.3 mAh at best, likely 0.7 to 1.7 mAh |
+| On the node | A network name and password, 270 kB of flash | A protocol of our own: order, repetition, resuming |
+| On the bridge | A few lines | The same protocol, and a place for the image. Two slots fill the 4 MB of an ESP32-C6 |
+| Tried | The always-on nodes use it, in an emulator so far | No |
+
+The energy is about the same, so the code decides. ESP-NOW 2.0 has frames of 1,470 bytes, which would help, but not with the code.
+
+The price is a **WiFi password on every node**, readable by whoever takes one from the wall, as on the always-on nodes. A network of
+their own for such devices limits that. The node joins networks with WPA2 or WPA3.
+
+**How the password gets there:** for now over USB, see [below](#preparing-a-node). Later from the page of the setup mode. Without one the
+node works as before, and an update that waits costs it 2 seconds of radio per attempt.
+
+### Which images are accepted
+
+- **Signed ones.** Decision: a battery node asks for updates only if its firmware has a
+  [public key](../src/firmware/components/prometheus_ota/README.md#signing) to check them with. TLS protects the way from the server, not
+  the server. A false image that reports as usual would be confirmed, and undoing that takes a ladder and a cable for each node.
+  `allow_unsigned_images = true` turns the rule off, for the workbench and until there is a key.
+- **For this board.** The [board check](../src/firmware/components/prometheus_ota/README.md#updating) refuses others. It matters
+  more here: GPIO3 measures the battery on one board and powers the antenna switch on the other. The check comes after the
+  download, so a wrong file costs one attempt a day at most, then fewer. With `{board}` in the `url` it does not happen.
+- **For `room-sensor`** and different from the running one. An older version is accepted, to undo a release.
+- The URL comes from the configuration, never from the bridge.
+
+**One image fits every node of a board.** The image from CI has only an example configuration. An image like that uses the one stored
+in NVS, and a node with a configuration built in stores it before it updates. So no address and no room name has to be published.
+
+### Keeping the new image
+
+- **Confirmed by a signed answer** to its first complete heartbeat, normally a second after the restart. An acknowledgement of the radio
+  would prove sending only. The answer also proves receiving and the key, so **an image is kept only if it can ask for the next one**.
+  That it can join WiFi is not tested, see [open points](#open-points).
+- **Six attempts:** at once and after 1, 2, 4, 8 and 16 more minutes, 31 in all. Then the node goes back by itself. Deep sleep in between
+  does not count as a restart: the bootloader goes straight back to the image that slept.
+- **Any reset on trial goes back at once**, a crash or a power cut too. That is the bootloader. So an image that crashes gets one
+  start, not three.
+- **The bridge is away for a day right after an update:** the old image is back after half an hour and works as always. The next attempt
+  is a day later. It costs one more download. Waiting longer would keep an image that cannot send for as long.
+- **A crash loop** ends with the first crash. After it, as after every crash, the radio stays off for a minute, and the version waits a
+  day.
+
+### The bridge
+
+**Recommendation: a module of the C++ firmware on a mains node.** The MicroPython bridge handles one message at
+a time and waits for Node-RED and MQTT in between, so a question right after the sensor values would wait behind them. HMAC, keys and a list of versions would be
+new code in the part that is to be replaced. The C++ firmware has the keys in NVS, the HMAC and signed commands already. As the next PR:
+
+- Receive ESP-NOW beside the WiFi connection, and pass `<room>_<source>_<state>` on as today.
+- Keep a table: node ID, key, wanted version. The keys are entered on its console. Check the question, answer from the table.
+- Report each node to the hub: ID, room, board, version, battery, when it was last heard, and what it was last answered.
+- One signed command to set the wanted version of a node.
+
+**The hub** compares the version of each node with the published one for its board and sets the wanted version. It needs no keys. A node
+that keeps its version after `update` has refused or failed; the reason is only in its log. Two bridges for one node do not work, since it
+has one address.
+
+### What it costs
+
+For comparison: 40 uA asleep, and 1.8 mAh a day in all. Receiving takes 78 mA and sending at 1 Mbit/s 354 mA, from the
+[data sheet](https://documentation.espressif.com/esp32-c6_datasheet_en.pdf), 48 heartbeats a day.
+
+| | Each | A day | Of 1.8 mAh |
+|---|---|---|---|
+| Version, 1 ms sending | 354 mA x 1 ms = 0.1 uAh | 5 uAh | 0.3 % |
+| Question, 2 ms sending | 354 mA x 2 ms = 0.2 uAh | 9 uAh | 0.5 % |
+| Listening, answer after 10 ms | 78 mA x 10 ms = 0.2 uAh | 10 uAh | 0.6 % |
+| Listening, no answer, 50 ms | 78 mA x 50 ms = 1.1 uAh | 52 uAh | 2.9 % |
+| **With a bridge that answers** | 0.5 uAh | **24 uAh** | **1.4 %** |
+| **With a bridge that does not** | 1.4 uAh | **67 uAh** | **3.7 %** |
+
+| | At 0.1 A | |
+|---|---|---|
+| An update that works | 30 s | 0.8 mAh, half a day |
+| The network is not there | 20 s | 0.6 mAh |
+| The most that one attempt can take | 20 + 240 s | 7.2 mAh, four days |
+| On trial without a bridge | 6 searches over all channels, 3 s each at most | 0.5 mAh |
+
+That is why the bridge answers `none` too: it shortens the window. At a wake-up, 0.5 kB more is copied to memory than before.
+
+### Preparing a node
+
+The key is made as in [command-authentication.md](command-authentication.md#the-key), a new one for each node. With the name of the network in
+the first line of a file and the password in the second, all outside the repository:
+
+```sh
+src/firmware/tools/node_nvs.py --conf office.conf --key-file office.key --wifi-file wifi.txt /somewhere/office-nvs.bin
+esptool --chip esp32c6 --port <port> write-flash 0x0 room-sensor.bin
+esptool --chip esp32c6 --port <port> write-flash 0x11000 /somewhere/office-nvs.bin
+```
+
+In this order, since the first file erases what is stored. The tool needs a Python package that is in the image that builds the firmware,
+see [the README there](../src/firmware/README.md#a-battery-node). Delete `office-nvs.bin` afterwards: the password is readable in it.
+
+### Next steps
+
+1. The [bridge](#the-bridge) in the C++ firmware. Until then the node's side only costs, so leave `[Ota]` off.
+2. **Setup mode:** with the button on `switch0` held at power-on, the node opens the setup network with a page for the room, the bridge, the
+   sensors, the key and the WiFi network, and closes it after five minutes. It stores the same things in the same places as `node_nvs.py`.
+   It needs the servers and the setup network in the image, about 200 kB more. On a XIAO the BOOT button does not work for this: held
+   at power-on, it stops the chip in the ROM. A node without a button needs another sign, for example a magnet at the door contact.
+3. The hub, with the version of each node and a button for updates.
+
+### Open points
+
+- **Should a new image also have to join WiFi before it is kept?** One that cannot is updated over USB only. Joining costs 0.1 mAh once. The
+  risk is to go back because the access point is off in that minute.
+- **The reason why an update failed** could go into the next question.
+- **Wi-Fi 6.** With Target Wake Time a station agrees with its access point when to be awake, and stays associated in between, so a node
+  could be reached without a bridge. It needs an access point that supports iTWT, and works as a station only
+  ([example in ESP-IDF](https://github.com/espressif/esp-idf/tree/master/examples/wifi/itwt)). The example lists modem sleep as supported and
+  light sleep as planned. Deep sleep
+  [ends the connection](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/api-guides/low-power-mode/low-power-mode-wifi.html). For
+  ordinary light sleep with a connection the same guide has 172 uA on average at best, four times what this node takes asleep.
+  No figure for TWT was found, so whether it can compete is not known. There is no such access point here now.
 
 ## What is missing
 

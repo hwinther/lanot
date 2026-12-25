@@ -3,6 +3,8 @@ set(prometheus_battery_sources
     src/battery_config.cpp
     src/battery_node.cpp
     src/climate.cpp
+    src/node_protocol.cpp
+    src/node_updater.cpp
     src/sensor_logic.c)
 
 if(COMMAND idf_component_register)
@@ -11,10 +13,11 @@ if(COMMAND idf_component_register)
     idf_build_get_property(target IDF_TARGET)
     if(target STREQUAL "esp32c6")
         idf_component_register(
-            SRCS ${prometheus_battery_sources} src/low_power_idf.cpp
+            SRCS ${prometheus_battery_sources} src/low_power_idf.cpp src/node_update_idf.cpp
             INCLUDE_DIRS include
             REQUIRES prometheus_core prometheus_drivers
-            PRIV_REQUIRES esp_adc esp_driver_gpio esp_event esp_hw_support esp_netif esp_system esp_wifi freertos log nvs_flash)
+            PRIV_REQUIRES app_update esp_adc esp_driver_gpio esp_event esp_hw_support esp_netif esp_system esp_timer
+                          esp_wifi freertos log nvs_flash prometheus_net prometheus_ota prometheus_platform_idf)
     else()
         idf_component_register(
             SRCS ${prometheus_battery_sources}

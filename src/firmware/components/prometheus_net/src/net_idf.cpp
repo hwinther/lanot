@@ -89,7 +89,7 @@ class MutexGuard {
 class Network final : public Radio {
  public:
   explicit Network(const lanot_net_config_t& config)
-      : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config)) {
+      : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config), config.station_only) {
     make_hostname(config.device_name, status_.hostname);
     uint8_t mac[6] = {};
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
@@ -170,8 +170,11 @@ esp_err_t Network::init() {
   const esp_err_t loop = esp_event_loop_create_default();
   if (loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) return loop;  // the application may have made it
   station_netif_ = esp_netif_create_default_wifi_sta();
+  if (station_netif_ == nullptr) return ESP_ERR_NO_MEM;
+#if CONFIG_ESP_WIFI_SOFTAP_SUPPORT  // off in firmware that is always station_only
   setup_netif_ = esp_netif_create_default_wifi_ap();
-  if (station_netif_ == nullptr || setup_netif_ == nullptr) return ESP_ERR_NO_MEM;
+  if (setup_netif_ == nullptr) return ESP_ERR_NO_MEM;
+#endif
   ESP_RETURN_ON_ERROR(esp_netif_set_hostname(station_netif_, status_.hostname), kTag, "hostname");
 
   // The driver gets the credentials from here every time and must not keep a copy in flash.

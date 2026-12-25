@@ -11,4 +11,7 @@ namespace prometheus {
 // as long as the device has no key.
 void start_auth(Dispatcher& dispatcher, const DeviceConfig& config);
 
+// The key on its own, for a device without a dispatcher. False when there is none or it cannot be read.
+bool load_device_key(uint8_t (&key)[kDeviceKeySize]);
+
 }  // namespace prometheus

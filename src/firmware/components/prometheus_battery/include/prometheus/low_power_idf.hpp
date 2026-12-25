@@ -22,6 +22,12 @@ class IdfLowPowerHal final : public LowPowerHal {
   lanot_err_t radio_start(const uint8_t bridge[kBridgeAddressSize], uint8_t channel) override;
   lanot_err_t radio_set_channel(uint8_t channel) override;
   bool radio_send(const char* data, size_t length) override;
+  lanot_err_t radio_listen() override;
+  size_t radio_receive(char* data, size_t size, int64_t until_us) override;
+  void random(uint8_t* data, size_t size) override;
+
+  // Ends ESP-NOW and gives the radio back, for joining a network. No other radio function may be called after it.
+  void radio_stop();
 
   [[noreturn]] void deep_sleep(const SleepPlan& plan) override;
 
