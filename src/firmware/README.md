@@ -8,6 +8,7 @@ with 4 MB of flash, which shares the components. The plan and the decisions behi
 |---|---|
 | `components/` | Shared components. ESP-IDF picks up every component placed here. |
 | `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs. Files with `esp32c6` in the name are for that chip only |
+| `devices/room-sensor/` | A sensor node for ESP32-C6 that sleeps on a battery, see [docs/battery-node.md](../../docs/battery-node.md) |
 | `esp8266/` | The project for ESP8266: build, flash, limits and what is missing, see [esp8266/README.md](esp8266/README.md) |
 | `test/` | Host tests, see [Tests](#tests) |
 | `tools/` | `ota_image.py`, which packs and signs images for updates |
@@ -29,6 +30,25 @@ docker run --rm -v "$PWD:/lanot" -w /lanot/src/firmware \
 `-DLANOT_DEVICE=<name>` selects another device than `nodetest`, and `-DLANOT_BOARD=<name>` another board profile than
 the default one of the chip. After changing `sdkconfig.defaults`, delete the build folder: ESP-IDF only applies the
 defaults when `sdkconfig` does not exist yet.
+
+### A battery node
+
+`room-sensor` is a device of its own, for `esp32c6` only, with an image for each node. Copy the example for the board from
+[`devices/room-sensor/`](devices/room-sensor/) to a file of yours, set the room and the address of the bridge, and build with
+that. The board is `xiao-esp32c6` or `room-sensor-01a`:
+
+```sh
+board=xiao-esp32c6
+conf=/absolute/path/to/office.conf
+docker run --rm -v "$PWD:/lanot" -v "$conf:/node.conf:ro" -w /lanot/src/firmware \
+  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
+  ghcr.io/hwinther/lanot/esp-idf-6:6.1.1 \
+  idf.py -B "build/room-sensor-$board" -DSDKCONFIG="build/room-sensor-$board/sdkconfig" -DIDF_TARGET=esp32c6 \
+  -DLANOT_DEVICE=room-sensor -DLANOT_BOARD="$board" -DLANOT_CONF=/node.conf build merge-bin -o room-sensor.bin
+```
+
+The keys are in [prometheus_battery](components/prometheus_battery/README.md#configuration). Flashing a board that sleeps is in
+[docs/battery-node.md](../../docs/battery-node.md#flashing-a-node-that-sleeps).
 
 ### Flash layout
 

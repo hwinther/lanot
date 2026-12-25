@@ -24,7 +24,6 @@ extern const lanot_module_t lanot_ccs811_module;
 extern const lanot_module_t lanot_dht11_module;
 extern const lanot_module_t lanot_dht22_module;
 extern const lanot_module_t lanot_ds1307_module;
-extern const lanot_module_t lanot_hdc1080_module;
 extern const lanot_module_t lanot_max7219_module;
 extern const lanot_module_t lanot_nano_module;
 extern const lanot_module_t lanot_neopixel_module;

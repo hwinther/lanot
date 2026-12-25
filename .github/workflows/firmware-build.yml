@@ -105,6 +105,53 @@ jobs:
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
             "$IMAGE" idf.py -B "build/$TARGET" -DLANOT_WEB_UI=OFF build
 
+  # Nodes that sleep on a battery, see docs/battery-node.md. No web UI: they have no servers.
+  build-battery:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [xiao-esp32c6, room-sensor-01a]
+    env:
+      IMAGE: ghcr.io/hwinther/lanot/esp-idf-6:6.1.1
+      BOARD: ${{ matrix.board }}
+    steps:
+      # Full history, because the version in the firmware comes from git describe.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
+            "$IMAGE" \
+            idf.py -B "build/room-sensor-$BOARD" -DSDKCONFIG="build/room-sensor-$BOARD/sdkconfig" -DIDF_TARGET=esp32c6 \
+            -DLANOT_DEVICE=room-sensor -DLANOT_BOARD="$BOARD" \
+            build merge-bin -o "room-sensor-$BOARD.bin"
+
+      # With the example configuration, which has no address of a bridge: it starts and says so. See docs/battery-node.md
+      - name: Upload the firmware image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: room-sensor-${{ matrix.board }}
+          path: src/firmware/build/room-sensor-${{ matrix.board }}/room-sensor-${{ matrix.board }}.bin
+          if-no-files-found: error
+          retention-days: 30
+
   build-esp8266:
     needs: changes
     if: needs.changes.outputs.build == 'true'
@@ -187,7 +234,7 @@ jobs:
         run: docker build --progress plain -f src/firmware/test/lx106/Dockerfile .
 
   firmware-build:
-    needs: [changes, build, build-esp8266]
+    needs: [changes, build, build-battery, build-esp8266]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -197,12 +244,13 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           WANTED: ${{ needs.changes.outputs.build }}
           BUILD: ${{ needs.build.result }}
+          BUILD_BATTERY: ${{ needs.build-battery.result }}
           BUILD_ESP8266: ${{ needs.build-esp8266.result }}
         run: |
-          echo "changes=$CHANGES wanted=$WANTED build=$BUILD build-esp8266=$BUILD_ESP8266"
+          echo "changes=$CHANGES wanted=$WANTED build=$BUILD build-battery=$BUILD_BATTERY build-esp8266=$BUILD_ESP8266"
           [ "$CHANGES" = success ] || exit 1
           if [ "$WANTED" = true ]; then
-            [ "$BUILD" = success ] && [ "$BUILD_ESP8266" = success ]
+            [ "$BUILD" = success ] && [ "$BUILD_BATTERY" = success ] && [ "$BUILD_ESP8266" = success ]
           else
-            [ "$BUILD" = skipped ] && [ "$BUILD_ESP8266" = skipped ]
+            [ "$BUILD" = skipped ] && [ "$BUILD_BATTERY" = skipped ] && [ "$BUILD_ESP8266" = skipped ]
           fi

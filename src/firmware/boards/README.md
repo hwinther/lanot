@@ -11,6 +11,8 @@ and is the file name without `.conf` and the line `board =` in the file, which a
 |---|---|---|
 | `nodemcu-32s` | `esp32` | not tried on a board |
 | `esp32-c6-devkitc-1` | `esp32c6` | placeholder, pins not checked against the board |
+| `xiao-esp32c6` | `esp32c6` | For [battery nodes](../../../docs/battery-node.md) only. Not tried on a board |
+| `room-sensor-01a` | `esp32c6` | For battery nodes only: [`src/pcb/room-sensor-01a`](../../pcb/room-sensor-01a/README.md), which has not been built |
 | `esp32-s31-coreboard` | `esp32s31` | placeholder, pins not checked against the board |
 | `nodemcu-esp12e` | `esp8266` | LED, `adc0` and network tried on a board, the other pins not |
 | `lolin-d1-mini` | `esp8266` | not tried on a board |
@@ -49,5 +51,15 @@ The chip has so few that the MAX7219 shares pins with `ow0` and `np0` on the fir
 names gets an error for the second module; the [ESP8266 README](../esp8266/README.md#choices) lists the choices. The bold
 ones are strapping pins, and what must not be connected to them at reset is in the profile. The carrier board has no pull-ups
 for I2C, 1-Wire or DHT.
+
+Battery nodes have other names, because their sensors have to be on the pins that can wake the chip, GPIO 0 to 7:
+
+| Pin | Used for | `xiao-esp32c6` | `room-sensor-01a` |
+|---|---|---|---|
+| `door0`, `pir0`, `switch0` | The sensors; high is closed, motion, pressed | 0, 1, 2 (D0, D1, D2) | 0, 1, 2 |
+| `battery0` | The battery through a divider | 6, a pad on the back | 3 |
+| `aux0`, `led0` | Not used by the firmware yet | | 4, 5 |
+| `i2c0.sda`, `i2c0.scl` | I2C | 22, 23 (D4, D5) | 6, 7 |
+| `antenna.enable`, `antenna.select` | Both are set low before the radio starts, for the antenna on the board. A profile without them has no antenna switch | 3, 14 | none |
 
 `i2c1.sda` and `i2c1.scl` make a second bus on ESP32 and ESP32-S31. ESP32-C6 has one I2C controller.
