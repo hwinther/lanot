@@ -255,7 +255,7 @@ std::string parse(const std::string& input, size_t step = 0) {
   }
   if (request.state() == HttpRequest::State::kError) return std::to_string(request.error());
   if (request.state() != HttpRequest::State::kDone) return request.between_headers() ? "between" : "more";
-  return "done " + std::string(request.target(), request.target_length()) + " " + input.substr(used);
+  return std::string(request.is_head() ? "head" : "done") + " " + std::string(request.target(), request.target_length()) + " " + input.substr(used);
 }
 
 void test_http_parser() {
@@ -275,7 +275,9 @@ void test_http_parser() {
     CHECK_STR(parse(std::string(line) + "\r\n\r\n"), "400");
   }
   CHECK_STR(parse("POST / HTTP/1.1\r\n\r\n"), "405");
-  CHECK_STR(parse("HEAD / HTTP/1.1\r\n\r\n"), "405");
+  CHECK_STR(parse("HEAD /a HTTP/1.1\r\n\r\n"), "head a ");
+  CHECK_STR(parse("HEADS / HTTP/1.1\r\n\r\n"), "405");
+  CHECK_STR(parse("head / HTTP/1.1\r\n\r\n"), "405");
   CHECK_STR(parse("GETS / HTTP/1.1\r\n\r\n"), "405");
   CHECK_STR(parse("GET / HTTP/2.0\r\n\r\n"), "505");
 
@@ -286,6 +288,24 @@ void test_http_parser() {
   const std::string headers(kMaxRequestHeaders - 4, 'h');
   CHECK_STR(parse("GET / HTTP/1.1\r\n:" + headers + "\r\n\r\n"), "431");
   CHECK_STR(parse("GET / HTTP/1.1\r\n" + headers + "\r\n\r\n"), "done  ");
+}
+
+void test_http_condition() {
+  const auto condition = [](const std::string& headers) {
+    HttpRequest request;
+    const std::string input = "GET / HTTP/1.1\r\n" + headers + "\r\n";
+    CHECK_EQ(request.consume(input.data(), input.size()), input.size());
+    CHECK(request.state() == HttpRequest::State::kDone);
+    return std::string(request.condition());
+  };
+  CHECK_STR(condition(""), "");
+  CHECK_STR(condition("Host: x\r\nAccept: */*\r\n"), "");
+  CHECK_STR(condition("Host: x\r\nIf-None-Match: \"a\"\r\nAccept: */*\r\n"), "If-None-Match: \"a\"");
+  CHECK_STR(condition("if-none-match:W/\"a\"\r\n"), "if-none-match:W/\"a\"");
+  CHECK_STR(condition("If-None-Match: 1\r\nIf-None-Match: 2\r\n"), "If-None-Match: 1");
+  CHECK_STR(condition("If-None-Match\r\nX-If-None-Match: 1\r\nIf-Match: 1\r\n"), "");
+  CHECK_STR(condition("A: " + std::string(100, 'a') + "\r\nIf-None-Match: " + std::string(100, 'b') + "\r\n"),
+            "If-None-Match: " + std::string(47 - 15, 'b'));
 }
 
 void test_http() {
@@ -726,6 +746,93 @@ void test_cross_origin() {
   CHECK_EQ(g_silent_calls, 1);
 }
 
+// Bytes of every kind, several times the buffer, that end as a gzip file does
+std::vector<unsigned char> test_page() {
+  std::vector<unsigned char> page(5 * kMaxReply + 123);
+  for (size_t i = 0; i < page.size(); ++i) page[i] = static_cast<unsigned char>(i * 7 + i / 256);
+  const unsigned char trailer[] = {0x01, 0x23, 0xab, 0xcd, 0x00, 0xff, 0x10, 0x00};
+  std::copy(std::begin(trailer), std::end(trailer), page.end() - 8);
+  return page;
+}
+
+void test_page_requests() {
+  const std::vector<unsigned char> page = test_page();
+  const std::string bytes(page.begin(), page.end());
+  ServerOptions options = loopback_options();
+  options.page = {page.data(), page.size()};
+  options.http_response_timeout = 5000;
+  Rig rig(options);
+  NetworkServer& server = rig.server;
+  const auto request = [&](const std::string& line, const std::string& headers = "") {
+    return http_request(server, line + " HTTP/1.1\r\nHost: x\r\n" + headers + "\r\n");
+  };
+  const auto head = [&](const std::string& status) {
+    return "HTTP/1.1 " + status + "\r\nServer: ps-1.2.3\r\nContent-Type: text/html; charset=utf-8\r\n"
+           "Content-Encoding: gzip\r\nCache-Control: no-cache\r\nETag: \"0123abcd00ff1000\"\r\nContent-Length: " +
+           std::to_string(page.size()) + "\r\n\r\n";
+  };
+
+  for (const char* target : {"/", "/index.html", "/?x=1", "/index.html?callback=cb", "/?%zz"}) {
+    CHECK(request(std::string("GET ") + target) == head("200 OK") + bytes);
+  }
+  CHECK_STR(request("HEAD /"), head("200 OK"));
+
+  // only the same page saves sending it
+  const std::string same = "\"0123abcd00ff1000\"\r\n";
+  CHECK_STR(request("GET /", "If-None-Match: " + same), head("304 Not Modified"));
+  CHECK_STR(request("GET /index.html", "if-none-match: W/" + same), head("304 Not Modified"));
+  CHECK_STR(request("HEAD /", "If-None-Match: " + same), head("304 Not Modified"));
+  for (const char* other : {"If-None-Match: \"0123abcd00ff1001\"\r\n", "If-None-Match:\r\n",
+                            "If-Match: \"0123abcd00ff1000\"\r\n", "If-None-Match: 0123abcd00ff1000\r\n"}) {
+    CHECK(request("GET /", other) == head("200 OK") + bytes);
+  }
+
+  // everything else answers as without a page
+  for (const char* target : {"index.htm", "index.html/", "INDEX.HTML", "/", "api/", "hub/v1/devices", "%69ndex.html"}) {
+    CHECK_STR(http_result(http_get(server, target)), "404 ");
+  }
+  CHECK_STR(http_result(http_get(server, "version")), "200 {\"value\": \"1.2.3/4.5.6\"}");
+  CHECK_STR(http_result(request("POST /")), "405 ");
+  g_silent_calls = 0;
+  for (const char* target : {"/api/silent", "/favicon.ico", "/schema", "/nosuch"}) {
+    CHECK_STR(http_result(request(std::string("HEAD ") + target)), "405 ");
+  }
+  CHECK_EQ(g_silent_calls, 0);
+
+  // a slow reader gets it in small pieces, and a change in the node tree meanwhile does not matter
+  {
+    TestClient slow(SOCK_STREAM, server.http_port(), 1024);
+    slow.send("GET / HTTP/1.1\r\n\r\n");
+    std::string response;
+    Node extra("Rig", kRoot);
+    const int64_t end = test_ms() + 10000;
+    for (int round = 0; !slow.closed() && test_ms() < end; ++round) {
+      if (round == 5) CHECK_EQ(rig.root.register_child("x", "extra", extra), LANOT_OK);
+      CHECK(server.run_once(0));
+      response += slow.read(100);
+    }
+    CHECK(response == head("200 OK") + bytes);
+  }
+
+  // the longest version that is shown still leaves room for the head
+  platform.system.server_version = "0123456789012345678901234567890123456789";
+  CHECK(request("GET /", "If-None-Match: " + same).find("ps-01234567890123456789012345678901\r\n") != std::string::npos);
+  platform.system = FakePlatform().system;
+}
+
+// The answers of an image that was built without the page
+void test_no_page() {
+  ServerOptions options = loopback_options();
+  const unsigned char byte = 0;
+  for (const size_t size : {size_t{0}, sizeof byte}) {
+    options.page = {size == 0 ? nullptr : &byte, size};
+    Rig rig(options);
+    CHECK_STR(http_result(http_get(rig.server, "")), "404 ");
+    CHECK_STR(http_result(http_get(rig.server, "index.html")), "404 ");
+    CHECK_STR(http_result(http_request(rig.server, "HEAD / HTTP/1.1\r\n\r\n")), "405 ");
+  }
+}
+
 void test_lifecycle() {
   // nothing runs before start()
   Node root("Rig", kRoot);
@@ -897,6 +1004,7 @@ int main() {
   test_tcp_limits();
   test_tcp_slow_reader();
   test_http_parser();
+  test_http_condition();
   test_http();
   test_http_limits();
   test_tcp_per_address();
@@ -908,6 +1016,8 @@ int main() {
   test_schemas();
   test_interrupted_schema();
   test_cross_origin();
+  test_page_requests();
+  test_no_page();
   test_lifecycle();
   test_run();
   test_out_of_sockets();

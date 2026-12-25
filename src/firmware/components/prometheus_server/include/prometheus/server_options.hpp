@@ -1,8 +1,15 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace prometheus {
+
+// The web UI in src/ui, as gzipped HTML. The bytes must stay where they are; they may be in flash.
+struct WebPage {
+  const unsigned char* data = nullptr;
+  size_t size = 0;
+};
 
 struct ServerOptions {
   // 0 lets the system pick a port, a negative number leaves the server out.
@@ -16,6 +23,9 @@ struct ServerOptions {
   // the Python version, because html5ui needs it. When off, a request with `callback` gets 403 and does not
   // run. This does not stop a page from sending a GET whose answer it cannot read.
   bool cross_origin = true;
+
+  // Served at / and /index.html. Without one these are unknown URLs, 404. embedded_page() has the one in the image.
+  WebPage page;
 
   // All in milliseconds.
   uint32_t http_request_timeout = 5000;    // from connect to a complete request

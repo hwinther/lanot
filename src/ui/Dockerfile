@@ -38,6 +38,7 @@ COPY --from=build /ui/dist/ /
 # A device without hardware, on port 8080
 FROM scratch AS sim
 COPY --from=sim-build /build/device_sim /device_sim
+COPY --from=build /ui/dist/index.html.gz /index.html.gz
 USER 65532
 EXPOSE 8080
-ENTRYPOINT ["/device_sim"]
+ENTRYPOINT ["/device_sim", "--page", "/index.html.gz"]

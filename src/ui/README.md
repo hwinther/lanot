@@ -10,8 +10,7 @@ One page that shows a device and controls it. It is drawn in the browser from th
 
 The page asks for `hub/v1/devices` first. A device answers 404, and then the page talks to the device itself.
 
-The firmware does not serve the page yet; that is a later step in
-[the plan](../../docs/cpp-firmware-plan.md#track-g-web-ui-and-hub).
+[The firmware README](../firmware/README.md#the-web-ui) tells how the page gets into a device.
 
 ## Building
 
@@ -39,7 +38,8 @@ node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the si
 
 They serve `dist/index.html` at <http://localhost:5173/>; run `npm run build` after a change.
 
-The simulator is the firmware's own node tree and HTTP server, built for Linux with made-up hardware (`dev/sim`):
+The simulator is the firmware's own node tree and HTTP server, built for Linux with made-up hardware (`dev/sim`). It
+serves the page too, as a device does:
 
 ```sh
 docker build --target sim -t lanot-device-sim -f src/ui/Dockerfile .

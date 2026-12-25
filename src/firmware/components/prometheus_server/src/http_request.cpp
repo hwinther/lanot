@@ -1,5 +1,8 @@
 #include "prometheus/http_request.hpp"
 
+#include <strings.h>
+
+#include <algorithm>
 #include <cstring>
 
 namespace prometheus {
@@ -8,6 +11,7 @@ void HttpRequest::reset() {
   state_ = State::kLine;
   error_ = 0;
   length_ = target_ = target_length_ = header_bytes_ = line_length_ = 0;
+  is_head_ = has_condition_ = false;
 }
 
 void HttpRequest::parse_line() {
@@ -23,12 +27,20 @@ void HttpRequest::parse_line() {
   const char* version = target_end + 1;
   if (end - version != 8 || memcmp(version, "HTTP/", 5) != 0) return fail(400);
   if (memcmp(version + 5, "1.", 2) != 0) return fail(505);
-  if (space - line_ != 3 || memcmp(line_, "GET", 3) != 0) return fail(405);
+  is_head_ = space - line_ == 4 && memcmp(line_, "HEAD", 4) == 0;
+  if (!is_head_ && (space - line_ != 3 || memcmp(line_, "GET", 3) != 0)) return fail(405);
   if (*target != '/') return fail(400);
 
   target_ = static_cast<size_t>(target + 1 - line_);
   target_length_ = static_cast<size_t>(target_end - target - 1);
   state_ = State::kHeaders;
+}
+
+void HttpRequest::end_header() {
+  static const char kName[] = "If-None-Match:";
+  if (has_condition_) return;
+  header_[std::min(line_length_, sizeof header_ - 1)] = '\0';
+  has_condition_ = strncasecmp(header_, kName, sizeof kName - 1) == 0;
 }
 
 size_t HttpRequest::consume(const char* data, size_t length) {
@@ -48,9 +60,14 @@ size_t HttpRequest::consume(const char* data, size_t length) {
     if (++header_bytes_ > kMaxRequestHeaders) {
       fail(431);
     } else if (c == '\n') {
-      if (line_length_ == 0) state_ = State::kDone;
+      if (line_length_ == 0) {
+        state_ = State::kDone;
+      } else {
+        end_header();
+      }
       line_length_ = 0;
     } else if (c != '\r') {
+      if (!has_condition_ && line_length_ < sizeof header_ - 1) header_[line_length_] = c;
       ++line_length_;
     }
   }
