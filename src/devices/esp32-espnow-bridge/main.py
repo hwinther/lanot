@@ -127,7 +127,7 @@ while True:
         elif msg == b"init":
             print("Device booted up")
         elif msg.count(b"_") >= 2:
-            # e.g. storage_on_infra
+            # e.g. storage_infra_on: room, source, state
             parts = msg.split(b"_", 2)
             room = parts[0].decode("ascii")
             source = parts[1].decode("ascii")

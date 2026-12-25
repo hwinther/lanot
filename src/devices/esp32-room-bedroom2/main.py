@@ -138,7 +138,7 @@ while True:
 
     if pin_state_infrared.state:
         sensor_activity = True
-        infrared_activity_sender.send(peer, b'storage_on_infra')
+        infrared_activity_sender.send(peer, b'bedroom2_infra_on')
         pin_state_infrared.reset()
 
     if not sensor_activity:
