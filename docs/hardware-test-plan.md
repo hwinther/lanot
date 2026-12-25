@@ -261,6 +261,8 @@ the board first.
 
 - [ ] The image boots and the console answers `cap`. On these chips the
       console may be on the USB-Serial-JTAG port.
+- [ ] ESP32-C6: the boot log shows `partition ota_0 at 0x20000, 1984 KiB`, and
+      no line about a `modules` partition. This chip has a table without it.
 - [ ] 1.1 to 1.4 above. On ESP32-S31 the ADC goes through the calibration
       driver, and full scale (4095) means 2 V.
 

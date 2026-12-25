@@ -1,0 +1,4 @@
+# Settings for ESP32-C6 only, on top of sdkconfig.defaults. ESP-IDF finds this file by its name.
+
+# No modules partition, see docs/cpp-firmware-plan.md
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="devices/nodetest/partitions.esp32c6.csv"
