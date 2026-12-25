@@ -25,17 +25,34 @@ bool all_zero(const uint8_t* data, size_t length) {
 
 size_t padded(size_t length) { return (length + 15) & ~static_cast<size_t>(15); }
 
-// `header` gets the bytes that are signed.
-ImageError read_parts(ImageReader& file, size_t file_length, Trailer& trailer, uint8_t (&header)[kTrailerHeaderSize]) {
-  if (file_length < kMinTrailerSize) return ImageError::kNoTrailer;
+size_t header_size(uint8_t format) {
+  return format == kNamedTrailerVersion ? kMaxTrailerHeaderSize : kTrailerHeaderSize;
+}
+
+// Printable text with nothing but zeros behind it, at least one of them.
+bool read_name(const uint8_t* field, char (&out)[kTrailerNameSize]) {
+  size_t length = 0;
+  while (length < kTrailerNameSize && field[length] > ' ' && field[length] < 0x7F) ++length;
+  if (length == 0 || length == kTrailerNameSize || !all_zero(field + length, kTrailerNameSize - length)) return false;
+  memcpy(out, field, kTrailerNameSize);
+  return true;
+}
+
+// The first header_size(format) bytes of `header` get what is signed.
+ImageError read_parts(ImageReader& file, size_t file_length, uint8_t format, Trailer& trailer,
+                      uint8_t (&header)[kMaxTrailerHeaderSize]) {
+  trailer = {};
+  const size_t signed_size = header_size(format);
+  const size_t min_size = signed_size + kTrailerFooterSize;
+  if (file_length < min_size) return ImageError::kNoTrailer;
   uint8_t footer[kTrailerFooterSize];
   if (!file.read(file_length - sizeof footer, footer, sizeof footer)) return ImageError::kRead;
   if (memcmp(footer + 12, kEndMagic, sizeof kEndMagic) != 0) return ImageError::kNoTrailer;
   const size_t length = get32(footer);
-  if (length < kMinTrailerSize || length > file_length || !all_zero(footer + 4, 8)) return ImageError::kFormat;
+  if (length < min_size || length > file_length || !all_zero(footer + 4, 8)) return ImageError::kFormat;
 
-  if (!file.read(file_length - length, header, sizeof header)) return ImageError::kRead;
-  if (memcmp(header, kMagic, sizeof kMagic) != 0 || header[8] != kTrailerVersion) return ImageError::kFormat;
+  if (!file.read(file_length - length, header, signed_size)) return ImageError::kRead;
+  if (memcmp(header, kMagic, sizeof kMagic) != 0 || header[8] != format) return ImageError::kFormat;
   trailer.payload_type = static_cast<PayloadType>(header[9]);
   trailer.algorithm = header[10];
   trailer.payload_length = get32(header + 12);
@@ -44,9 +61,13 @@ ImageError read_parts(ImageReader& file, size_t file_length, Trailer& trailer, u
   trailer.signature_length = get16(header + 56);
   if (header[11] != 0 || !all_zero(header + 58, 6)) return ImageError::kFormat;
   if (trailer.payload_length != file_length - length || trailer.payload_length == 0) return ImageError::kFormat;
-  if (length != kMinTrailerSize + padded(trailer.signature_length)) return ImageError::kFormat;
+  if (length != min_size + padded(trailer.signature_length)) return ImageError::kFormat;
   if (trailer.algorithm == static_cast<uint8_t>(Algorithm::kNone) &&
       (trailer.signature_length != 0 || !all_zero(trailer.key_id, kKeyIdSize))) {
+    return ImageError::kFormat;
+  }
+  if (format == kNamedTrailerVersion && (!read_name(header + kTrailerHeaderSize, trailer.project) ||
+                                         !read_name(header + kTrailerHeaderSize + kTrailerNameSize, trailer.version))) {
     return ImageError::kFormat;
   }
   return ImageError::kNone;
@@ -71,17 +92,17 @@ ImageError check_digest(ImageReader& file, const Trailer& trailer, Crypto& crypt
   return memcmp(digest, trailer.payload_digest, kDigestSize) == 0 ? ImageError::kNone : ImageError::kDigest;
 }
 
-ImageError check_signature(ImageReader& file, const Trailer& trailer, const uint8_t (&header)[kTrailerHeaderSize],
-                           const PublicKeys& keys, Crypto& crypto) {
+ImageError check_signature(ImageReader& file, const Trailer& trailer, const uint8_t (&header)[kMaxTrailerHeaderSize],
+                           uint8_t format, const PublicKeys& keys, Crypto& crypto) {
   if (!keys.valid()) return ImageError::kUnknownKey;
   if (trailer.algorithm == static_cast<uint8_t>(Algorithm::kNone)) return ImageError::kNotSigned;
   if (trailer.algorithm != static_cast<uint8_t>(Algorithm::kEcdsaP256Sha256)) return ImageError::kAlgorithm;
   if (trailer.signature_length != kP256SignatureSize) return ImageError::kFormat;
 
   uint8_t signature[kP256SignatureSize];
-  if (!file.read(trailer.payload_length + kTrailerHeaderSize, signature, sizeof signature)) return ImageError::kRead;
+  if (!file.read(trailer.payload_length + header_size(format), signature, sizeof signature)) return ImageError::kRead;
   uint8_t signed_digest[kDigestSize];
-  if (!sha256(crypto, header, sizeof header, signed_digest)) return ImageError::kCrypto;
+  if (!sha256(crypto, header, header_size(format), signed_digest)) return ImageError::kCrypto;
 
   for (size_t i = 0; i < keys.size(); ++i) {
     uint8_t key[kP256KeySize];
@@ -113,20 +134,29 @@ const char* describe(ImageError error) {
   return "unknown error";
 }
 
-ImageError read_trailer(ImageReader& file, size_t file_length, Trailer& trailer) {
-  uint8_t header[kTrailerHeaderSize];
-  return read_parts(file, file_length, trailer, header);
+ImageError read_trailer(ImageReader& file, size_t file_length, Trailer& trailer, uint8_t format) {
+  uint8_t header[kMaxTrailerHeaderSize];
+  return read_parts(file, file_length, format, trailer, header);
+}
+
+ImageError verify_trailer(ImageReader& file, size_t file_length, PayloadType expected, const PublicKeys& keys,
+                          Crypto& crypto, uint8_t format, Trailer& trailer) {
+  uint8_t header[kMaxTrailerHeaderSize];
+  const ImageError error = read_parts(file, file_length, format, trailer, header);
+  if (error != ImageError::kNone) return error;
+  if (trailer.payload_type != expected) return ImageError::kPayloadType;
+  return check_signature(file, trailer, header, format, keys, crypto);
 }
 
 ImageError verify_image(ImageReader& file, size_t file_length, PayloadType expected, const PublicKeys& keys,
-                        Crypto& crypto) {
+                        Crypto& crypto, uint8_t format) {
   Trailer trailer;
-  uint8_t header[kTrailerHeaderSize];
-  ImageError error = read_parts(file, file_length, trailer, header);
+  uint8_t header[kMaxTrailerHeaderSize];
+  ImageError error = read_parts(file, file_length, format, trailer, header);
   if (error != ImageError::kNone) return error;
   if (trailer.payload_type != expected) return ImageError::kPayloadType;
   if (keys.size() != 0 || !keys.valid()) {
-    error = check_signature(file, trailer, header, keys, crypto);
+    error = check_signature(file, trailer, header, format, keys, crypto);
     if (error != ImageError::kNone) return error;
   }
   return check_digest(file, trailer, crypto);

@@ -35,7 +35,8 @@ C/C++ version is at the same level.
 | ESP8266 | A C/C++ port for boards with 4 MB flash has started as a separate track (D); boards with 1 MB stay on MicroPython. See the [findings](esp8266-port-findings.md). |
 | ADC range | 0 to 4095 on every chip. ESP8266 measures 10 bits, which are scaled up: steps of about 4, no extra resolution. MicroPython answers 0 to 1024 there, so clients see larger values after a board is moved over. |
 | MicroPython | The fork is updated to v1.29.0 and its build image to ESP-IDF v5.5.2 (the version that release recommends). It keeps its own build image; released MicroPython does not support ESP-IDF 6 yet. |
-| TLS | OTA and module downloads go over TLS. HTTP/JSON, UDP and TCP stay plaintext for now. |
+| TLS | OTA and module downloads go over TLS, except on ESP8266, see the next row. HTTP/JSON, UDP and TCP stay plaintext for now. |
+| OTA on ESP8266 | A signed image over plain HTTP, without TLS (2026-12-25). 22 kB of memory is free in normal use and 29 kB with the servers stopped, measured on a NodeMCU, and TLS needs 17 kB in one piece plus the handshake. The firmware is not secret; what matters is that a device never runs an image that the owner did not sign. An image without a public key has no OTA. Nothing changes for the other chips. |
 | Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch. Long-term goal, not required from day one. `esp-pqc` 0.1.0 is marked experimental, replaces ESP-IDF's mbedTLS, and does not list ESP32-S31, so this waits. |
 | Command authentication | Long-term goal: per-device shared key, HMAC over command plus a monotonic counter (HOTP-like, replay-safe). Not required from day one. |
 | Hardware security | Flash encryption, secure boot and related features go in a separate release profile, later. They are irreversible, so they stay off on prototype boards. |
@@ -135,8 +136,9 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - The SDK's default `printf` gives wrong answers, so `CONFIG_NEWLIB_NANO_FORMAT` has to be off.
 - First step: `nodetest` with WiFi, servers and console in [`src/firmware/esp8266`](../src/firmware/esp8266/README.md). It
   has only been built. Part 6 of the [hardware test plan](hardware-test-plan.md) measures free heap on a board.
-- Next, after those numbers: one TLS download on a board, OTA with a rollback of its own, then the buses and drivers. The
-  README of the project lists what each needs.
+- Measured on a board on 2026-12-25: 22 kB free in normal use, 29 kB with the servers stopped. Too tight for TLS, so OTA is a
+  signed image over plain HTTP, with a rollback of its own. Built and tested in an emulator, not yet on a chip.
+- Next: that on a board, and the buses and drivers. The README of the project lists what each needs.
 
 ## Track B phases
 
@@ -192,6 +194,7 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - `reset` and `die` work as today, behind a switch like today's
   `reset_enabled`.
 - OTA fetches firmware over TLS from a URL stored in the device configuration.
+  On ESP8266 it is a signed image over plain HTTP instead, see the decisions.
   An OTA command can only make the device fetch from that source.
 - A new image is confirmed when it is on the network. The exceptions, for a
   device without credentials or with its access point off, are in
@@ -232,11 +235,11 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - Status: done on simulated devices, not on hardware. `LocalEvents` is in
   `components/prometheus_local_events`. The clients run unchanged against the
   real servers in `src/firmware/test/client_test.py` and `html5ui_test.py`.
-- What the generated Python clients cannot read is what they could not read
-  from the MicroPython version either: answers over 10 bytes on TCP, and a
-  DS18x20 on UDP, which takes longer than they wait. One difference: with
-  everything connected, `cap` is longer than the 100 bytes they read, because
-  of the new commands.
+- That showed what the generated Python clients could not read from either
+  version: answers over 10 bytes on TCP, a DS18x20 on UDP, which takes longer
+  than they waited, and `cap` over 100 bytes. The clients now read whole
+  answers. Copies made before that, such as those in
+  `src/devices/esp32-test01`, still have those limits.
 
 **8. Release**
 - `release.yml` builds and publishes the C/C++ firmware next to the
@@ -300,7 +303,7 @@ Caveats:
   becomes critical.
 - If the secure boot signing key is lost, the device can never be updated.
 - None of this exists on ESP8266, where credentials sit readable in flash. Neither does OTA rollback in the
-  bootloader.
+  bootloader; the image does that itself. ESP8266 refuses older versions over the network, but not over USB.
 
 ## Track E: PCB and hardware
 
@@ -434,7 +437,7 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
   a POST. It keeps them out of logs, and other web sites could then be refused;
   it does not encrypt them.
 - Where devices fetch updates from: `url` in `nodetest.conf` is not set yet.
-- When to start signing releases, and with which key.
+- When to start signing releases, and with which key. ESP8266 has no updates over the network before that.
 - Pin map for the first breadboard setup (needed in phase 6).
 - Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules
   (LittleFS), 48 KiB NVS, partition table at `0x10000`. ESP32-C6 has two
@@ -484,5 +487,5 @@ Verified on 2026-12-24:
 
 Not verified:
 - Anything on real hardware.
-- Free heap and TLS on ESP8266.
+- An update over the network on ESP8266.
 - Memory figures for WAMR, `esp-pqc` and loaded modules on our targets.

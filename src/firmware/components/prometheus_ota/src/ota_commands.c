@@ -14,6 +14,7 @@ static void start(lanot_reply_t *reply) {
         case LANOT_OTA_BUSY: lanot_reply_str(reply, "An update is running already"); return;
         case LANOT_OTA_ON_TRIAL: lanot_reply_str(reply, "The running image is still on trial"); return;
         case LANOT_OTA_TOO_SOON: lanot_reply_str(reply, "Too soon after the last attempt"); return;
+        case LANOT_OTA_NO_KEY: lanot_reply_str(reply, "Updates are off, this image has no public key"); return;
         case LANOT_OTA_FAILED: break;
     }
     lanot_reply_str(reply, "Out of memory");

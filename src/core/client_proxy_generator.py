@@ -83,6 +83,8 @@ class UdpTemplate(prometheus.misc.RemoteTemplate):
         self.buffers = dict()
         self.splitChars = b'\n'
         self.endChars = b'\r'
+        self.answer_size = 2050  # a datagram has to be read at once: 2048 is the most that a device answers, and \r\n
+        self.timeout = 2  # seconds. A DS18x20 takes 0.75, and twice that when another client has just asked as well
         # POST_INIT
 
     def send(self, data, **kwargs):
@@ -90,6 +92,7 @@ class UdpTemplate(prometheus.misc.RemoteTemplate):
             args = b''
         else:
             args = prometheus.args_to_bytes(kwargs)
+        self.discard_late_answers()
         self.socket.sendto(data + self.endChars + args + self.splitChars, self.remote_addr)
 
     def try_recv(self, buffersize):
@@ -99,8 +102,15 @@ class UdpTemplate(prometheus.misc.RemoteTemplate):
             # they said i could use OSError here, they lied (cpython/micropython issue, solve it later if necessary)
             return None, None
 
-    def recv_once(self, buffersize=10):
-        data, addr = self.try_recv(buffersize)
+    def discard_late_answers(self):
+        """An answer that came after the timeout would be taken for the answer to the next command"""
+        while self.try_recv(self.answer_size)[0] is not None:
+            pass
+        self.buffers = dict()
+
+    def recv_once(self, buffersize=None):
+        """buffersize is not used, the rest of a datagram would be lost"""
+        data, addr = self.try_recv(self.answer_size)
         if data is None:
             return None
         if addr not in self.buffers:
@@ -111,22 +121,25 @@ class UdpTemplate(prometheus.misc.RemoteTemplate):
             return None
         return bufferpacket.packet
 
-    def recv(self, buffersize=20):
-        return self.recv_timeout(buffersize, 0.5)
+    def recv(self, buffersize=None):
+        return self.recv_timeout(buffersize, self.timeout)
 
     def recv_timeout(self, buffersize, timeout):
         """
         :param buffersize: int
         :param timeout: float
-        :return: str
+        :return: bytes
         """
         timestamp = time.time()
-        while (time.time() - timestamp) < timeout:
-            # logging.debug('try recv: %s' % time.time())
+        data = None
+        while data is None:
+            remaining = timeout - (time.time() - timestamp)
+            if remaining <= 0:
+                break
+            self.socket.settimeout(remaining)
             data = self.recv_once(buffersize)
-            if data is not None:
-                return data
-        return None
+        self.socket.settimeout(0)
+        return data
 
     # cut
 
@@ -139,7 +152,7 @@ class UdpTemplate(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('CLASS_NAME', 'VALUE', str)
     def METHOD_NAME_OUT(self, **kwargs):
         self.send(b'VALUE', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
 
 class TcpTemplate(prometheus.misc.RemoteTemplate):
@@ -149,7 +162,7 @@ class TcpTemplate(prometheus.misc.RemoteTemplate):
         self.bind_host = bind_host
         self.bind_port = bind_port
         self.remote_addr = (remote_host, remote_port)
-        self.buffers = dict()
+        self.received = b''
         self.split_chars = b'\n'
         self.end_chars = b'\r'
         # POST_INIT
@@ -164,6 +177,13 @@ class TcpTemplate(prometheus.misc.RemoteTemplate):
         logging.info('Connecting to %s' % repr(self.remote_addr))
         self.socket.connect(self.remote_addr)
 
+    def close_socket(self):
+        """The next command opens a new connection"""
+        self.received = b''
+        if self.socket is not None:
+            self.socket.close()
+            self.socket = None
+
     def send_once(self, data, args):
         self.socket.send(data + self.end_chars + args + self.split_chars)
 
@@ -177,6 +197,7 @@ class TcpTemplate(prometheus.misc.RemoteTemplate):
         try:
             self.send_once(data, args)
         except prometheus.psocket.socket_error:
+            self.close_socket()
             self.create_socket()
             self.send_once(data, args)
 
@@ -187,17 +208,22 @@ class TcpTemplate(prometheus.misc.RemoteTemplate):
             # they said i could use OSError here, they lied (cpython/micropython issue, solve it later if necessary)
             return None, None
 
-    def recv(self, buffersize=10):
-        data, addr = self.try_recv(buffersize)
-        if data is None:
-            return None
-        if addr not in self.buffers:
-            self.buffers[addr] = prometheus.Buffer(split_chars=self.split_chars, end_chars=self.end_chars)
-        self.buffers[addr].parse(data)
-        bufferpacket = self.buffers[addr].pop()
-        if bufferpacket is None:
-            return None
-        return bufferpacket.packet
+    def recv(self, buffersize=None):
+        """
+        Reads to the end of the answer, however many pieces it comes in. buffersize is not used.
+        Without a whole answer the connection is closed, as the rest would be taken for the answer to the next command.
+        """
+        end = self.end_chars + self.split_chars
+        while self.received.find(end) == -1:
+            data = None
+            if self.socket is not None:
+                data, addr = self.try_recv(500)
+            if not data:
+                self.close_socket()
+                return None
+            self.received += data
+        answer, self.received = self.received.split(end, 1)
+        return answer
 
     # cut
 
@@ -210,7 +236,7 @@ class TcpTemplate(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('CLASS_NAME', 'VALUE', str)
     def METHOD_NAME_OUT(self, **kwargs):
         self.send(b'VALUE', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
 
 class JsonRestTemplate(prometheus.misc.RemoteTemplate):
@@ -255,15 +281,30 @@ class JsonRestTemplate(prometheus.misc.RemoteTemplate):
         except prometheus.psocket.socket_error:
             return None, None
 
-    def recv(self, buffersize=200):
-        data, addr = self.try_recv(buffersize)
+    def is_complete(self, response):
+        if response.find(b'\r\n\r\n') == -1:
+            return False
+        head, body = response.split(b'\r\n\r\n', 1)
+        for line in head.lower().split(b'\r\n'):
+            if line.startswith(b'content-length:'):
+                return len(body) >= int(line.split(b':', 1)[1])
+        return False
+
+    def recv(self, buffersize=None):
+        """Reads until the device closes the connection, or has sent Content-Length bytes. buffersize is not used."""
+        response = b''
+        while not self.is_complete(response):
+            data, addr = self.try_recv(500)
+            if not data:
+                break
+            response += data
 
         self.socket.close()
-        if data is None:
+        if response.find(b'\r\n\r\n') == -1:
             return None
 
-        # print('data: %s' % (repr(data)))
-        head, body = data.split(b'\r\n\r\n', 1)
+        # print('response: %s' % (repr(response)))
+        head, body = response.split(b'\r\n\r\n', 1)
         json_body = json.loads(body)
         # print('json_body = %s' % repr(json_body))
         value = json_body['value']
@@ -285,7 +326,7 @@ class JsonRestTemplate(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('CLASS_NAME', 'DVAL', str)
     def METHOD_NAME_OUT(self, **kwargs):
         self.send(b'VALUE', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
 
 class RsaUdpTemplate(prometheus.misc.RemoteTemplate):
@@ -639,28 +680,37 @@ class PrometheusTemplate(object):
             init_variables.append((key, attribute_class_name))
 
         # generate class template with methods
-        template_class_name = template_class.__name__
-        lines, count = inspect.getsourcelines(template_class)
-        template = list()
-        for line in lines:
-            # logging.debug('line',line,line.find('NAME'))
-            if line.find('cut') != -1:
-                break
-            elif line.find(template_class_name) != -1:
-                template.append(line.replace(template_class_name, generated_class_name))
-            elif len(line.strip()) != 0 and line.strip()[0] == '#':
-                if init_variables is not None and line.find('# POST_INIT') != -1:
-                    # lets add the post init stuff then
-                    post_init = list()
-                    for init_variable in init_variables:
-                        variable_name, class_name = init_variable
-                        post_init.append('        self.%s = %s(self.send, self.recv)' % (variable_name, class_name))
-                        post_init.append('        self.register(%s=self.%s)' % (variable_name, variable_name))
-                    template.append(line.replace('# POST_INIT', '\n' + '\n'.join(post_init)))
-                continue  # ignore these comments so it doesnt get spammy
-            else:
-                template.append(line)
-        return ''.join(template) + '\n'.join(method_templates)
+        post_init = list()
+        for variable_name, class_name in init_variables or ():
+            post_init.append('        self.%s = %s(self.send, self.recv)' % (variable_name, class_name))
+            post_init.append('        self.register(%s=self.%s)' % (variable_name, variable_name))
+        return render_template(template_class, generated_class_name, '\n'.join(post_init)) + '\n'.join(method_templates)
+
+
+def render_template(template_class, class_name, post_init=''):
+    """
+    :param template_class: type[prometheus.Prometheus]
+    :param class_name: str
+    :param post_init: str
+    :return: str
+    """
+    template_class_name = template_class.__name__
+    lines, count = inspect.getsourcelines(template_class)
+    template = list()
+    for line in lines:
+        # logging.debug('line',line,line.find('NAME'))
+        if line.find('# cut') != -1:
+            break
+        elif line.find(template_class_name) != -1:
+            template.append(line.replace(template_class_name, class_name))
+        elif len(line.strip()) != 0 and line.strip()[0] == '#':
+            if post_init and line.find('# POST_INIT') != -1:
+                # lets add the post init stuff then
+                template.append(line.replace('# POST_INIT', '\n' + post_init))
+            continue  # ignore these comments so it doesnt get spammy
+        else:
+            template.append(line)
+    return ''.join(template)
 
 
 class RemapCounter(object):
@@ -805,7 +855,7 @@ def build_client(cls, output_filename, client_template_instances):
     """
     # TODO: dynamically determine imports necesary for this specific module?
 
-    imports = 'import prometheus\n%s%simport time\nimport gc\n' +\
+    imports = 'import prometheus\n%s%simport time\nimport gc\n%s' +\
               'import prometheus.crypto\nimport prometheus.misc\nimport prometheus.psocket\n' \
               'import prometheus.logging as logging\n' +\
               '\ngc.collect()\n\n\n'
@@ -824,18 +874,58 @@ def build_client(cls, output_filename, client_template_instances):
     output_path = os.path.join('..', '..', 'deploy', 'clients', output_filename)
     logging.info('Writing to %s, classes: %s' % (output_path, ', '.join(classes)))
     all_code = '\n'.join(code)[:-1]
-    import_socket, import_machine = '', ''
+    import_socket, import_machine, import_json = '', '', ''
+    if all_code.find('json.') != -1:
+        import_json = 'import json\n'
     if all_code.find('socket.') != -1:
         import_socket = 'import socket\n'
     if all_code.find('machine.') != -1:
         import_machine = 'import machine\n'
-    imports %= import_socket, import_machine
+    imports %= import_socket, import_machine, import_json
     open(output_path, 'w').write(
         '# coding=utf-8\n# generated at %s\n' % datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S') +
         imports + all_code)
 
 
+def refresh_client(source):
+    """
+    Brings the sending and receiving code of a generated file up to date with the templates, and leaves its devices and
+    commands alone. Unlike build_client this does not need the device classes, which may have changed since or only have
+    the devices that are found on the bus.
+    :param source: str
+    :return: str
+    """
+    marker = '(prometheus.misc.RemoteTemplate):\n'
+    children = re.compile(r'^        self\.(?:\w+ = \w+\(self\.send, self\.recv\)|register\(\w+=self\.\w+\))\n',
+                          re.MULTILINE)
+
+    def refresh_class(match):
+        class_name, body = match.groups()
+        for template_class in (UdpTemplate, TcpTemplate, JsonRestTemplate):
+            if class_name.endswith(template_class.__name__.replace('Template', '') + 'Client'):
+                break
+        else:
+            return match.group(0)
+        methods = body.find('    @prometheus.Registry.register(')
+        methods = body[methods:] if methods != -1 else ''
+        methods = re.sub(r'self\.resolve_response\(.*\)\n', 'self.resolve_response(self.recv())\n', methods)
+        post_init = ''.join(children.findall(body))[:-1]
+        return render_template(template_class, class_name, post_init) + methods
+
+    return re.sub(r'^class (\w+)' + re.escape(marker) + r'(.*?)(?=\n# endregion)', refresh_class, source,
+                  flags=re.MULTILINE | re.DOTALL)
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['refresh']:
+        # client_proxy_generator.py refresh ../../deploy/clients/*client.py
+        for client_path in sys.argv[2:]:
+            with open(client_path) as client_file:
+                client_source = client_file.read()
+            with open(client_path, 'w') as client_file:
+                client_file.write(refresh_client(client_source))
+        sys.exit(0)
+
     # to "make" lightcontrol and other things from basic sources
     # folder_import()
 

@@ -168,36 +168,43 @@ The deepest command through the core used 3.2 kB of stack in the emulator (a flo
 the server adds 0.7 kB, and lwIP comes below that, so 6 kB for the server task looks right but has to be checked on a
 board. 8 kB is more than needed.
 
-### With the drivers
+### With the drivers and updates
 
-Built on 2026-12-25 with all drivers and `LocalEvents`, **not run on a board**. Compared to the image without them, both with
-the web UI for the image size:
+Built on 2026-12-25 with all drivers, `LocalEvents` and signed updates, **not run on a board**. Compared to the first step, all
+with the web UI for the image size:
 
-| | Without | With |
-|---|---|---|
-| App image, of a slot of 983,040 | 537,712 | 578,320 |
-| Static data memory | 25,060 | 25,088 |
-| IRAM for code, of 49,152 | 26,427 | 27,579 |
-| Heap with every device connected | | +1,460 |
-| Task `events`, 3,072 of stack | | +3,170 |
-| Free in normal use | 22,040, measured | about 17,400, expected |
-| Lowest | 17,212, measured | about 12,600, expected |
+| | First step | Now, without a public key | With one |
+|---|---|---|---|
+| App image, of a slot of 983,040 | 537,712 | 585,888 | 601,552 |
+| Static data memory | 25,060 | 25,584 | 25,608 |
+| IRAM for code, of 49,152 | 26,427 | 27,579 | 27,583 |
+| Heap with every device connected | | +1,460 | the same |
+| Task `events`, 3,072 of stack | | +3,170 | the same |
+| Free in normal use | 22,040, measured | about 16,900, expected | the same |
+| Lowest | 17,212, measured | about 12,000, expected | the same |
+| Free while the signature of an update is checked, servers running | | | about 5,500, expected |
 
 The limits were set for what `nodetest.esp8266.conf` needs with everything on, and the module `Ota`: 17 sections, 43 commands,
-18 modules and 625 bytes of configuration. `esp8266_limits_test` checks that it fits. The cost is in static memory:
+18 modules and 826 bytes of configuration, 201 of them for the longest address of updates. A public key changes none of
+these. `esp8266_limits_test` checks that it fits. The cost is in static memory:
 
 | Limit | Before | Now | Bytes |
 |---|---|---|---|
 | `LANOT_MAX_KEY`, new. The longest key is 3 characters | 16 | 8 | -384 |
-| `LANOT_MAX_CONFIG_TEXT`. The comments are left out of the image | 1,024 | 768 | -256 |
+| `LANOT_MAX_CONFIG_TEXT`. The comments are left out of the image | 1,024 | 896 | -128 |
 | `LANOT_MAX_CONFIG_OPTIONS` | 64 | 48 | -64 |
 | `LANOT_MAX_NODES`, `LANOT_MAX_MODULES`, with the check for pins used twice | 16, 16 | 18, 20 | about +250 |
 | `LANOT_MAX_COMMANDS`, `LANOT_MAX_REPLY` | 48, 1,088 | the same | 0 |
 
-`cap` has 148 bytes with everything on, and up to 384 with a full command table. Free memory of 17 kB also means that a TLS
-download, estimated at 17 kB in one piece plus the handshake, does not fit next to the drivers.
+`cap` has 148 bytes with everything on, and up to 384 with a full command table. TLS, with 17 kB in one
+piece plus the handshake, would not fit next to the drivers.
 
 ## TLS for OTA
+
+**Decided on 2026-12-25: no TLS on this chip. Updates are signed images over plain HTTP.** With 22 kB free in normal use and
+29 kB with the servers stopped, as measured above, the 17 kB in one piece and the handshake are too tight. How it works and what it
+protects against is in the [README of the project](../src/firmware/esp8266/README.md#updates-over-the-network). The rest
+of this section is what was found before that.
 
 - TLS 1.2 with ECDHE and AES-GCM builds and links with mbedTLS 3.6.3.
 - A TLS record can be 16 kB, and servers like GitHub's decide the size. With `MBEDTLS_DYNAMIC_BUFFER` the buffers only
@@ -209,6 +216,26 @@ download, estimated at 17 kB in one piece plus the handshake, does not fit next 
   has to pin one or a few root certificates in the image. If the server changes to another root, devices with
   only the old one can no longer update over the air. A hub with a stable root avoids that.
 - There is no hardware for AES or SHA of the kind ESP32 has. Expect a handshake of seconds.
+
+## Signed OTA
+
+Found while building it, 2026-12-25. None of it has run on a chip.
+
+- **`esp_ota_get_partition_description()` does not work for ESP8266.** It reads the description at the start of the image, where
+  ESP32 has it. Here it is at the start of the constants, some 430 kB into the image. The trailer therefore has the name and
+  version of its own.
+- **`app_elf_sha256` in that description is always zero**, because the SDK does not have esptool fill it in. Two images
+  cannot be told apart by it.
+- **The bootloader starts the other slot by itself** when the chosen one is damaged, and only looks at a checksum of one
+  byte. A refused image has to be made unbootable, not just left alone.
+- `esp_ota_begin()` erases everything at once. Sector by sector, as the data comes, needs no `esp_ota_*` call but
+  `esp_ota_set_boot_partition()`.
+- The CPU has no atomic read-modify-write instructions, and the SDK no replacement: `std::atomic` works for loading and
+  storing, and `exchange()` or `++` do not link.
+- mbedTLS 2.16 has all that ECDSA needs, and it was in the image already for WPA3. Checking a signature takes 1.9 kB of
+  stack and 4.6 kB of heap, and the whole update 3.4 kB of stack, measured on the emulated CPU with the settings of the
+  firmware. Nothing that came into the image with this uses `pthread_once()`; the cross reference in the link map lists no
+  user of it.
 
 ## What the port consists of
 
@@ -319,7 +346,8 @@ qemu-system-xtensa -M sim -cpu lx106 -m 8M -nographic -monitor none -semihosting
 
 - Anything on hardware: boot, WiFi, free heap, throughput, stability.
 - The servers on ESP8266's lwIP. They compile and link; their tests only ran on Linux.
-- A TLS connection: memory, time, and whether it works with the servers we would use.
+- A TLS connection. No longer needed, see above.
+- An update over the network: the download, writing to flash, changing slots, and going back.
 - Task stack sizes on the device, and how much the IRAM heap helps.
 - Drivers and their timing with WiFi on. The buses are tested against simulated wires, with interrupts at bad moments, and the
   timing of the code itself was only counted in the disassembly.

@@ -9,6 +9,7 @@ set(EXTRA_COMPONENT_DIRS
     "${lanot_components}/prometheus_drivers"
     "${lanot_components}/prometheus_local_events"
     "${lanot_components}/prometheus_net"
+    "${lanot_components}/prometheus_ota"
     "${lanot_components}/prometheus_server")
 # Only what is needed. The SDK builds all of its own components otherwise.
 set(COMPONENTS main bootloader esptool_py partition_table pthread)
@@ -25,7 +26,7 @@ idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_COMMANDS=48" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_KEY=8" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_NODES=18" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_MODULES=20" APPEND)
-idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_CONFIG_TEXT=768" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_CONFIG_TEXT=896" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_CONFIG_OPTIONS=48" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_BOARD_PINS=20" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_TCP_CLIENTS=1" APPEND)

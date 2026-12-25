@@ -1,6 +1,7 @@
 # prometheus_ota
 
-Updates over the network: fetching an image over HTTPS, checking it, and deciding whether to keep it. Part of phase 5 of
+Updates over the network: fetching an image, checking it, and deciding whether to keep it. Over HTTPS on ESP32, ESP32-C6
+and ESP32-S31, which most of this page is about; over plain HTTP with a signature on [ESP8266](#esp8266). Part of phase 5 of
 [the firmware plan](../../../../docs/cpp-firmware-plan.md).
 
 | File | Content |
@@ -12,9 +13,11 @@ Updates over the network: fetching an image over HTTPS, checking it, and decidin
 | `src/image_check.*` | Whether a new image works |
 | `ota_limits.hpp` | Buffer sizes; each can be set with a compile definition |
 | `src/update_idf.cpp`, `src/confirm.cpp` | The only files that need ESP-IDF |
+| `src/signed_update.*`, `src/http_head.*` | ESP8266: fetching a signed image over HTTP |
+| `src/trial.*` | ESP8266: going back to the previous image without the bootloader |
+| `src/update_esp8266.*`, `src/crypto_mbedtls2.hpp` | The only files that need ESP8266_RTOS_SDK |
 
-The rest has no platform dependencies and does not assume a certificate bundle or a bootloader that goes back by itself,
-so a port to a chip without them replaces the last two files. Everything but those is tested in `src/firmware/test`.
+The rest has no platform dependencies and is tested in `src/firmware/test`.
 
 ## Updating
 
@@ -119,3 +122,36 @@ Otherwise it stays on trial for as long as it runs and keeps trying to connect. 
 After going back, `oe` answers `the last update did not work and was undone`, and `ov` the version it was.
 
 The rule is in `image_check.cpp`. `confirm_when_working()` asks it once a second.
+
+## ESP8266
+
+The commands are the same. What is different, because there is no memory for TLS and no rollback in the bootloader:
+
+| | ESP32, ESP32-C6, ESP32-S31 | ESP8266 |
+|---|---|---|
+| Source | `https://` only | `http://` only |
+| Signature | Off until there is a key | Always. Without a key in the image there are no updates |
+| Key | `CONFIG_LANOT_OTA_PUBLIC_KEYS` | `-DLANOT_OTA_PUBLIC_KEY=<file.pub.pem>` |
+| Older version | Installed | Refused, and so is one without an order |
+| Redirects | To another `https://` address | Refused |
+| Servers | Keep running | Stopped while the image is fetched |
+| Longest update | 15 minutes | 5 minutes |
+| Going back | By the bootloader, at the first restart | By the image itself, at the fourth start |
+| Confirmed | At once when the rule above holds | When it has held for a minute |
+| Never confirmed | Stays on trial until someone restarts it | Restarts by itself after 15 minutes |
+
+What the owner has to do, what an attacker can do, and the sizes are in the
+[README of the project](../../esp8266/README.md#updates-over-the-network).
+
+An update goes like this, in `signed_update.cpp`:
+
+1. Fetch the last 208 bytes of the file, the trailer. From a server that cannot send a part, read all of it and keep
+   those. Check the signature, then the name of the device, then that the version is newer. **Until here nothing is written
+   and the servers run**, so starting an update that leads nowhere costs neither flash nor service.
+2. Stop the servers and fetch the file, sector by sector into the other slot. The first 16 bytes are kept in memory, so
+   the slot has nothing in it that the bootloader would start.
+3. Read all of it back from flash: the trailer has to be the one from step 1, and the signature and the hash right.
+4. Write the 16 bytes, store that the image is on trial, and make it the one to start next.
+
+Step 4 is last because the bootloader of the SDK starts the other slot by itself when the chosen one is damaged. An image
+that was refused must not be there then.

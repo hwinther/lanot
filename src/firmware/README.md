@@ -148,7 +148,8 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
 The build also writes `build/<target>/lanot-nodetest-<target>.ota.bin`. Put it on a web server with HTTPS and a publicly
 issued certificate, and set `url` under `[Ota ota]` in `devices/nodetest/nodetest.conf` before the first flash. The
 command `ota` then fetches it; `om`, `op` and `oe` tell how it goes. See
-[prometheus_ota](components/prometheus_ota/README.md) for what is checked, and how to sign images.
+[prometheus_ota](components/prometheus_ota/README.md) for what is checked, and how to sign images. ESP8266 does it
+[differently](esp8266/README.md#updates-over-the-network).
 
 ## Display and statistics
 
@@ -173,7 +174,16 @@ docker build -f src/firmware/test/lx106/Dockerfile .
 ```
 
 The first also starts every `devices/*/*.conf` on every `boards/*.conf`, so a mistake in one of them is found there.
-The last runs the tests of the core and the drivers on an emulated ESP8266 CPU.
+The last runs the tests of the core, the drivers and signed updates on an emulated ESP8266 CPU.
 
 The first also runs the Python clients in `deploy/clients` and `test/clients` against the real servers with made-up devices,
-see `test/client_test.py`. `--target html5ui` does the same with `src/gui/html5ui` in a browser. It is not part of CI.
+and against the MicroPython servers on CPython, see `test/client_test.py`.
+`--target html5ui` does the same with `src/gui/html5ui` in a browser. It is not part of CI.
+
+The code in the clients that sends and receives comes from the templates in `src/core/client_proxy_generator.py`. After a
+change there, bring the clients up to date:
+
+```sh
+cd src/core
+PYTHONPATH=../../tools/micropython-mockup python3 client_proxy_generator.py refresh ../../deploy/clients/*client*.py
+```

@@ -8,28 +8,37 @@ src/firmware/components/prometheus_ota/FORMAT.md. Needs nothing but Python 3.8.
 
 Signing takes three steps, because this program never reads a private key:
 
-    ota_image.py prepare IN KEY.pub.pem TO_SIGN           write the 64 bytes that have to be signed
+    ota_image.py prepare IN KEY.pub.pem TO_SIGN           write the bytes that have to be signed
     openssl dgst -sha256 -sign KEY.pem -out SIG TO_SIGN
     ota_image.py attach IN TO_SIGN SIG OUT
 
-IN may be packed already; its old trailer is then replaced.
+IN may be packed already; its old trailer is then replaced. An image for ESP8266 gets the second version of the trailer,
+which also has the name and version from the image in it.
 """
 import argparse
 import base64
 import hashlib
 import pathlib
+import re
 import struct
 import sys
 
 MAGIC = b'LANOTIMG'
 END_MAGIC = b'LNTE'
 VERSION = 1
+NAMED_VERSION = 2
 TYPES = {'app': 1, 'module': 2}
 NONE = 0
 ECDSA_P256_SHA256 = 1
 ALGORITHMS = {NONE: 'none', ECDSA_P256_SHA256: 'ecdsa-p256-sha256'}
 HEADER = struct.Struct('<8sBBBBI32s8sH6s')
+NAMES = struct.Struct('<32s32s')  # behind the header in version 2: project and version
 FOOTER = struct.Struct('<I8s4s')
+# Up to the project name in esp_app_desc_t: the magic word, secure version, reserved, version, project
+APP_DESCRIPTION = struct.Struct('<II8s32s32s')
+APP_MAGIC = 0xabcd5432
+# What a device can put in order, as in update_rules.cpp
+RELEASE = re.compile(r'v?\d{1,9}\.\d{1,9}\.\d{1,9}(-\d{1,9}-g[0-9a-f]+)?(-dirty)?')
 # SubjectPublicKeyInfo of an uncompressed P-256 key, up to the key itself
 P256_PREFIX = bytes.fromhex('3059301306072a8648ce3d020106082a8648ce3d030107034200')
 
@@ -48,13 +57,50 @@ def split(data):
     return data[:-length], data[-length:]
 
 
-def make_header(payload, payload_type, algorithm, key_id=bytes(8), signature_length=0):
-    if payload_type == TYPES['app'] and (payload[:1] != b'\xe9' or len(payload) % 16 != 0):
+def esp8266_names(payload):
+    """Project and version of an image for ESP8266, or None. The other chips have the description at offset 32, behind the
+    larger header of their images; on ESP8266 it is at the start of the segment with the constants."""
+    magic = struct.pack('<I', APP_MAGIC)
+    if payload[32:36] == magic:
+        return None
+    if payload[:1] != b'\xe9' or len(payload) < 16:
         fail('this is not a firmware image')
+    offset = 8
+    for _ in range(payload[1]):
+        if offset + 8 > len(payload):
+            break
+        length = struct.unpack_from('<I', payload, offset + 4)[0]
+        offset += 8
+        for start in range(offset, offset + 32, 4):
+            if payload[start:start + 4] == magic and start + APP_DESCRIPTION.size <= len(payload):
+                _, _, _, version, project = APP_DESCRIPTION.unpack_from(payload, start)
+                return project.split(b'\0')[0], version.split(b'\0')[0]
+        offset += length
+    return None
+
+
+def make_header(payload, payload_type, algorithm, key_id=bytes(8), signature_length=0):
+    """Everything that is signed."""
     if not payload:
         fail('the file is empty')
-    return HEADER.pack(MAGIC, VERSION, payload_type, algorithm, 0, len(payload), hashlib.sha256(payload).digest(),
-                       key_id, signature_length, bytes(6))
+    names = None
+    if payload_type == TYPES['app']:
+        if payload[:1] != b'\xe9' or len(payload) % 16 != 0:
+            fail('this is not a firmware image')
+        names = esp8266_names(payload)
+    header = HEADER.pack(MAGIC, NAMED_VERSION if names else VERSION, payload_type, algorithm, 0, len(payload),
+                         hashlib.sha256(payload).digest(), key_id, signature_length, bytes(6))
+    if names:
+        project, version = names
+        if not project or not RELEASE.fullmatch(version.decode('latin-1')):
+            fail('no device would take the version "%s": it has to come from a tag like v1.2.3'
+                 % version.decode('latin-1'))
+        header += NAMES.pack(project, version)
+    return header
+
+
+def header_size(data):
+    return HEADER.size + (NAMES.size if data[8:9] == bytes([NAMED_VERSION]) else 0)
 
 
 def join(payload, header, signature=b''):
@@ -108,15 +154,22 @@ def pack(args):
 def prepare(args):
     payload, _ = split(args.input.read_bytes())
     key = read_public_key(args.key)
-    args.to_sign.write_bytes(make_header(payload, TYPES[args.type], ECDSA_P256_SHA256, key_id_of(key), 64))
+    header = make_header(payload, TYPES[args.type], ECDSA_P256_SHA256, key_id_of(key), 64)
+    args.to_sign.write_bytes(header)
+    if len(header) > HEADER.size:
+        print('project %s, version %s' % tuple(name.rstrip(b'\0').decode() for name in NAMES.unpack(header[HEADER.size:])))
+        # The firmware has its keys as they are, so they can be found
+        if key[1:] not in payload:
+            print('ota_image.py: WARNING: this image does not know the key it is signed with. A device that runs it can '
+                  'only be updated with another key, or over USB', file=sys.stderr)
 
 
 def attach(args):
     payload, _ = split(args.input.read_bytes())
     header = args.to_sign.read_bytes()
-    if len(header) != HEADER.size or header[:8] != MAGIC:
+    if header[:8] != MAGIC or len(header) != header_size(header):
         fail('%s was not written by prepare' % args.to_sign)
-    _, _, payload_type, _, _, length, digest, _, _, _ = HEADER.unpack(header)
+    _, _, payload_type, _, _, length, digest, _, _, _ = HEADER.unpack(header[:HEADER.size])
     if length != len(payload) or digest != hashlib.sha256(payload).digest():
         fail('%s was prepared for another file' % args.to_sign)
     args.output.write_bytes(join(payload, header, raw_signature(args.signature.read_bytes())))
@@ -128,9 +181,12 @@ def show(args):
         fail('no trailer')
     magic, version, payload_type, algorithm, _, length, digest, key_id, signature_length, _ = \
         HEADER.unpack(trailer[:HEADER.size])
-    if magic != MAGIC or version != VERSION:
+    if magic != MAGIC or version not in (VERSION, NAMED_VERSION) or len(trailer) < header_size(trailer) + FOOTER.size:
         fail('unknown format')
     print('type       %s' % {number: name for name, number in TYPES.items()}.get(payload_type, payload_type))
+    if version == NAMED_VERSION:
+        names = NAMES.unpack(trailer[HEADER.size:HEADER.size + NAMES.size])
+        print('project    %s\nversion    %s' % tuple(name.rstrip(b'\0').decode('ascii', 'replace') for name in names))
     print('algorithm  %s' % ALGORITHMS.get(algorithm, algorithm))
     print('length     %d' % length)
     print('sha256     %s' % digest.hex())

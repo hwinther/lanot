@@ -39,7 +39,7 @@ void replace_all(std::string& text, const std::string& from, const std::string& 
   }
 }
 
-// The lines that are logged. With `everything`, all modules are on and an Ota is there as well.
+// The lines that are logged.
 std::vector<std::string> start(const std::string& conf, const BoardProfile& board, bool report) {
   static FakePlatform platform;
   platform.logged.clear();
@@ -100,12 +100,18 @@ int main(int argc, char** argv) {
     for (const std::string& line : logged) printf("%s: %s\n", name, line.c_str());
   }
 
-  // A board with pins for all of it, and the module for updates
+  // A board with pins for all of it, and the longest address for updates that the image takes (LANOT_OTA_MAX_URL). The
+  // commands are the same with and without a public key
   const BoardPin pins[] = {{"led0", 2}, {"adc0", 17}, {"i2c0.sda", 4}, {"i2c0.scl", 5}, {"dht0", 12}, {"ow0", 13},
                            {"np0", 14}, {"spi0.sck", 20}, {"spi0.mosi", 21}, {"spi0.cs", 22}};
   BoardProfile board;
   CHECK_EQ(board.load("large", pins, sizeof pins / sizeof pins[0]), LANOT_OK);
-  std::string all = conf + "\n[Ota ota]\nprefix = o\n";
+  std::string all = conf;
+  const std::string ota = "[Ota ota]\nprefix = o\n";
+  CHECK(all.find(ota) != std::string::npos);
+  std::string url = "https://example.com/";  // what the fake takes. The image wants http://
+  url.resize(191, 'x');
+  replace_all(all, ota, ota + "url = " + url + "\n");
   replace_all(all, "enabled = false\n", "");
   for (const std::string& line : start(all, board, true)) check::that(false, __FILE__, __LINE__, line);
   return check::report();

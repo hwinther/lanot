@@ -1,0 +1,117 @@
+menu "Room sensor"
+
+    config ROOM_SENSOR_ROOM
+        string "Room name"
+        default "office"
+        help
+            First part of every message, e.g. "office_door_open".
+            Must not contain underscores (the bridge splits on them).
+
+    config ROOM_SENSOR_PEER_MAC
+        string "ESP-NOW bridge MAC address"
+        default "30:AE:A4:1C:B5:8C"
+
+    config ROOM_SENSOR_CHANNEL
+        int "Initial WiFi channel"
+        range 1 13
+        default 1
+        help
+            Channel the bridge is on (same as the access point it is
+            connected to). If sending fails the sensor scans channels 1-13
+            and remembers the one that worked, so this is only a first guess.
+
+    config ROOM_SENSOR_DOOR_GPIO
+        int "Door switch GPIO (-1 to disable)"
+        range -1 7
+        default 0
+        help
+            Must be an LP GPIO (0-7) to wake the chip from deep sleep.
+            High = door closed.
+
+    config ROOM_SENSOR_PIR_GPIO
+        int "PIR sensor GPIO (-1 to disable)"
+        range -1 7
+        default 1
+        help
+            Must be an LP GPIO (0-7). High = motion.
+
+    config ROOM_SENSOR_PIR_HOLD_S
+        int "Motion hold time in seconds (0 = report raw PIR level)"
+        range 0 3600
+        default 60
+        help
+            A PIR retriggers every few seconds while someone moves, and
+            waking for each trigger drains the battery. With a hold time,
+            "infra_on" is sent at the first motion and the PIR is then
+            ignored for this long. "infra_off" is sent once the PIR has
+            stayed quiet, between one and two hold times after the last
+            motion. Continued motion costs short wake-ups without radio.
+
+            0 sends "infra_on"/"infra_off" for every change of the PIR pin.
+
+    config ROOM_SENSOR_SWITCH_GPIO
+        int "Light switch GPIO (-1 to disable)"
+        range -1 7
+        default 2
+        help
+            Must be an LP GPIO (0-7). High = on / pressed.
+
+    config ROOM_SENSOR_SWITCH_BUTTON
+        bool "Light switch is a momentary push button"
+        default y
+        help
+            Enabled: each press flips between "switch_on" and "switch_off",
+            with one transmission per press and none on release. Let Home
+            Assistant toggle the light on any change.
+
+            Disabled: the message follows the pin level. Use this for a
+            switch that holds its state, such as a rocker switch or a touch
+            module in toggle mode.
+
+    config ROOM_SENSOR_INTERNAL_PULLDOWN
+        bool "Enable internal pull-downs on sensor pins"
+        default y
+        help
+            Convenient on the bench. A closed switch then leaks roughly
+            70 uA through the internal resistor, so for battery use disable
+            this and fit external 1-10 Mohm pull-downs instead.
+
+    config ROOM_SENSOR_HEARTBEAT_S
+        int "Heartbeat interval in seconds"
+        range 10 86400
+        default 1800
+        help
+            The sensor also wakes on a timer and resends every state, so
+            Home Assistant recovers from lost messages and can tell the
+            sensor is alive.
+
+    config ROOM_SENSOR_BATTERY_GPIO
+        int "Battery voltage ADC GPIO (-1 to disable)"
+        range -1 6
+        default -1
+        help
+            ADC1 pin (GPIO 0-6) connected to the battery through a resistor
+            divider. Sent as "<room>_battery_<millivolts>" on each heartbeat.
+
+    config ROOM_SENSOR_BATTERY_DIVIDER_PERMILLE
+        int "Battery divider ratio x1000"
+        default 2000
+        help
+            Battery voltage = pin voltage * this / 1000.
+            2000 matches two equal resistors.
+
+    config ROOM_SENSOR_XIAO_ANTENNA
+        bool "Select onboard antenna on Seeed XIAO ESP32C6"
+        default y
+        help
+            Drives GPIO3 low (RF switch enable) and GPIO14 low (onboard
+            antenna). Disable on other boards.
+
+    config ROOM_SENSOR_PRE_SLEEP_DELAY_MS
+        int "Delay before deep sleep (ms)"
+        default 0
+        help
+            Debug aid: stay awake this long so the USB console has time to
+            print. Leave at 0 for battery use.
+
+endmenu
