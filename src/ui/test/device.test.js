@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Device, hubDevices } from "../src/api.js";
 import { buildModel } from "../src/model.js";
+import { keepKey } from "../src/sign.js";
 import { findNetworks, findSetup, joinNetwork } from "../src/wifi.js";
 
 const options = { skip: process.env.DEVICE_SIM ? false : "DEVICE_SIM is not set" };
@@ -85,8 +86,8 @@ test("the device forgets its network only while the setup network is open", opti
   const { wifi } = buildModel(await device.schema());
   assert.equal(await device.call(wifi.setup_open), false);
   // From outside the setup network these need a signature
-  await assert.rejects(device.call(wifi.forget), /403/);
-  await assert.rejects(device.call(wifi.scan), /403/);
+  await assert.rejects(device.call(wifi.forget), /Refused: this device has no key yet/);
+  await assert.rejects(device.call(wifi.scan), /Refused: this device has no key yet/);
   assert.equal(await device.call(wifi.networks), "Only available in setup mode");
   assert.notEqual(await device.call(wifi.ssid), "");
   await stop();
@@ -96,6 +97,33 @@ test("the device forgets its network only while the setup network is open", opti
   assert.equal(await device.call(wifi.forget), "ok");
   assert.equal(await device.call(wifi.ssid), "");
   assert.equal(await device.call(wifi.mode), "setup");
+  await stop();
+  await start();
+});
+
+test("commands that need the device key are signed with the one that was entered", options, async () => {
+  const id = "a0b1c2d3e4f5";
+  const key = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, "0")).join(""); // that of --key
+  await stop();
+  await start("--key");
+  const device = new Device({ base });
+  assert.deepEqual(await device.auth(), { id, number: 0, state: "key" });
+  await assert.rejects(device.call("reset", {}, { sign: "reset" }), /Refused: needs a signature/);
+  keepKey(id, "ff".repeat(32));
+  await assert.rejects(device.call("reset", {}, { sign: "reset" }), /Refused: wrong signature/);
+  keepKey(id, key);
+  assert.equal(await device.call("reset", {}, { sign: "reset" }), "ok");
+  // From several places at once, and with characters that are encoded
+  const answers = ["a b", "blå & bær"].map((text) => device.call("api/display/text", { text }, { sign: "sst" }));
+  assert.deepEqual(await Promise.all(answers), ["a b", "blå & bær"]);
+  assert.equal(await device.call("reset", {}, { sign: "reset" }), "ok");
+  // By the name in the schema. Signed right, so what refuses it is the closed setup network
+  const { nodes, signs } = buildModel(await device.schema());
+  assert.ok(signs);
+  const forget = nodes.flatMap((node) => node.controls).find((c) => c.name === "forget");
+  assert.equal(await device.call(forget.url, {}, { sign: forget.sign }), "Only available in setup mode");
+  assert.equal((await device.auth()).number, 3);
+  keepKey(id);
   await stop();
   await start();
 });
@@ -135,6 +163,6 @@ test("WiFi setup: a wrong password, then the right one", options, async () => {
   const right = await joinNetwork(device, wifi, { ssid: "Blåbær & co", password }, { tell });
   assert.deepEqual(right, { state: "connected", ssid: "Blåbær & co", address: "192.0.2.10" });
   assert.equal(await device.call(wifi.setup_open), false); // closing: only to read the address
-  await assert.rejects(device.call(wifi.connect, { ssid: "x" }), /403/);
+  await assert.rejects(device.call(wifi.connect, { ssid: "x" }), /Refused/);
   if (simulator.exitCode === null) await once(simulator, "exit");
 });

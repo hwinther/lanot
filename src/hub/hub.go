@@ -18,7 +18,10 @@ import (
 const maxBody = 4 << 10
 
 // What can be read from a device without a command.
-var readable = []string{"schema/v2", "version", "uname", "uptime", "sysinfo"}
+var readable = []string{"schema/v2", "version", "uname", "uptime", "sysinfo", "auth"}
+
+// The only command outside the node tree. Devices take it with a signature, which the hub passes on: it has no keys.
+const restart = "reset"
 
 type hub struct {
 	cfg    config
@@ -53,6 +56,7 @@ func newHub(cfg config, client *deviceClient, devices source, found *discovery) 
 	api.HandleFunc("GET /hub/v1/devices", h.list)
 	api.HandleFunc("GET /hub/v1/devices/{id}/{path...}", h.read)
 	api.HandleFunc("POST /hub/v1/devices/{id}/api/{path...}", h.command)
+	api.HandleFunc("POST /hub/v1/devices/{id}/"+restart, h.restart)
 	if found != nil {
 		api.HandleFunc("POST /hub/v1/discovery/{id}/approve", h.approve)
 		api.HandleFunc("POST /hub/v1/discovery/{id}/forget", h.forget)
@@ -173,6 +177,17 @@ func (h *hub) command(w http.ResponseWriter, r *http.Request) {
 		fail(w, &apiError{http.StatusNotFound, "not_found", "This is not a command"})
 		return
 	}
+	h.run(w, r, d, path)
+}
+
+func (h *hub) restart(w http.ResponseWriter, r *http.Request) {
+	if d, ok := h.find(w, r); ok {
+		h.run(w, r, d, restart)
+	}
+}
+
+// run sends a command with the arguments in the body to a device.
+func (h *hub) run(w http.ResponseWriter, r *http.Request, d device, path string) {
 	args, err := readBody(w, r)
 	if err != nil {
 		fail(w, err)

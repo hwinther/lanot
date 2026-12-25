@@ -11,7 +11,9 @@ export function h(tag, props = {}, ...children) {
   return element;
 }
 
-// Tailwind only finds class names that are whole strings, so what depends on state is a table.
+// Tailwind only finds class names that are whole strings, so what depends on state is a table. Some of its classes
+// bring a kilobyte of variables along, hence the plain CSS in [] for digits of one width and for the knob of a switch. Do
+// not name them here: it would find them.
 const BUTTON =
   "min-h-11 cursor-pointer rounded-lg px-4 text-sm font-medium outline-offset-2 outline-teal-600 focus-visible:outline-2 disabled:cursor-default disabled:opacity-50 ";
 export const style = {
@@ -31,7 +33,7 @@ export const style = {
     offline: "size-2.5 shrink-0 rounded-full bg-amber-500",
   },
   value: {
-    normal: "text-right text-xl font-semibold tabular-nums wrap-anywhere",
+    normal: "text-right text-xl font-semibold [font-variant-numeric:tabular-nums] wrap-anywhere",
     none: "text-right text-stone-500 dark:text-stone-400",
     error: "text-right text-sm text-amber-700 dark:text-amber-400",
   },
@@ -43,11 +45,11 @@ export const style = {
 
 // A password field with a button that shows what was typed: a long password typed blind is hard to get right.
 // `hide` goes back to dots, for when the form has been sent.
-export function revealable(input) {
+export function revealable(input, what = "password") {
   const set = (shown) => {
     input.type = shown ? "text" : "password";
     button.textContent = shown ? "Hide" : "Show";
-    button.setAttribute("aria-label", shown ? "Hide the password" : "Show the password");
+    button.setAttribute("aria-label", `${shown ? "Hide" : "Show"} the ${what}`);
   };
   const button = h("button", {
     type: "button",

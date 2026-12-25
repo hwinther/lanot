@@ -22,7 +22,7 @@ docker build --target dist --output src/ui/dist -f src/ui/Dockerfile .      # th
 With Node 24, `npm ci`, `npm run build` and `npm test` in this folder do the same, except for the schema check.
 
 The result is one file, `dist/index.html`, with the script and styles inside, and `dist/index.html.gz` for the
-firmware. One file means one request, and a device has places for three HTTP clients. The gzipped page may be 16 KiB;
+firmware. One file means one request, and a device has places for three HTTP clients. The gzipped page may be 16 KiB, and is close to that;
 the build fails above that. An OTA slot is 1536 KiB.
 
 A Content Security Policy in the page allows only its own script and styles, by hash, and connections only to where it
@@ -104,6 +104,20 @@ more, unless they are from the configuration of the hub. Which devices may be us
 
 A device serves this too, though it never shows it: about 1.9 kB of the gzipped page.
 
+## The device key
+
+Restarting, updating and changing the WiFi need a [signature](../../docs/command-authentication.md). The card "Access" takes the key of
+the device, and the page then signs every command whose method has `auth` in the schema.
+
+- **The key stays in this browser**, in `localStorage`, separately for each device. It is not sent anywhere and "Remove key" deletes it. A
+  hub and a device are different sites to a browser, so the key is entered once for each. Anyone who can use this browser
+  profile can use the key, and a script of a compromised hub could read it.
+- **The signature is made in `src/sign.js`**, with an own SHA-256. `crypto.subtle` only exists on `https://` and `localhost`, and devices
+  speak plain HTTP. The page asks `auth` for the number right before each signed command.
+- **A device without a key** gets it here too, but only on its own setup network: when the page was opened at 192.168.4.1. On other
+  networks the page tells to use the serial console, since the key would be readable on the way.
+- With older firmware, which has no `commands` in the schema, there is no such card.
+
 ## WiFi setup
 
 A device whose setup network is open (`setup_open` of the class `Network`) starts with a form for the name and password of
@@ -158,13 +172,14 @@ with it, so the last step would need another solution.
 
 What the page needs from a hub. The paths of a device are the same as on the device, below a base for each device.
 
-| Request                                                          | Answer                                                                                                                    |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `GET /hub/v1/devices`                                            | `{"devices": [{"id": "greenhouse", "name": "Greenhouse"}]}`, with more, see [the README of the hub](../hub/README.md#api) |
-| `POST /hub/v1/discovery/<id>/approve`, `forget`                  | `{}`                                                                                                                      |
-| `GET /hub/v1/devices/<id>/schema/v2`                             | As the device answers                                                                                                     |
-| `GET /hub/v1/devices/<id>/version`, `uname`, `uptime`, `sysinfo` | `{"value": ...}`                                                                                                          |
-| `POST /hub/v1/devices/<id>/api/<path>/<method>`                  | `{"value": ...}`                                                                                                          |
+| Request                                                                  | Answer                                                                                                                    |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /hub/v1/devices`                                                    | `{"devices": [{"id": "greenhouse", "name": "Greenhouse"}]}`, with more, see [the README of the hub](../hub/README.md#api) |
+| `POST /hub/v1/discovery/<id>/approve`, `forget`                          | `{}`                                                                                                                      |
+| `GET /hub/v1/devices/<id>/schema/v2`                                     | As the device answers                                                                                                     |
+| `GET /hub/v1/devices/<id>/version`, `uname`, `uptime`, `sysinfo`, `auth` | `{"value": ...}`                                                                                                          |
+| `POST /hub/v1/devices/<id>/reset`                                        | `{"value": ...}`                                                                                                          |
+| `POST /hub/v1/devices/<id>/api/<path>/<method>`                          | `{"value": ...}`                                                                                                          |
 
 - **Every command is a `POST`**, also one that only reads, since the hub does not know which do. The body is JSON, with
   the arguments as strings: `{"value": "true"}`, or `{}`. They are not encoded; the hub does that for the device. `Content-Type: application/json` is required. Another web
@@ -172,5 +187,6 @@ What the page needs from a hub. The paths of a device are the same as on the dev
   access logs.
 - **Errors** are `{"error": "<code>", "message": "<text to show>"}`. The page looks at three things: the code
   `device_offline` (status 502 or 504), the code `unknown_device` (status 404, the hub does not pass calls on to this device), and
-  any other 404, for what the device does not know. For anything else it shows the message.
+  any other 404, for what the device does not know. For anything else it shows the message, such as the reason of a device that
+  refuses a command (status 403, code `refused`).
 - **`id`** is made of letters, digits, `-` and `_`. The address of a device is only for people to read: no request takes one.

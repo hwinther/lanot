@@ -51,7 +51,8 @@ There are two ways to give it to the device, and both need someone near it:
   curl --get --data-urlencode "value=$(cat <file>)" http://192.168.4.1:8080/key
   ```
 
-  That network is encrypted with its password. A key that is set already cannot be changed this way.
+  or open `http://192.168.4.1:8080/`, "Device functions", and enter it on the card "Access". That network is encrypted with its
+  password. A key that is set already cannot be changed this way.
 
 The device keeps the key in NVS, next to the WiFi credentials. Updates keep it; `erase-flash` does not.
 
@@ -69,6 +70,9 @@ network are enough to get it on a network and give it a key, so nobody is locked
 before. The console warns about it at every start. Once a key is set, the option does nothing.
 
 ## Sending a signed command
+
+The [web page](../src/ui/README.md#the-device-key) of a device or the hub signs with the key that was entered in that browser. On a
+command line:
 
 ```sh
 python3 src/firmware/tools/send_command.py --key-file <file> <address> reset
