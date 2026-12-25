@@ -314,7 +314,9 @@ enough. Anything central is built on top and is optional.
 
 **One UI build, two ways to run it**
 - On the device: static files, gzipped into the firmware and served by the
-  HTTP server. The device list is just the device itself.
+  HTTP server. The device list is just the device itself. Done: the firmware
+  build takes the page as a file that `src/ui/Dockerfile` has built, and CI
+  stops without it.
 - Central hub: the same files in a container, plus a small backend that
   discovers devices, proxies calls to them and holds the firmware catalogue.
 - The UI is rendered client-side from the device schema, with a small library
@@ -385,7 +387,8 @@ enough. Anything central is built on top and is optional.
   less, and the devices need no change.
 - Once the hub proxies device calls, the browser no longer needs direct
   access, so CORS and JSONP on the devices can be restricted or switched off
-  by configuration.
+  by configuration. The page that a device serves itself has never needed
+  either; html5ui is the only thing left that does.
 - Releases are signed and published with checksums, so the hub and the USB
   page can verify a file before flashing it.
 

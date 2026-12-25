@@ -1,12 +1,14 @@
 // A device without the hardware: the real node tree, dispatcher and HTTP server, with made-up pins and sensors.
 //
-//   device_sim           serves HTTP on port 8080
-//   device_sim --schema  prints the body of /schema/v2, for test/schema.json
+//   device_sim                serves HTTP on port 8080
+//   device_sim --page <file>  also the web UI, dist/index.html.gz
+//   device_sim --schema       prints the body of /schema/v2, for test/schema.json
 #include <signal.h>
 #include <time.h>
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -183,6 +185,19 @@ prefix = a
 pin = gpio36
 )";
 
+std::string read_file(const char* path) {
+  std::string data;
+  FILE* file = fopen(path, "rb");
+  if (file == nullptr) {
+    perror(path);
+    exit(1);
+  }
+  char part[4096];
+  for (size_t count = 0; (count = fread(part, 1, sizeof part, file)) > 0;) data.append(part, count);
+  fclose(file);
+  return data;
+}
+
 void add(Node& parent, const char* prefix, const char* name, Node& node) {
   if (parent.register_child(prefix, name, node) != LANOT_OK) abort();
 }
@@ -190,6 +205,18 @@ void add(Node& parent, const char* prefix, const char* name, Node& node) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  bool print_schema = false;
+  static std::string page;
+  for (int i = 1; i < argc; ++i) {
+    if (strcmp(argv[i], "--schema") == 0) {
+      print_schema = true;
+    } else if (strcmp(argv[i], "--page") == 0 && i + 1 < argc) {
+      page = read_file(argv[++i]);
+    } else {
+      fprintf(stderr, "unknown argument %s\n", argv[i]);
+      return 2;
+    }
+  }
   static SimPlatform platform;
   static SimHal hal;
   core_init(&platform, &hal);
@@ -208,7 +235,7 @@ int main(int argc, char** argv) {
   add(root, "z", "buzzer", buzzer);
 
   static Dispatcher dispatcher(root, platform);
-  if (argc == 2 && strcmp(argv[1], "--schema") == 0) {
+  if (print_schema) {
     class : public TextSink {
       void write(const char* data, size_t length) override { fwrite(data, 1, length, stdout); }
     } sink;
@@ -219,6 +246,7 @@ int main(int argc, char** argv) {
 
   ServerOptions options;
   options.udp_port = options.tcp_port = -1;
+  options.page = {reinterpret_cast<const unsigned char*>(page.data()), page.size()};
   static NetworkServer server(dispatcher, root, options);
   g_server = &server;
   signal(SIGINT, stop);

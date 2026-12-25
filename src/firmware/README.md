@@ -30,6 +30,27 @@ docker run --rm -v "$PWD:/lanot" -w /lanot/src/firmware \
 the default one of the chip. After changing `sdkconfig.defaults`, delete the build folder: ESP-IDF only applies the
 defaults when `sdkconfig` does not exist yet.
 
+### The web UI
+
+The device serves the page from [`src/ui`](../ui/README.md) at `http://<address>:8080/`. The build image has no Node.js, so the
+page is built first, with Docker:
+
+```sh
+docker build --target dist --output src/ui/dist -f src/ui/Dockerfile .
+```
+
+The firmware build takes `src/ui/dist/index.html.gz` if it is there. Otherwise it warns, and the device answers 404 at `/`;
+everything else works. To choose, add this to `idf.py`:
+
+| Option | Meaning |
+|---|---|
+| `-DLANOT_WEB_UI=<path>` | This file, as an absolute path. The build stops if it does not exist. CI uses this |
+| `-DLANOT_WEB_UI=OFF` | No page, and no warning |
+| `-DLANOT_WEB_UI=` | Back to the default |
+
+A build folder that was configured before the page was there needs `idf.py ... reconfigure` once. After that, a new page is
+picked up by itself.
+
 ## Trying commands
 
 The firmware takes the commands of the MicroPython version over UDP and TCP on port 9195, as HTTP/JSON on port 8080, and
@@ -96,6 +117,7 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
    curl -i http://$ip:8080/version
    curl http://$ip:8080/api/blue_led/on
    curl http://$ip:8080/schema/v2
+   curl --compressed http://$ip:8080/          # the web UI, or open it in a browser
    printf 'version\r\n' | nc -u -w1 $ip 9195
    printf 'cap\r\nwm\r\nquit\r\n' | nc -w3 $ip 9195
    ```

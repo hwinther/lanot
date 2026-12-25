@@ -3,7 +3,7 @@ name: Firmware build
 # Builds the C/C++ firmware in src/firmware for every supported chip.
 #
 # There is no paths filter on pull_request: "firmware-build" can then be a required check. The build itself is
-# skipped when a pull request does not touch the firmware.
+# skipped when a pull request does not touch the firmware or the web UI, which is part of the image.
 
 on:
   workflow_dispatch:
@@ -12,6 +12,7 @@ on:
     paths:
       - ".github/workflows/firmware-build.yml"
       - "src/firmware/**"
+      - "src/ui/**"
   pull_request:
 
 permissions: {}
@@ -39,7 +40,7 @@ jobs:
         run: |
           build=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet HEAD^1 HEAD -- src/firmware .github/workflows/firmware-build.yml; then
+            git diff --quiet HEAD^1 HEAD -- src/firmware src/ui .github/workflows/firmware-build.yml; then
             build=false
           fi
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
@@ -66,6 +67,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The firmware build image has no Node.js. Before the login, so that npm packages run without credentials around.
+      - name: Build the web UI
+        run: docker build --target dist --output src/ui/dist -f src/ui/Dockerfile .
+
       - name: Login to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -81,6 +86,7 @@ jobs:
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
             "$IMAGE" \
             idf.py -B "build/$TARGET" -DSDKCONFIG="build/$TARGET/sdkconfig" -DIDF_TARGET="$TARGET" \
+            -DLANOT_WEB_UI=/lanot/src/ui/dist/index.html.gz \
             build merge-bin -o "nodetest-$TARGET.bin"
 
       # One file to write at offset 0 with esptool, see docs/hardware-test-plan.md.
@@ -91,6 +97,13 @@ jobs:
           path: src/firmware/build/${{ matrix.target }}/nodetest-${{ matrix.target }}.bin
           if-no-files-found: error
           retention-days: 30
+
+      - name: Build without the web UI
+        if: matrix.target == 'esp32'
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
+            "$IMAGE" idf.py -B "build/$TARGET" -DLANOT_WEB_UI=OFF build
 
   build-esp8266:
     needs: changes
@@ -108,6 +121,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Build the web UI
+        run: docker build --target dist --output src/ui/dist -f src/ui/Dockerfile .
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -128,7 +144,7 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware/esp8266 \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
             "$IMAGE" bash -ec '
-              idf.py build
+              idf.py -DLANOT_WEB_UI=/lanot/src/ui/dist/index.html.gz build
               python3 tools/merge_bin.py build build/nodetest-esp8266.bin
               python3 "$IDF_PATH/tools/idf_size.py" build/lanot-nodetest-esp8266.map
             '

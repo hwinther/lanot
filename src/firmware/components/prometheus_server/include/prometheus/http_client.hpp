@@ -33,13 +33,14 @@ class HttpClient {
 
  private:
   enum class State { kReceive, kSend, kLinger };
-  enum class Schema { kNone, kSchema, kSchemaUri, kExtended };
+  enum class Body { kCommand, kSchema, kSchemaUri, kExtended, kPage };
 
   void receive(const HttpContext& context, uint32_t now);
   void respond(const HttpContext& context, uint32_t now);
+  void respond_page(const HttpContext& context, uint32_t now);
   void respond_empty(const HttpContext& context, int status, uint32_t now);
   void begin(const HttpContext& context, int status, const char* content_type, size_t total, size_t buffered,
-             uint32_t now);
+             uint32_t now, const char* page_headers = nullptr);
   void send(const HttpContext& context, uint32_t now);
   void discard();
   HttpStatus write_body(const HttpContext& context, TextSink& sink);
@@ -50,7 +51,7 @@ class HttpClient {
   // All of the input has been read. Closing a socket with unread input resets the connection, which can
   // take the response with it.
   bool input_done_ = false;
-  Schema schema_ = Schema::kNone;
+  Body body_ = Body::kCommand;
   uint32_t generation_ = 0;  // of the node tree when the schema was measured
   size_t body_length_ = 0;
   size_t body_queued_ = 0;

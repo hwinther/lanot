@@ -21,8 +21,9 @@ ports, timeouts and the cross-origin switch.
 | `/schema`, `/schemauri` | as in the Python version |
 | `/schema/v2` | the extended schema for the web UI, see `prometheus/schema.hpp`; no JSONP |
 | `/favicon.ico` | the icon |
+| `/`, `/index.html` | the [web UI](../../../ui/README.md), when the image has it; otherwise 404 |
 
-One request per connection. Only GET.
+One request per connection. Only GET, and HEAD for the web UI.
 
 **Arguments are percent-decoded**, names and values, after splitting at `&` and `=`:
 
@@ -47,6 +48,21 @@ decoding. MicroPython devices have no `/schema/v2` and do not decode.
 and control the device. `ServerOptions::cross_origin = false` turns both off: no header, and a request with
 `callback` gets 403 without running. That does not stop a page from *sending* a GET without seeing the
 answer; only network separation or, later, signed commands do.
+
+## The web UI
+
+`ServerOptions::page` is one gzipped HTML file. On a device `embedded_page()` has the one that `CMakeLists.txt` put in the
+image; [the firmware README](../../README.md#the-web-ui) tells how it gets there.
+
+- It is sent from flash through the reply buffer that the connection has anyway, so it takes no extra RAM.
+- Always gzipped, whatever the request accepts: use `curl --compressed`. All browsers accept it.
+- `Cache-Control: no-cache` with an `ETag`: a browser asks each time and gets 304 until an update brings another page. The
+  ETag is the checksum and length at the end of the gzip file.
+- No other path gives the page. In particular `hub/v1/devices` is 404, which is how the page knows that it came from a
+  device.
+- **It needs nothing from the cross-origin settings.** The page and the answers have the same origin, so it uses neither
+  JSONP nor `Access-Control-Allow-Origin`, and works with `cross_origin = false`. The page itself is sent without the header.
+  When html5ui is no longer in use, `cross_origin` can be turned off on devices that serve the page.
 
 ## Limits
 

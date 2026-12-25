@@ -103,6 +103,8 @@ curl http://$ip:8080/api/blue_led/on
 curl -i "http://$ip:8080/schema?callback=cb"
 curl -s http://$ip:8080/schema/v2 | python3 -m json.tool
 curl -i http://$ip:8080/nosuch
+curl -sI http://$ip:8080/
+for i in $(seq 20); do curl -s --compressed http://$ip:8080/ | md5sum; done | sort | uniq -c
 printf 'GET /version HTTP/1.1\r\nHost: x\r\n' | nc -w2 $ip 8080
 ```
 
@@ -114,6 +116,9 @@ printf 'GET /version HTTP/1.1\r\nHost: x\r\n' | nc -w2 $ip 8080
 - [ ] `/schema?callback=cb` answers JSON wrapped in `cb(...)`.
 - [ ] `/schema/v2` is valid JSON that lists `blue_led`, `adc1` and `net`.
 - [ ] `/nosuch` answers 404.
+- [ ] `/` answers 200 with `Content-Encoding: gzip` and an `ETag`, and the page
+      is the same all 20 times. (404 means that the image was built without the
+      page; images from CI have it.)
 - [ ] The request without the final empty line is still answered, after about
       0.2 seconds.
 - [ ] Over the network, `connect` and the `wc` and `wf` commands are refused
@@ -251,8 +256,23 @@ until the pull requests are reviewed.
 
 ## Part 5: web UI and hub
 
-So far these have only run against a simulated device. With the board from
-part 1 on the network, start the hub as described in
+So far these have only run against a simulated device.
+
+### 5.1 The page of the device
+
+With the board from part 1 on the network, open `http://<ip>:8080/` in a browser.
+
+- [ ] The page shows the LED switch, the ADC value and the network status, and
+      the switch turns the LED on and off.
+- [ ] Load the page again: in the developer tools of the browser the request for
+      `/` got 304.
+- [ ] Open it on a phone and a computer at the same time: both keep updating.
+- [ ] The same on an ESP8266 (part 6), which serves two HTTP connections at a
+      time. How long the first load takes there: ______
+
+### 5.2 Hub
+
+With the same board, start the hub as described in
 [`src/hub/README.md`](../src/hub/README.md), with the board's address in its
 device list.
 

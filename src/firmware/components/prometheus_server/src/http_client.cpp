@@ -19,10 +19,12 @@ namespace {
 
 constexpr uint32_t kLingerTime = 1000;
 constexpr size_t kBodySpace = SendBuffer::capacity() - kMaxResponseHead;
+constexpr size_t kSmallestGzip = 18;  // its header and trailer
 
 const char* reason(int status) {
   switch (status) {
     case 200: return "OK";
+    case 304: return "Not Modified";
     case 400: return "Bad Request";
     case 403: return "Forbidden";
     case 404: return "Not found";
@@ -86,7 +88,7 @@ void HttpClient::open(int fd, uint32_t address, uint32_t now) {
   address_ = address;
   state_ = State::kReceive;
   input_done_ = false;
-  schema_ = Schema::kNone;
+  body_ = Body::kCommand;
   since_ = last_rx_ = now;
   request_.reset();
   out_.clear();
@@ -133,16 +135,46 @@ void HttpClient::discard() {
 }
 
 HttpStatus HttpClient::write_body(const HttpContext& context, TextSink& sink) {
-  if (schema_ == Schema::kExtended) {
+  if (body_ == Body::kExtended) {
     LockGuard guard(context.dispatcher.platform());
     write_extended_schema(context.dispatcher.table(), context.root, sink);
+    return HttpStatus::kOk;
+  }
+  if (body_ == Body::kPage) {
+    sink.write(reinterpret_cast<const char*>(context.options.page.data), context.options.page.size);
     return HttpStatus::kOk;
   }
   return JsonApi(context.dispatcher).handle(request_.target(), request_.target_length(), sink);
 }
 
+void HttpClient::respond_page(const HttpContext& context, uint32_t now) {
+  const WebPage& page = context.options.page;
+  // The last bytes of a gzip file are the checksum and the length of what is in it
+  char etag[2 + 16 + 1] = "\"";
+  for (size_t i = 0; i < 8; ++i) snprintf(etag + 1 + 2 * i, 3, "%02x", page.data[page.size - 8 + i]);
+  etag[17] = '"';
+  // A browser asks every time, and gets the page only when it has another one: after an update, for example
+  char headers[96];
+  snprintf(headers, sizeof headers, "Content-Encoding: gzip\r\nCache-Control: no-cache\r\nETag: %s\r\n", etag);
+
+  body_ = Body::kPage;
+  const bool unchanged = strstr(request_.condition(), etag) != nullptr;
+  WindowSink sink(out_.data() + kMaxResponseHead, 0, kBodySpace);
+  write_body(context, sink);
+  const bool with_body = !unchanged && !request_.is_head();
+  begin(context, unchanged ? 304 : 200, "text/html; charset=utf-8", page.size,
+        with_body ? std::min(page.size, kBodySpace) : 0, now, headers);
+  if (!with_body) body_length_ = 0;  // Content-Length is still that of the page
+}
+
 void HttpClient::respond(const HttpContext& context, uint32_t now) {
   const Target target = split(request_);
+  if (context.options.page.size >= kSmallestGzip && (target.is("") || target.is("index.html"))) {
+    return respond_page(context, now);
+  }
+  // Only for the page: a command would have to run to know its answer
+  if (request_.is_head()) return respond_empty(context, 405, now);
+
   bool has_callback = false;
   {
     Args query;
@@ -161,14 +193,14 @@ void HttpClient::respond(const HttpContext& context, uint32_t now) {
 
   if (target.is("schema/v2")) {
     if (has_callback) return respond_empty(context, 400, now);  // new, so no old client needs JSONP here
-    schema_ = Schema::kExtended;
+    body_ = Body::kExtended;
   } else if (target.is("schema")) {
-    schema_ = Schema::kSchema;
+    body_ = Body::kSchema;
   } else if (target.is("schemauri")) {
-    schema_ = Schema::kSchemaUri;
+    body_ = Body::kSchemaUri;
   }
 
-  if (schema_ == Schema::kNone) {
+  if (body_ == Body::kCommand) {
     // Commands have side effects, so they run once and the answer has to fit.
     BufferSink sink(body, kBodySpace);
     const HttpStatus status = write_body(context, sink);
@@ -194,7 +226,7 @@ void HttpClient::respond_empty(const HttpContext& context, int status, uint32_t 
 }
 
 void HttpClient::begin(const HttpContext& context, int status, const char* content_type, size_t total,
-                       size_t buffered, uint32_t now) {
+                       size_t buffered, uint32_t now, const char* page_headers) {
   // The generated Python clients read head and body with a single recv(200). So the head has the same bytes
   // as in the Python version, without a `Connection: close`, and goes out together with the body.
   Platform& platform = context.dispatcher.platform();
@@ -202,11 +234,13 @@ void HttpClient::begin(const HttpContext& context, int status, const char* conte
   int length = 0;
   {
     LockGuard guard(platform);
-    length = snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\nServer: ps-%.32s\r\n%s%s%s%s%sContent-Length: %u\r\n\r\n",
+    length = snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\nServer: ps-%.32s\r\n%s%s%s%s%s%sContent-Length: %u\r\n\r\n",
                       status, reason(status), platform.info().server_version,
-                      context.options.cross_origin ? "Access-Control-Allow-Origin: *\r\n" : "",
+                      // Nobody else needs to read the page: html5ui and the like only read answers
+                      context.options.cross_origin && page_headers == nullptr ? "Access-Control-Allow-Origin: *\r\n" : "",
                       status == 405 ? "Allow: GET\r\n" : "", content_type != nullptr ? "Content-Type: " : "",
                       content_type != nullptr ? content_type : "", content_type != nullptr ? "\r\n" : "",
+                      page_headers != nullptr ? page_headers : "",
                       static_cast<unsigned>(total));
   }
   if (length < 0 || static_cast<size_t>(length) >= sizeof head) return close();
@@ -227,7 +261,8 @@ void HttpClient::send(const HttpContext& context, uint32_t now) {
 
     WindowSink sink(out_.data(), body_queued_, SendBuffer::capacity());
     write_body(context, sink);
-    if (sink.total() != body_length_ || locked_generation(context.dispatcher.platform()) != generation_) {
+    if (body_ != Body::kPage &&
+        (sink.total() != body_length_ || locked_generation(context.dispatcher.platform()) != generation_)) {
       // The tree changed under way. The client sees fewer bytes than Content-Length and knows it is broken.
       return close();
     }
