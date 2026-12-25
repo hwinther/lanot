@@ -1,7 +1,8 @@
 # nodetest on ESP8266
 
 The first step of the ESP8266 port: an image that boots, joins WiFi and serves the protocol, to measure on a board what
-is left for the rest. For boards with 4 MB of flash. **Nothing here has run on a board**; the image has only been built. What
+is left for the rest. For boards with 4 MB of flash. **It has not yet run on a board**: the first try on a NodeMCU stopped
+in start-up code, which is corrected, and nothing after that point has been tried. What
 to check is in part 6 of the [hardware test plan](../../../docs/hardware-test-plan.md), and why it looks like
 this in the [findings](../../../docs/esp8266-port-findings.md).
 
