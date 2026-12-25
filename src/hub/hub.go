@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/wshno/static-server/staticserver"
 )
@@ -24,11 +25,15 @@ type hub struct {
 	source source
 	found  *discovery // nil when it is off
 	client *deviceClient
+	status *statusBoard
 }
 
 // newHub returns the handler for everything the hub serves, and a function that closes the files of the web UI.
 func newHub(cfg config, client *deviceClient, devices source, found *discovery) (http.Handler, func(), error) {
-	h := &hub{cfg: cfg, source: devices, found: found, client: client}
+	h := &hub{cfg: cfg, source: devices, found: found, client: client, status: newStatusBoard(client, nil)}
+	if found != nil {
+		h.status.told = found.told
+	}
 
 	files := staticserver.DefaultConfig()
 	files.Root = cfg.UI
@@ -98,19 +103,35 @@ func (h *hub) find(w http.ResponseWriter, r *http.Request) (device, bool) {
 			return d, true
 		}
 	}
-	fail(w, &apiError{http.StatusNotFound, "not_found", "The hub has no such device"})
+	fail(w, &apiError{http.StatusNotFound, "unknown_device",
+		"The hub does not have this device: it was never added, was forgotten, or something else answers at its address"})
 	return device{}, false
 }
 
+// list answers at once with what is known. Asking for it is what makes the hub check on the devices.
 func (h *hub) list(w http.ResponseWriter, _ *http.Request) {
 	type item struct {
-		ID     string `json:"id"`
-		Name   string `json:"name"`
-		Source string `json:"source"`
+		ID       string    `json:"id"`
+		Name     string    `json:"name"`
+		Source   string    `json:"source"`
+		Address  string    `json:"address"`
+		Status   string    `json:"status"`
+		Device   string    `json:"device,omitempty"`
+		Chip     string    `json:"chip,omitempty"`
+		Board    string    `json:"board,omitempty"`
+		Version  string    `json:"version,omitempty"`
+		LastSeen time.Time `json:"lastSeen,omitzero"`
 	}
 	items := []item{}
-	for _, d := range h.source.devices() {
-		items = append(items, item{d.ID, d.Name, d.Source})
+	devices := h.source.devices()
+	known := h.status.look(devices)
+	for _, d := range devices {
+		now := known[d.ID]
+		chip, board := now.seen.parts()
+		items = append(items, item{
+			d.ID, d.Name, d.Source, d.Address, now.status, now.seen.device, chip, board, now.version,
+			now.lastSeen.UTC().Truncate(time.Second),
+		})
 	}
 	answer := map[string]any{"devices": items}
 	if h.found != nil {
@@ -217,6 +238,7 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request, d device, path, query
 		fail(w, err)
 		return
 	}
+	h.status.answered(d.ID)
 	send(w, http.StatusOK, body)
 }
 
