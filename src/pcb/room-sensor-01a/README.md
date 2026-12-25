@@ -1,7 +1,7 @@
 # lanot room sensor 01a (draft)
 
 Battery powered ESP32-C6 board for the
-[`esp32c6-room-sensor`](../../devices/esp32c6-room-sensor/) firmware: one per
+[`room-sensor`](../../../docs/battery-node.md) firmware: one per
 room, asleep nearly all the time. 60 x 55 mm, two layers.
 
 **Status: first draft.** It passes KiCad 10.0.8 ERC and DRC with 0 violations,
@@ -30,26 +30,29 @@ XIAO ESP32C6 on a breadboard. Do not order it as it is.
 ## Pins
 
 Only GPIO 0-7 can wake the C6 from deep sleep, and GPIO 0-6 are ADC1. The
-sensor pins are the firmware defaults.
+names are those in the board profile
+[`room-sensor-01a`](../../firmware/boards/room-sensor-01a.conf).
 
-| GPIO | Net | Use | Firmware setting |
+| GPIO | Net | Use | Name in the firmware |
 |---|---|---|---|
-| 0 | DOOR | Door switch, high = closed | `ROOM_SENSOR_DOOR_GPIO=0` |
-| 1 | PIR | PIR, high = motion | `ROOM_SENSOR_PIR_GPIO=1` |
-| 2 | SW | Light switch, high = pressed | `ROOM_SENSOR_SWITCH_GPIO=2` |
-| 3 | VBAT_SENSE | Battery / 2 | `ROOM_SENSOR_BATTERY_GPIO=3` |
-| 4 | AUX | Spare wake input | not used yet |
-| 5 | LED | Find-the-switch LED through 330k | not implemented yet |
-| 6, 7 | SDA, SCL | I2C (also the LP core's I2C pins) | not implemented yet |
+| 0 | DOOR | Door switch, high = closed | `door0`, in `[Contact door]` |
+| 1 | PIR | PIR, high = motion | `pir0`, in `[Motion infra]` |
+| 2 | SW | Light switch, high = pressed | `switch0`, in `[Switch switch]` |
+| 3 | VBAT_SENSE | Battery / 2 | `battery0`, in `[Battery battery]` |
+| 4 | AUX | Spare wake input | `aux0`, not used yet |
+| 5 | LED | Find-the-switch LED through 330k | `led0`, not implemented yet |
+| 6, 7 | SDA, SCL | I2C (also the LP core's I2C pins) | `i2c0.sda`, `i2c0.scl`, in `[Hdc1080 hdc1080]` |
 | 8 | IO8 | Strapping pin, pulled up | |
 | 9 | BOOT | Strapping pin, BOOT button | |
 | 16, 17 | TX, RX | UART0 on J2 | |
 | 18-21 | IO18-IO21 | J9 | |
 
-Firmware settings for this board, different from the XIAO defaults:
-`ROOM_SENSOR_BATTERY_GPIO=3`, `ROOM_SENSOR_INTERNAL_PULLDOWN=n` (the board
-has 1M pull-downs) and `ROOM_SENSOR_XIAO_ANTENNA=n` (that option drives GPIO3
-low, which is the battery divider here).
+Build with `-DLANOT_BOARD=room-sensor-01a` and a copy of
+[`room-sensor.room-sensor-01a.conf`](../../firmware/devices/room-sensor/room-sensor.room-sensor-01a.conf).
+What differs from the XIAO ESP32C6: the battery is measured (`[Battery battery]`
+is on), `pull_down = false` because the board has 1M pull-downs, and the board
+profile has no `antenna.enable` and `antenna.select`. On a XIAO, those drive
+GPIO3 low, which is the battery divider here.
 
 ## Open questions
 

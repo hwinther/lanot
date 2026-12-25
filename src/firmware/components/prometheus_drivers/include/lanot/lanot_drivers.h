@@ -51,6 +51,13 @@ lanot_err_t lanot_ds18x20_start(lanot_node_t *thermometers);
 /* Writes the temperature of one of them, with four decimals. LANOT_ERR_NOT_FOUND when there are not that many. */
 lanot_err_t lanot_ds18x20_read(lanot_node_t *thermometers, size_t index, char text[LANOT_DS18X20_TEXT_SIZE]);
 
+/* Measures, which takes 15 ms, and writes degrees and percent with this many decimals, up to 6. */
+extern const lanot_module_t lanot_hdc1080_module;
+#define LANOT_HDC1080_TEXT_SIZE 32
+
+lanot_err_t lanot_hdc1080_read(lanot_node_t *sensor, int decimals, char temperature[LANOT_HDC1080_TEXT_SIZE],
+                               char humidity[LANOT_HDC1080_TEXT_SIZE]);
+
 #ifdef __cplusplus
 }
 #endif

@@ -14,6 +14,7 @@ add_subdirectory(../components/prometheus_core prometheus_core)
 add_subdirectory(../components/prometheus_server prometheus_server)
 add_subdirectory(../components/prometheus_drivers prometheus_drivers)
 add_subdirectory(../components/prometheus_local_events prometheus_local_events)
+add_subdirectory(../components/prometheus_battery prometheus_battery)
 find_package(Threads REQUIRED)
 enable_testing()
 
@@ -111,6 +112,15 @@ set_tests_properties(server sockets_localtest sockets_nodetest sockets_quirks so
 add_executable(local_events_test local_events_test.cpp)
 target_link_libraries(local_events_test PRIVATE prometheus_local_events)
 add_test(NAME local_events COMMAND local_events_test)
+
+# Nodes that sleep. The first is the test that came with sensor_logic.c, on its own
+add_executable(sensor_logic_test sensor_logic_test.c)
+target_link_libraries(sensor_logic_test PRIVATE prometheus_battery)
+add_test(NAME sensor_logic COMMAND sensor_logic_test)
+
+add_executable(battery_test battery_test.cpp)
+target_link_libraries(battery_test PRIVATE prometheus_battery)
+add_test(NAME battery COMMAND battery_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 # The buses that the ESP8266 has in software
 set(esp8266 ${CMAKE_CURRENT_SOURCE_DIR}/../esp8266)
