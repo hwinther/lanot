@@ -183,7 +183,7 @@ And whoever can send commands, which are not authenticated:
 | Flash, image with a key | 23,424 bytes more than before: 547,760 without the web UI, 56% of a slot |
 | Static memory | 392 bytes |
 | Stack of a whole update | 3,364 bytes, on the emulated CPU; the task has 5,120 |
-| Heap | 4,628 bytes for a signature check and 1,472 for the update, plus the stack and one connection |
+| Heap | About 4,640 bytes for a signature check, it differs a little per key and 1,472 for the update, plus the stack and one connection |
 
 The cryptography costs almost nothing in flash, because WPA3 had already brought it. The stack does not include the
 sockets, the resolver, NVS and logging: those run above the deepest point, not below it, but only a board can show it. The
