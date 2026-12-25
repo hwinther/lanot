@@ -83,6 +83,24 @@ target_compile_features(image_trailer_test PRIVATE cxx_std_17)
 add_test(NAME image_trailer COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/image_trailer_test.sh
          $<TARGET_FILE:image_trailer_test> ${CMAKE_CURRENT_SOURCE_DIR}/../tools/ota_image.py)
 
+# What ESP8266 does instead of TLS and a bootloader that goes back
+add_executable(signed_update_test signed_update_test.cpp ${ota}/src/http_head.cpp ${ota}/src/image_trailer.cpp
+               ${ota}/src/signed_update.cpp ${ota}/src/update_rules.cpp)
+target_include_directories(signed_update_test PRIVATE ${ota}/include)
+target_link_libraries(signed_update_test PRIVATE prometheus_core OpenSSL::Crypto)
+add_test(NAME update_files COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/update_files.sh
+         ${CMAKE_CURRENT_SOURCE_DIR}/../tools/ota_image.py update_files)
+add_test(NAME update_files_clean COMMAND ${CMAKE_COMMAND} -E remove_directory update_files)
+add_test(NAME signed_update COMMAND signed_update_test update_files)
+set_tests_properties(update_files PROPERTIES FIXTURES_SETUP update_files)
+set_tests_properties(update_files_clean PROPERTIES FIXTURES_CLEANUP update_files)
+set_tests_properties(signed_update PROPERTIES FIXTURES_REQUIRED update_files TIMEOUT 600)
+
+add_executable(trial_test trial_test.cpp ${ota}/src/image_check.cpp ${ota}/src/trial.cpp)
+target_include_directories(trial_test PRIVATE ${net}/include ${ota}/include)
+target_link_libraries(trial_test PRIVATE prometheus_core)
+add_test(NAME trial COMMAND trial_test)
+
 # A loop that hangs should fail, not stop the build
 set_tests_properties(server sockets_localtest sockets_nodetest sockets_quirks sockets_server PROPERTIES TIMEOUT 120)
 
