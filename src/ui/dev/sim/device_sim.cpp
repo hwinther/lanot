@@ -3,6 +3,7 @@
 //   device_sim                serves HTTP on port 8080
 //   device_sim --page <file>  also the web UI, dist/index.html.gz
 //   device_sim --setup        starts in setup mode, like a new device, and ends when the setup network closes
+//   device_sim --open         on a network, with the setup network opened by hand
 //   device_sim --schema       prints the body of /schema/v2, for test/schema.json
 #include <signal.h>
 #include <time.h>
@@ -212,12 +213,15 @@ void add(Node& parent, const char* prefix, const char* name, Node& node) {
 int main(int argc, char** argv) {
   bool print_schema = false;
   static bool setup = false;
+  bool open = false;
   static std::string page;
   for (int i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--schema") == 0) {
       print_schema = true;
     } else if (strcmp(argv[i], "--setup") == 0) {
       setup = true;
+    } else if (strcmp(argv[i], "--open") == 0) {
+      open = true;
     } else if (strcmp(argv[i], "--page") == 0 && i + 1 < argc) {
       page = read_file(argv[++i]);
     } else {
@@ -266,6 +270,7 @@ int main(int argc, char** argv) {
     if (event == LANOT_NET_EVENT_SETUP_CLOSED && setup) stop(0);
   };
   sim_net_start(net, !setup);
+  if (open && lanot_net_open_setup() != LANOT_OK) return 1;
   bool running = server.start();
   while (running && !server.stop_requested()) {
     sim_net_advance();

@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Device, hubDevices } from "../src/api.js";
+import { buildModel } from "../src/model.js";
 import { findSetup, joinNetwork } from "../src/wifi.js";
 
 const options = { skip: process.env.DEVICE_SIM ? false : "DEVICE_SIM is not set" };
@@ -77,6 +78,23 @@ test("the firmware refuses what the page refuses", options, async () => {
     assert.equal((await fetch(`${base}api/display/text?text=${text}`)).status, 400, text);
   }
   assert.equal(await device.call("api/display/text"), "before");
+});
+
+test("the device forgets its network only while the setup network is open", options, async () => {
+  const device = new Device({ base });
+  const { wifi } = buildModel(await device.schema());
+  assert.equal(await device.call(wifi.setup_open), false);
+  assert.equal(await device.call(wifi.forget), "Only available in setup mode");
+  assert.notEqual(await device.call(wifi.ssid), "");
+  await stop();
+  await start("--open");
+  while ((await device.call(wifi.mode)) !== "connected") await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(await device.call(wifi.setup_open), true);
+  assert.equal(await device.call(wifi.forget), "ok");
+  assert.equal(await device.call(wifi.ssid), "");
+  assert.equal(await device.call(wifi.mode), "setup");
+  await stop();
+  await start();
 });
 
 // The state machine is the firmware's, so this takes as long as it does there: about 25 seconds. The last test, because
