@@ -3,7 +3,11 @@
  *
  * Registers and formulas from the Texas Instruments HDC1080 datasheet (SNAS672).
  */
+#include <string.h>
+
 #include "driver.h"
+
+_Static_assert(LANOT_HDC1080_TEXT_SIZE >= DRIVER_FIXED_SIZE, "a value has to fit");
 
 enum {
     REG_TEMPERATURE = 0x00, /* humidity follows in 0x01 */
@@ -17,9 +21,8 @@ typedef struct {
     lanot_i2c_t i2c;
 } hdc1080_t;
 
-/* Temperature in degrees and relative humidity in percent. */
-static lanot_err_t hdc1080_value(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
-    (void)args;
+lanot_err_t lanot_hdc1080_read(lanot_node_t *node, int decimals, char temperature[LANOT_HDC1080_TEXT_SIZE],
+                               char humidity[LANOT_HDC1080_TEXT_SIZE]) {
     const hdc1080_t *sensor = (const hdc1080_t *)lanot_node_ctx(node);
     /* Setting the pointer starts the measurement. A read before it is ready is not acknowledged. */
     const uint8_t reg = REG_TEMPERATURE;
@@ -33,11 +36,25 @@ static lanot_err_t hdc1080_value(lanot_node_t *node, const lanot_args_t *args, l
         return err;
     }
     /* raw / 65536 * 165 - 40 degrees, and raw / 65536 * 100 percent */
-    char text[2 * DRIVER_FIXED_SIZE];
-    size_t length = driver_format_fixed(text, (data[0] << 8 | data[1]) * INT64_C(165) - 40 * 65536, 65536, 6);
-    text[length++] = ' ';
-    driver_format_fixed(text + length, (data[2] << 8 | data[3]) * INT64_C(100), 65536, 6);
-    lanot_reply_str(reply, text);
+    driver_format_fixed(temperature, (data[0] << 8 | data[1]) * INT64_C(165) - 40 * 65536, 65536, decimals);
+    driver_format_fixed(humidity, (data[2] << 8 | data[3]) * INT64_C(100), 65536, decimals);
+    return LANOT_OK;
+}
+
+/* Temperature in degrees and relative humidity in percent. */
+static lanot_err_t hdc1080_value(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)args;
+    char temperature[LANOT_HDC1080_TEXT_SIZE];
+    char humidity[LANOT_HDC1080_TEXT_SIZE];
+    const lanot_err_t err = lanot_hdc1080_read(node, 6, temperature, humidity);
+    if (err != LANOT_OK) {
+        return err;
+    }
+    lanot_reply_begin(reply);
+    lanot_reply_write(reply, temperature, strlen(temperature));
+    lanot_reply_write(reply, " ", 1);
+    lanot_reply_write(reply, humidity, strlen(humidity));
+    lanot_reply_end(reply);
     return LANOT_OK;
 }
 
