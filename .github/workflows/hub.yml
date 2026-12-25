@@ -70,6 +70,26 @@ jobs:
           curl --silent --show-error --fail http://127.0.0.1:8080/ | grep -q '<div id="app"'
           docker exec hub /usr/bin/lanot-hub -healthcheck
 
+      # With the settings of src/hub/deploy. The network has no way out, so the scan reaches nothing. The hub writes the
+      # state file when it starts, and stops if it cannot.
+      - name: Start it as in Kubernetes
+        run: |
+          mkdir "$RUNNER_TEMP/config"
+          echo '{"discovery": {"enabled": true, "ranges": ["192.0.2.0/30"], "allowAnyRange": true,
+            "stateFile": "/var/lib/lanot-hub/state.json"}}' > "$RUNNER_TEMP/config/config.json"
+          docker network create --internal nowhere
+          docker run -d --name cluster --network nowhere --user 65532:65532 --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --tmpfs /var/lib/lanot-hub:uid=65532,mode=0700 \
+            -v "$RUNNER_TEMP/config:/etc/lanot-hub:ro" -e LANOT_HUB_ALLOWED_HOSTS=hub.example lanot-hub
+          address="$(docker inspect -f '{{.NetworkSettings.Networks.nowhere.IPAddress}}' cluster)"
+          status() {
+            curl --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null -w '%{http_code}' \
+              -H "Host: $1" "http://$address:8080$2"
+          }
+          [ "$(status "$address" /healthz)" = 200 ]
+          [ "$(status hub.example /hub/v1/devices)" = 200 ]
+          [ "$(status other.example /hub/v1/devices)" = 403 ]
+
   hub:
     needs: [changes, build]
     if: always()
