@@ -130,8 +130,8 @@ while True:
             # e.g. storage_on_infra
             parts = msg.split(b"_", 2)
             room = parts[0].decode("ascii")
-            state = parts[1].decode("ascii")
-            source = parts[2].decode("ascii")
+            source = parts[1].decode("ascii")
+            state = parts[2].decode("ascii")
             http_put_request(room, state, source)
             mqtt_publish_ha_sensor(mqtt_client, room, source, state)
         else:

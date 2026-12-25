@@ -12,4 +12,4 @@ set PYTHONPATH=p:\\lanot\\src\\core
 files = [
     'main.py'
 ]
-prometheus.tftpd.tftp_client('10.20.2.197', *files)
+prometheus.tftpd.tftp_client('10.20.2.120', *files)
