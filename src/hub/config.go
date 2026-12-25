@@ -16,6 +16,10 @@ import (
 // defaultConfigPath may be missing when nothing else names a file. The hub then has no devices.
 const defaultConfigPath = "/etc/lanot-hub/config.json"
 
+// allowedHostsEnv has names for allowedHosts, separated by commas. In Kubernetes the public name is known where the hub is
+// deployed, and the file is a Secret that should not have to repeat it.
+const allowedHostsEnv = "LANOT_HUB_ALLOWED_HOSTS"
+
 const defaultDevicePort = "8080"
 
 type config struct {
@@ -45,7 +49,7 @@ func loadConfig(path string) (config, error) {
 	}
 	data, err := os.ReadFile(path)
 	if !explicit && errors.Is(err, os.ErrNotExist) {
-		return cfg, nil
+		return cfg, cfg.addHostsFromEnv()
 	}
 	if err != nil {
 		return cfg, err
@@ -58,15 +62,43 @@ func loadConfig(path string) (config, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: something follows the configuration", path)
 	}
-	return cfg, cfg.validate()
+	if err := cfg.validate(); err != nil {
+		return cfg, err
+	}
+	return cfg, cfg.addHostsFromEnv()
+}
+
+// addHostsFromEnv adds to the names of the file. A variable that is set but empty is an error: whoever set it wanted a
+// restriction, and an empty list would mean none.
+func (c *config) addHostsFromEnv() error {
+	text, ok := os.LookupEnv(allowedHostsEnv)
+	if !ok {
+		return nil
+	}
+	for name := range strings.SplitSeq(text, ",") {
+		host, err := parseAllowedHost(strings.TrimSpace(name))
+		if err != nil {
+			return fmt.Errorf("%s: %w", allowedHostsEnv, err)
+		}
+		c.AllowedHosts = append(c.AllowedHosts, host)
+	}
+	return nil
+}
+
+func parseAllowedHost(host string) (string, error) {
+	if _, port, err := net.SplitHostPort(host); host == "" || (err == nil && port != "") {
+		return "", fmt.Errorf("%q should be a name without a port", host)
+	}
+	return strings.ToLower(strings.Trim(host, "[]")), nil
 }
 
 func (c *config) validate() error {
-	for i, host := range c.AllowedHosts {
-		if _, port, err := net.SplitHostPort(host); host == "" || (err == nil && port != "") {
-			return fmt.Errorf("allowedHosts[%d]: %q should be a name without a port", i, host)
+	for i, text := range c.AllowedHosts {
+		host, err := parseAllowedHost(text)
+		if err != nil {
+			return fmt.Errorf("allowedHosts[%d]: %w", i, err)
 		}
-		c.AllowedHosts[i] = strings.ToLower(strings.Trim(host, "[]"))
+		c.AllowedHosts[i] = host
 	}
 	if err := c.Discovery.validate(); err != nil {
 		return fmt.Errorf("discovery: %w", err)

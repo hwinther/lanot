@@ -64,6 +64,25 @@ func TestLoadConfigErrors(t *testing.T) {
 	}
 }
 
+func TestAllowedHostsFromEnv(t *testing.T) {
+	for env, want := range map[string]string{
+		"Hub.example":              "file.example hub.example",
+		"hub.example, two.example": "file.example hub.example two.example",
+	} {
+		t.Setenv(allowedHostsEnv, env)
+		cfg, err := load(t, `{"allowedHosts": ["file.example"]}`)
+		if got := strings.Join(cfg.AllowedHosts, " "); err != nil || got != want {
+			t.Errorf("%q: %q and error %v, want %q", env, got, err, want)
+		}
+	}
+	for _, env := range []string{"", "hub.example,", "hub.example:443"} {
+		t.Setenv(allowedHostsEnv, env)
+		if _, err := load(t, `{}`); err == nil || !strings.Contains(err.Error(), allowedHostsEnv) {
+			t.Errorf("%q: error %v, want one about %s", env, err, allowedHostsEnv)
+		}
+	}
+}
+
 func TestExample(t *testing.T) {
 	if _, err := loadConfig("config.example.json"); err != nil {
 		t.Error(err)

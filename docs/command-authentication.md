@@ -55,7 +55,8 @@ There are two ways to give it to the device, and both need someone near it:
   curl --get --data-urlencode "value=$(cat <file>)" http://192.168.4.1:8080/key
   ```
 
-  That network is encrypted with its password. A key that is set already cannot be changed this way.
+  or open `http://192.168.4.1:8080/`, "Device functions", and enter it on the card "Access". That network is encrypted with its
+  password. A key that is set already cannot be changed this way.
 
 The device keeps the key in NVS, next to the WiFi credentials. Updates keep it; `erase-flash` does not.
 
@@ -75,9 +76,23 @@ on in the nodetest configurations [for now](https://github.com/hwinther/lanot/is
 
 ## Sending a signed command
 
+The [web page](../src/ui/README.md#the-device-key) of a device or the hub signs with the key that was entered in that browser. On a
+command line:
+
 ```sh
 python3 src/firmware/tools/send_command.py --key-file <file> <address> reset
 ```
+
+With a generated Python client, on a computer or on MicroPython:
+
+```python
+client = NodeTestTcpClient('<address>')
+client.set_device_key(open('<file>').read())
+client.reset()  # signed from here on, as is die()
+client.signed(b'os')  # any other command. prometheus.misc.CommandRefused tells why the device did not take it
+```
+
+These clients do not percent-encode arguments, so over HTTP an argument with a space, `%` or `&` does not work, signed or not.
 
 ### The format
 

@@ -1,0 +1,81 @@
+name: Manifest diff
+
+# Renders src/hub/deploy for a pull request and its base, checks it with kubeconform and against the variables in its
+# README, and shows the difference in a comment. The renders are listed in .github/manifest-renders.txt, which container.yml
+# publishes from too, and the files behind the image in .github/manifest-image-sources.txt.
+#
+# Not the workflow of the same name in the other app repositories, which is synced from wshno/devops: that one has a paths
+# filter for deploy/. There is none here: "manifest-diff" can then be a required check.
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: manifest-diff-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      diff: ${{ steps.detect.outputs.diff }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # HEAD is the merge commit, so its first parent is the base branch.
+      - name: Detect changes
+        id: detect
+        run: |
+          diff=true
+          if git diff --quiet HEAD^1 HEAD -- src/hub/deploy src/hub/Dockerfile .github/manifest-renders.txt \
+            .github/manifest-image-sources.txt .github/workflows/manifest-diff.yml; then
+            diff=false
+          fi
+          echo "diff=$diff" | tee -a "$GITHUB_OUTPUT"
+
+  diff:
+    needs: changes
+    if: needs.changes.outputs.diff == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # for the comment
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Render, validate and report
+        uses: hwinther/reusable-workflows/.github/actions/manifests@a06a4e2c50c67c1c7e8cef8985971b07d5b3479e # v2.54.0
+        with:
+          mode: diff
+          renders_file: .github/manifest-renders.txt
+          image_sources_file: .github/manifest-image-sources.txt
+
+  manifest-diff:
+    needs: [changes, diff]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          WANTED: ${{ needs.changes.outputs.diff }}
+          DIFF: ${{ needs.diff.result }}
+        run: |
+          echo "changes=$CHANGES wanted=$WANTED diff=$DIFF"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$WANTED" = true ]; then
+            [ "$DIFF" = success ]
+          else
+            [ "$DIFF" = skipped ]
+          fi

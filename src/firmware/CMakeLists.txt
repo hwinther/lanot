@@ -13,6 +13,7 @@ set(EXTRA_COMPONENT_DIRS "${lanot_device_dir}/main")
 set(SDKCONFIG_DEFAULTS "${lanot_device_dir}/sdkconfig.defaults")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+include("${CMAKE_CURRENT_LIST_DIR}/tools/version.cmake")
 include("${lanot_device_dir}/device.cmake" OPTIONAL) # settings of the build that only this device has
 project(lanot-${LANOT_DEVICE})
 

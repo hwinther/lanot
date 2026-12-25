@@ -183,8 +183,9 @@ src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
   part that is signed, and `attach` names the file after it. If another one is at the address, `oe` says for example
   `the image is for another board: lanot-pcb-rev-c, not nodemcu-esp12e`, and nothing has happened. That also goes for
   `nodemcu-esp12e` and `lolin-d1-mini`, although they have the same pins. To change the board of a device, use USB.
-- The version comes from `git describe`, so the build needs the tags of the repository, and the last tag has to look like
-  `v1.2.3`. The build stops if it does not. **A device only takes a newer version**: a higher tag, or more commits since the
+- The version comes from `git describe` and the last tag like `v1.2.3`, so the build needs the tags of the repository. It
+  passes over other tags, such as `hub-v1.2.3` for [the hub](../../hub/deploy/README.md#releasing) and `v1.2.3-something`. Without
+  a version the build stops. **A device only takes a newer version**: a higher tag, or more commits since the
   same one. Changes that are not committed do not count. To undo a release, publish the old code under a newer version, or
   use USB.
 - To change keys, give both files, separated by a semicolon and in quotes, sign that image with the old key, and use the new

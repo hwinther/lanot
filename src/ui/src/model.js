@@ -37,6 +37,8 @@ function control(method) {
     kind: method.kind,
     type: method.type,
     unit: method.unit ?? "",
+    // What to sign it as, if the device wants that. A client of the setup network does not need it
+    sign: method.auth ? method.command : undefined,
     replies: method.replies === true,
     args: args.map((arg) => ({ ...arg, label: friendly(arg.name), unit: arg.unit ?? "" })),
     poll: readable && method.replies === true && !args.some((arg) => arg.required),
@@ -89,7 +91,9 @@ export function buildModel(schema, { setupPage = false } = {}) {
       setupOpen,
     };
   });
-  return { device: String(schema.device), wifi, nodes: nodes.filter((node) => node.controls.length > 0) };
+  // Older firmware restarts without a signature, but the page has never had a button for it
+  const signs = Array.isArray(schema.commands) && schema.commands.some((c) => c.command === "reset");
+  return { device: String(schema.device), wifi, signs, nodes: nodes.filter((node) => node.controls.length > 0) };
 }
 
 export function formatValue(value) {

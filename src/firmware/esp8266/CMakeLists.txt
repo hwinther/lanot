@@ -15,6 +15,7 @@ set(EXTRA_COMPONENT_DIRS
 set(COMPONENTS main bootloader esptool_py partition_table pthread)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+include("${CMAKE_CURRENT_LIST_DIR}/../tools/version.cmake")
 
 # The SDK builds with gnu++11 and gnu99. The last option wins.
 idf_build_set_property(CXX_COMPILE_OPTIONS "-std=gnu++17" APPEND)

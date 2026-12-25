@@ -1,0 +1,4 @@
+# The renders in the signed manifests artifact, one per line. container.yml publishes them and manifest-diff.yml reviews
+# them:
+#   <out-path>=<deploy-dir>[,<component>]
+lanot-hub.yaml=src/hub/deploy

@@ -1,0 +1,3 @@
+# The files each image is built from, so that manifest-diff.yml shows a new base image, which the placeholder tag hides:
+#   <image>=<path>[,<path>...]
+ghcr.io/hwinther/lanot/hub=src/hub/Dockerfile

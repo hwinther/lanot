@@ -56,8 +56,9 @@ const (
 	// A device has places for three HTTP clients. This leaves one for others.
 	requestsPerDevice = 2
 	maxAnswer         = 256 << 10 // a schema with all 96 commands is far below this
-	maxArgs           = 16        // limits.hpp in the firmware
-	maxQuery          = 500       // after encoding; the firmware takes 512
+	maxRefusal        = 1 << 10
+	maxArgs           = 16  // limits.hpp in the firmware
+	maxQuery          = 500 // after encoding; the firmware takes 512
 )
 
 var (
@@ -137,6 +138,13 @@ func (c *deviceClient) get(ctx context.Context, d device, path, query string) ([
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
+	case http.StatusForbidden:
+		// A command without a good signature. The device says what is wrong with it
+		var refusal struct{ Value string }
+		if json.NewDecoder(io.LimitReader(resp.Body, maxRefusal)).Decode(&refusal) != nil || refusal.Value == "" {
+			refusal.Value = "The device refused the command"
+		}
+		return nil, &apiError{http.StatusForbidden, "refused", refusal.Value}
 	case http.StatusNotFound:
 		return nil, &apiError{http.StatusNotFound, "not_found", "The device does not know this command"}
 	default:

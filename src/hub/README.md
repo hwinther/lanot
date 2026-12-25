@@ -17,8 +17,19 @@ docker run --rm --read-only --cap-drop ALL -p 8080:8080 \
   -v "$PWD/config.json:/etc/lanot-hub/config.json:ro" lanot-hub
 ```
 
-The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set. In Kubernetes, use `GET /healthz` for the probes. It says that the hub
-runs, not that devices answer.
+The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set. `GET /healthz` says
+that the hub runs, not that devices answer.
+
+### Kubernetes
+
+[deploy/](deploy/README.md) has the manifests, and says what the cluster has to provide: the configuration as a Secret,
+a login in front, and a way to the network of the devices.
+
+### Releases
+
+The hub and the firmware are released on their own. A tag `hub-v<version>` is a release of the hub, and only of the hub. A tag
+`v<version>` is one of the firmware, and only of that. So a new version of one says nothing about the other. How to make a release is in
+[deploy/README.md](deploy/README.md#releasing).
 
 ## Configuration
 
@@ -29,7 +40,7 @@ A JSON file: `-config`, else `$LANOT_HUB_CONFIG`, else `/etc/lanot-hub/config.js
 |---|---|---|
 | `listen` | `:8080` | Address to listen on |
 | `ui` | `/public` | Directory with the built page |
-| `allowedHosts` | any | Names, without port, that browsers use for the hub. **Set this**, see below. |
+| `allowedHosts` | any | Names, without port, that browsers use for the hub. **Set this**, see below. `$LANOT_HUB_ALLOWED_HOSTS` adds more, separated by commas; set but empty is an error. |
 | `devices` | none | `id` (letters, digits, `-`, `_`), `address` (`host` or `host:port`, port 8080 by default) and optionally `name` |
 | `discovery` | off | See [Discovery](#discovery) |
 
@@ -39,7 +50,10 @@ The API is in [the README of the UI](../ui/README.md#hub-api). The hub is not a 
 
 - Only devices in the list, by `id`. A request cannot name an address. Discovered devices count from when they are
   approved.
-- Only `schema/v2`, `version`, `uname`, `uptime`, `sysinfo`, and commands below `api/`. Not `reset` and `die`.
+- Only `schema/v2`, `version`, `uname`, `uptime`, `sysinfo`, `auth`, `reset`, and commands below `api/`. Not `die`, after which
+  a device has no network services, and not `key`.
+- [Signatures](../../docs/command-authentication.md) as they are. **The hub has no device keys**: the page signs in the browser,
+  and the device checks. When it refuses, the hub answers 403 with the code `refused` and the reason from the device.
 - It builds the request to the device itself, from checked parts. Headers and cookies of the browser are not passed on,
   redirects are not followed, and an answer that is not JSON is not passed back.
 - Arguments are percent-encoded for the device. Control characters are refused, and so is more than 500 bytes after the
@@ -129,7 +143,7 @@ Devices prove nothing about themselves. Anything in the ranges can answer like o
 - **Only addresses in `ranges` are ever contacted**, also for what is read from the state file. No request can name an
   address, and a device cannot either: redirects are not followed, and an answer from an address that was not asked is
   ignored. Loopback, link-local (with the metadata service of clouds) and public addresses need `allowAnyRange`.
-- **Nothing more is passed on** than for other devices: `reset` and `die` are not.
+- **Nothing more is passed on** than for other devices: `die` and `key` are not.
 - With **`autoAdd`** there is no approval, and any host in the ranges can put itself on the page. It then gets the commands
   that people send to it, with their arguments. Use it only where nothing but devices can join the network.
   "Forget" does not last there: the next scan adds the device again.
@@ -203,7 +217,9 @@ nobody looks, nothing is checked. Devices under `found` are left alone.
 ## Security
 
 **There is no login.** Anyone who can reach the hub can control the devices. Put a login in front of it, and keep the
-devices on a network that only the hub reaches.
+devices on a network that only the hub reaches. Restarting, updating and WiFi changes also need the key of the device, unless its
+firmware is older or `allow_unsigned` is on. A hub that someone has broken into cannot make such commands, but it serves the page
+in which people enter their keys.
 
 A device changes state on a plain `GET`, which any web page can make a browser send. The hub does not have that
 problem:
@@ -223,6 +239,9 @@ Left for later:
 - `Access-Control-Allow-Origin: *` and JSONP on the devices can be turned off (`ServerOptions::cross_origin`) once
   nothing but the hub uses them.
 - Limits for each client of the hub.
+- Signed commands without a person, such as restarting a device every night. The hub, or better a separate program, would
+  then need keys: as files that the owner mounts read-only, one for each device that it may control, never in the
+  configuration or the state file.
 
 ## Adding a source of devices
 
@@ -255,9 +274,7 @@ Nothing of this is built. It is here so that it can be decided. Devices can alre
 
 What it needs first:
 
-- **Authenticated commands.** `start` should be among those that need it, and the hub then needs a way to sign for a device, or to
-  pass on what the page has signed. Without it anyone on the network can start an update, as today, to the image that the
-  owner has published.
+- ~~Authenticated commands.~~ Done: `start` needs a signature, which the page makes and the hub passes on.
 - **The device has to tell that it is on trial.** `mode` does not say so today; the hub could only see that a new version runs.
 - **A place in the file for the board.** The trailer of version 1 has neither board nor version, and version 2 has no board
   either. Until then the catalogue has to be right about it, because nothing stops a device from taking the image of another board.

@@ -360,6 +360,8 @@ enough. Anything central is built on top and is optional.
   discovered at runtime and that would stretch its scope.
 - Sources live in this repo: `src/ui/` and `src/hub/`. The hub can move to its
   own repo later if it grows.
+- 2026-12-25: the hub can be deployed to Kubernetes, see `src/hub/deploy/README.md`. It is released on its own with
+  tags `hub-v<version>`, while `v<version>` stays the firmware's. Not deployed yet.
 
 **Extended schema**
 - The existing `schema` stays unchanged for current clients.
