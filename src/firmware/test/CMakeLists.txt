@@ -122,6 +122,11 @@ add_executable(battery_test battery_test.cpp)
 target_link_libraries(battery_test PRIVATE prometheus_battery)
 add_test(NAME battery COMMAND battery_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
+add_executable(node_update_test node_update_test.cpp)
+target_link_libraries(node_update_test PRIVATE prometheus_battery OpenSSL::Crypto)
+add_test(NAME node_update COMMAND node_update_test)
+set_tests_properties(node_update PROPERTIES TIMEOUT 120)
+
 # The buses that the ESP8266 has in software
 set(esp8266 ${CMAKE_CURRENT_SOURCE_DIR}/../esp8266)
 add_executable(bit_bang_test bit_bang_test.cpp)

@@ -117,6 +117,7 @@ void Machine::on_address_lost(int64_t now) {
 // --- Setup network ---
 
 void Machine::show_setup(bool manual, int64_t now) {
+  if (station_only_) return;
   const bool opened = !setup_;
   setup_ = true;
   setup_manual_ = manual;

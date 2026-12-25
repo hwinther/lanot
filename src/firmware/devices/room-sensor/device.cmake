@@ -1,6 +1,4 @@
-# Read by src/firmware/CMakeLists.txt before project(). Only what main needs is built: none of the servers, the network
-# component or the updates, and so no web page either.
+# Read by src/firmware/CMakeLists.txt before project(). Only what main needs is built, and the linker leaves out what is not
+# used of that: none of the servers, and so no web page either.
 idf_build_set_property(MINIMAL_BUILD ON)
-
-# The device cannot fetch updates yet, so there is no .ota.bin either
-set(LANOT_NO_UPDATES ON)
+set(LANOT_WEB_UI "OFF" CACHE STRING "Not for this device")

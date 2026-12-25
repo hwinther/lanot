@@ -17,10 +17,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/tools/version.cmake")
 include("${lanot_device_dir}/device.cmake" OPTIONAL) # settings of the build that only this device has
 project(lanot-${LANOT_DEVICE})
 
-if(LANOT_NO_UPDATES) # set in device.cmake
-    return()
-endif()
-
 # What devices download: the image with a trailer, see components/prometheus_ota/FORMAT.md. Not signed; that is a step of
 # its own. The other .bin files are for flashing over USB.
 idf_build_get_property(python PYTHON)
