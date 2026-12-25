@@ -46,6 +46,24 @@ test("a class named like something every object has is no problem", () => {
   assert.equal(one({ name: "m" }, "constructor").control, "field");
 });
 
+test("the setup page takes over connect, but only when there is one", () => {
+  const network = (options) => {
+    const built = buildModel(schema, options);
+    return [built.wifi, built.nodes.find((n) => n.title === "Net").controls.map((c) => c.name)];
+  };
+  const [wifi, all] = network();
+  assert.equal(wifi.connect, "api/net/connect");
+  assert.equal(wifi.setup_open, "api/net/setup_open");
+  assert.deepEqual(all, ["connect", "error", "forget", "ip", "mode", "rssi", "setup_open", "ssid"]);
+  const [, rest] = network({ setupPage: true });
+  assert.deepEqual(rest, ["error", "forget", "ip", "mode", "rssi", "ssid"]);
+  // Another node, or one that lacks something, has none
+  const nodes = schema.nodes.map((n) => ({ ...n, methods: n.methods.filter((m) => m.name !== "setup_open") }));
+  const older = buildModel({ ...schema, nodes }, { setupPage: true });
+  assert.equal(older.wifi, null);
+  assert.ok(older.nodes.find((n) => n.title === "Net").controls.some((c) => c.name === "connect"));
+});
+
 test("commands outside api/ are left out", () => {
   for (const url of ["reset", "api/../reset", "api/x/../../y", "//example.com/api/x", "api/x?a=b", "api/", null]) {
     assert.equal(one({ name: "m", url }), undefined, String(url));

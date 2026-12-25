@@ -55,8 +55,12 @@ prefix = w
 | `error` | `we` | Why the last attempt failed: `none`, `not found`, `wrong password`, `timeout`, `failed` |
 | `ssid`, `ip` | `ws`, `wi` | The network and the address |
 | `rssi` | `wr` | dBm, `None` when not connected |
+| `setup_open` | `wo` | Whether the setup network is open, so that `connect` and `forget` work |
 | `connect` | `wc` | Takes `ssid` and `password` |
 | `forget` | `wf` | Erases the credentials and opens the setup network |
+
+The [web UI](../../../ui/README.md#wifi-setup) has a setup page made of these commands. Over HTTP, `connect` is a GET with the
+password in the address. The setup network is encrypted with its own password, and the firmware does not log addresses, but on any other network the password would be readable on the way.
 
 `connect` and `forget` only work while the setup network is open, because commands are not authenticated. The C
 functions work at any time; they are for the console, a button or a display.

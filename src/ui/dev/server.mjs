@@ -1,6 +1,8 @@
 // Serves the built page together with something for it to talk to. No dependencies.
 //
 //   node dev/server.mjs                         one made-up device
+//   node dev/server.mjs --setup                 the same in setup mode. The network "missing" is not there, passwords
+//                                               that start with "wrong" are refused, and anything else connects
 //   node dev/server.mjs --hub                   a hub with three devices, one of them offline
 //   node dev/server.mjs --device http://host:8080   a real device or the simulator, read and controlled for real
 //
@@ -26,9 +28,29 @@ class FakeDevice {
       .map((method) => [method.url, method]),
   );
   #started = Date.now();
+  #network = { mode: "connected", error: "none", ssid: "Home", ip: "192.0.2.10", rssi: -58, setup_open: false };
 
-  constructor(version) {
+  constructor(version, setup = false) {
     this.version = version;
+    if (setup)
+      Object.assign(this.#network, { mode: "setup", ssid: "", ip: "192.168.4.1", rssi: null, setup_open: true });
+  }
+
+  // As the firmware: three attempts, and 10 seconds to read the new address. The device simulator does it properly.
+  #connect(args) {
+    const network = this.#network;
+    if (!network.setup_open) return "Only available in setup mode";
+    const ssid = args.get("ssid");
+    const error =
+      ssid === "missing" ? "not found" : args.get("password")?.startsWith("wrong") ? "wrong password" : null;
+    Object.assign(network, { mode: "connecting", error: "none", ssid });
+    if (error) setTimeout(() => Object.assign(network, { error }), 3000);
+    setTimeout(() => {
+      if (error) return Object.assign(network, { mode: "setup", ssid: "" });
+      Object.assign(network, { mode: "connected", ip: "192.0.2.10", rssi: -58 });
+      setTimeout(() => Object.assign(network, { setup_open: false }), 10000);
+    }, 6000);
+    return `Connecting to ${ssid}`;
   }
 
   // The body of the answer, or null for 404.
@@ -42,6 +64,8 @@ class FakeDevice {
       if (path === "uptime") return `${98000 + seconds} seconds`;
       const method = this.#methods.get(path);
       if (method === undefined) return undefined;
+      if (path === "api/net/connect") return this.#connect(args);
+      if (path.startsWith("api/net/")) return this.#network[method.name] ?? null;
       if (method.kind === "write" && args.size > 0) {
         const text = [...args.values()][0];
         this.#values.set(path, method.type === "bool" ? text === "true" : method.type === "int" ? Number(text) : text);
@@ -61,7 +85,7 @@ const devices = new Map([
   ["greenhouse", { name: "Greenhouse", device: new FakeDevice("0.3.1/0.3.1") }],
   ["garage", { name: "Garage", device: null }],
 ]);
-const single = new FakeDevice("0.4.0/0.4.0");
+const single = new FakeDevice("0.4.0/0.4.0", mode === "--setup");
 
 function send(response, status, body, type = "application/json") {
   response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-cache" });

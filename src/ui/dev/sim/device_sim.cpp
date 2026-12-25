@@ -2,6 +2,7 @@
 //
 //   device_sim                serves HTTP on port 8080
 //   device_sim --page <file>  also the web UI, dist/index.html.gz
+//   device_sim --setup        starts in setup mode, like a new device, and ends when the setup network closes
 //   device_sim --schema       prints the body of /schema/v2, for test/schema.json
 #include <signal.h>
 #include <time.h>
@@ -17,6 +18,7 @@
 #include "prometheus/modules.hpp"
 #include "prometheus/network_server.hpp"
 #include "prometheus/schema.hpp"
+#include "sim_net.hpp"
 
 using namespace prometheus;
 
@@ -183,6 +185,9 @@ pin = gpio5
 [Adc light]
 prefix = a
 pin = gpio36
+
+[Network net]
+prefix = w
 )";
 
 std::string read_file(const char* path) {
@@ -206,10 +211,13 @@ void add(Node& parent, const char* prefix, const char* name, Node& node) {
 
 int main(int argc, char** argv) {
   bool print_schema = false;
+  static bool setup = false;
   static std::string page;
   for (int i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--schema") == 0) {
       print_schema = true;
+    } else if (strcmp(argv[i], "--setup") == 0) {
+      setup = true;
     } else if (strcmp(argv[i], "--page") == 0 && i + 1 < argc) {
       page = read_file(argv[++i]);
     } else {
@@ -220,7 +228,7 @@ int main(int argc, char** argv) {
   static SimPlatform platform;
   static SimHal hal;
   core_init(&platform, &hal);
-  if (lanot_register_builtin_modules() != LANOT_OK) return 1;
+  if (lanot_register_builtin_modules() != LANOT_OK || lanot_net_register() != LANOT_OK) return 1;
 
   static Node root("Simulated");
   static ModuleManager modules(root);
@@ -251,5 +259,18 @@ int main(int argc, char** argv) {
   g_server = &server;
   signal(SIGINT, stop);
   signal(SIGTERM, stop);
-  return server.run() ? 0 : 1;
+
+  lanot_net_config_t net = {};
+  net.callback = [](void*, lanot_net_event_t event) {
+    // Whoever used the setup network cannot reach a real device after this
+    if (event == LANOT_NET_EVENT_SETUP_CLOSED && setup) stop(0);
+  };
+  sim_net_start(net, !setup);
+  bool running = server.start();
+  while (running && !server.stop_requested()) {
+    sim_net_advance();
+    running = server.run_once(200);
+  }
+  server.stop();
+  return running ? 0 : 1;
 }

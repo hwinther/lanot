@@ -184,6 +184,15 @@ static lanot_err_t network_rssi(lanot_node_t *node, const lanot_args_t *args, la
     return err;
 }
 
+/* For the web UI, which offers its setup page then. `mode` does not tell: it is `connected` when the setup network was
+ * opened by hand on a device that is on a network. */
+static lanot_err_t network_setup_open(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_reply_bool(reply, setup_open());
+    return LANOT_OK;
+}
+
 static lanot_err_t network_connect(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
     (void)node;
     const char *ssid = lanot_args_str(args, "ssid");
@@ -222,6 +231,7 @@ static const lanot_command_t network_commands[] = {
     {"ssid", "s", true, network_ssid, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"ip", "i", true, network_ip, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"rssi", "r", true, network_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
+    {"setup_open", "o", true, network_setup_open, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
     {"connect", "c", true, network_connect, LANOT_ACTION, LANOT_TYPE_STRING, NULL, connect_args},
     {"forget", "f", true, network_forget, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,

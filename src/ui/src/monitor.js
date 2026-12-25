@@ -59,7 +59,7 @@ export class Monitor {
   async command(url, args) {
     this.#commands.set(url, (this.#commands.get(url) ?? 0) + 1);
     try {
-      return await this.device.call(url, args, true);
+      return await this.device.call(url, args, { urgent: true });
     } catch (error) {
       if (isDown(error)) this.#fail(error);
       throw error;

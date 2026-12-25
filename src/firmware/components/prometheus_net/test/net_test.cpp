@@ -378,7 +378,7 @@ static void test_commands() {
     return answer.substr(0, answer.find("\r\n"));
   };
 
-  CHECK(send("cap") == "wc we wf wi wm wr ws");
+  CHECK(send("cap") == "wc we wf wi wm wr wo ws");
   fake_status = {};
   fake_status.mode = LANOT_NET_CONNECTED;
   snprintf(fake_status.ssid, sizeof fake_status.ssid, "home");
@@ -390,12 +390,14 @@ static void test_commands() {
   CHECK(send("wr") == "-61");
 
   // Connected: nothing can be changed.
+  CHECK(send("wo") == "False");
   CHECK(send("connect other:" + secret) == "Only available in setup mode");
   CHECK(send("wc", "ssid=other&password=12345678MARK") == "Only available in setup mode");
   CHECK(send("wf") == "Only available in setup mode");
   CHECK(set_ssid.empty() && forgotten == 0);
 
   fake_status.setup_open = true;
+  CHECK(send("wo") == "True" && send("wm") == "connected");
   CHECK(send("connect other") == "Missing : between ssid and password");
   CHECK(send("connect other:short") == "Invalid ssid or password length");
   CHECK(send("connect " + std::string(33, 's') + ":" + secret) == "Invalid ssid or password length");

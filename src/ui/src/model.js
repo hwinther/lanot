@@ -7,6 +7,9 @@ const CLASSES = {
   Led: { hide: ["on", "off"] }, // the switch for `value` does the same
 };
 
+// What the setup page needs from the node of the class Network, by method.
+const WIFI = ["setup_open", "connect", "mode", "error", "ssid", "ip"];
+
 export class SchemaError extends Error {}
 
 export function friendly(name) {
@@ -39,10 +42,13 @@ function control(method) {
   return { ...base, control: "field" };
 }
 
-export function buildModel(schema) {
+// `wifi` has the addresses for the setup page, or is null. With `setupPage` that page has the form, so the node of the
+// network does not.
+export function buildModel(schema, { setupPage = false } = {}) {
   if (schema?.version !== 1 || !Array.isArray(schema.nodes)) {
     throw new SchemaError("This page does not know the schema version of the device");
   }
+  let wifi = null;
   const nodes = schema.nodes.map((node) => {
     const methods = (Array.isArray(node.methods) ? node.methods : []).filter(
       (method) => typeof method.name === "string" && isCommandUrl(method.url),
@@ -51,6 +57,13 @@ export function buildModel(schema) {
     if (controls.some((c) => c.control === "switch")) {
       const hide = Object.hasOwn(CLASSES, node.class) ? CLASSES[node.class].hide : [];
       controls = controls.filter((c) => !hide.includes(c.name));
+    }
+    if (node.class === "Network") {
+      const urls = Object.fromEntries(methods.map((method) => [method.name, method.url]));
+      if (WIFI.every((name) => Object.hasOwn(urls, name))) {
+        wifi = urls;
+        if (setupPage) controls = controls.filter((c) => c.name !== "connect" && c.name !== "setup_open");
+      }
     }
     const path = String(node.path);
     const parts = path.split(".").slice(1); // without "root"
@@ -61,7 +74,7 @@ export function buildModel(schema) {
       controls,
     };
   });
-  return { device: String(schema.device), nodes: nodes.filter((node) => node.controls.length > 0) };
+  return { device: String(schema.device), wifi, nodes: nodes.filter((node) => node.controls.length > 0) };
 }
 
 export function formatValue(value) {

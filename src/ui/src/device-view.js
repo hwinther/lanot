@@ -8,13 +8,15 @@ const INPUT = {
   float: { type: "number", step: "any", inputmode: "decimal" },
 };
 
-// `back`: a link to the list of the hub, or null.
-export function deviceView(device, back) {
+// `back`: a link to the list of the hub, or null. `openSetup(wifi)` shows the setup page; without it, as on a hub, the
+// network is a node like any other.
+export function deviceView(device, back, openSetup = null) {
   let views = new Map(); // url -> function(value, error)
   const badge = statusBadge();
   const title = h("h1", { class: "text-2xl font-semibold wrap-anywhere", tabindex: "-1" }, device.name || "Device");
   const facts = h("p", { class: style.muted });
   const problem = h("div", { role: "alert" });
+  const setup = h("div");
   const nodes = h("fieldset", { class: "grid min-w-0 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3" });
   const pause = h("button", { type: "button", class: style.plain, onclick: togglePause }, "Pause updates");
   const element = h(
@@ -27,6 +29,7 @@ export function deviceView(device, back) {
       pause,
     ),
     problem,
+    setup,
     nodes,
   );
 
@@ -42,11 +45,19 @@ export function deviceView(device, back) {
         showProblem(status === "offline" ? error : null);
       },
       schema(schema) {
-        const model = buildModel(schema);
+        const model = buildModel(schema, { setupPage: openSetup !== null });
         if (!device.name) title.textContent = model.device;
         document.title = title.textContent;
         views = new Map();
         nodes.replaceChildren(...model.nodes.map((node) => nodeCard(node, monitor, views)));
+        setup.replaceChildren();
+        if (openSetup && model.wifi) {
+          const notice = setupNotice(() => openSetup(model.wifi));
+          views.set(model.wifi.setup_open, (open) => {
+            if (open !== true) notice.remove();
+            else if (!notice.isConnected) setup.append(notice);
+          });
+        }
         if (model.nodes.length === 0) nodes.append(h("p", { class: style.muted }, "This device has no functions."));
       },
       info(name, value) {
@@ -93,6 +104,15 @@ export function deviceView(device, back) {
       monitor.stop();
     },
   };
+}
+
+function setupNotice(onclick) {
+  return h(
+    "div",
+    { class: `${style.card} mb-4 flex flex-wrap items-center justify-between gap-4 p-4` },
+    h("p", { class: "min-w-0 flex-1 basis-64" }, "The setup network of this device is open."),
+    h("button", { type: "button", class: style.primary, onclick }, "Set up WiFi"),
+  );
 }
 
 function describe(error, lastAnswer) {

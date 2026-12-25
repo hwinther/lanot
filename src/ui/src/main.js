@@ -1,6 +1,8 @@
 import { Device, hubDevices } from "./api.js";
 import { deviceView } from "./device-view.js";
 import { h, statusBadge, style } from "./dom.js";
+import { setupView } from "./setup-view.js";
+import { findSetup } from "./wifi.js";
 
 const OVERVIEW_POLL_MS = 15000;
 const app = document.getElementById("app");
@@ -82,10 +84,23 @@ function hub(devices) {
   route(false);
 }
 
+// The page came from a device. In setup mode it starts with that.
+async function standalone(device) {
+  const functions = (focus) => show(deviceView(device, null, setup), focus);
+  const setup = (wifi, focus = true) =>
+    show(
+      setupView(device, wifi, () => functions(true)),
+      focus,
+    );
+  const wifi = await findSetup(device);
+  if (wifi) setup(wifi, false);
+  else functions(false);
+}
+
 async function start() {
   try {
     const devices = await hubDevices();
-    if (devices === null) show(deviceView(new Device(), null), false);
+    if (devices === null) await standalone(new Device());
     else hub(devices);
   } catch (error) {
     app.replaceChildren(
