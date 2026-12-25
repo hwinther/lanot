@@ -45,8 +45,12 @@ bool parse(const ConfFile& file, T& target) {
   return false;
 }
 
-// Every device has to start on every board, with nothing connected and with everything. When a device comes that needs a
-// certain board, this needs a list.
+// Battery nodes have a configuration of their own kind, and boards with other pins. battery_test reads those.
+bool for_battery(const std::string& name) {
+  return name == "room-sensor" || name == "room-sensor-01a" || name == "xiao-esp32c6";
+}
+
+// Every device has to start on every board, with nothing connected and with everything.
 void test_device(const ConfFile& file, const std::vector<ConfFile>& boards, bool connected) {
   static DeviceConfig config;
   if (!parse(file, config)) return;
@@ -96,7 +100,7 @@ int main(int argc, char** argv) {
   CHECK_EQ(lanot_drivers_register(), LANOT_OK);
   CHECK_EQ(register_local_events(), LANOT_OK);
 
-  const std::vector<ConfFile> boards = conf_files(firmware / "boards");
+  std::vector<ConfFile> boards = conf_files(firmware / "boards");
   CHECK(!boards.empty());
   for (const ConfFile& file : boards) {
     BoardProfile board;
@@ -104,9 +108,13 @@ int main(int argc, char** argv) {
     if (parse(file, board)) CHECK_STR(board.name(), file.path.stem().string());
   }
 
+  boards.erase(std::remove_if(boards.begin(), boards.end(),
+                              [](const ConfFile& file) { return for_battery(file.path.stem().string()); }),
+               boards.end());
+
   size_t devices = 0;
   for (const fs::directory_entry& entry : fs::directory_iterator(firmware / "devices")) {
-    if (!entry.is_directory()) continue;
+    if (!entry.is_directory() || for_battery(entry.path().filename().string())) continue;
     for (const ConfFile& file : conf_files(entry.path())) {
       test_device(file, boards, false);
       test_device(file, boards, true);
