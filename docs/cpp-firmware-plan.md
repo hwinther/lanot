@@ -230,11 +230,11 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - Status: done on simulated devices, not on hardware. `LocalEvents` is in
   `components/prometheus_local_events`. The clients run unchanged against the
   real servers in `src/firmware/test/client_test.py` and `html5ui_test.py`.
-- What the generated Python clients cannot read is what they could not read
-  from the MicroPython version either: answers over 10 bytes on TCP, and a
-  DS18x20 on UDP, which takes longer than they wait. One difference: with
-  everything connected, `cap` is longer than the 100 bytes they read, because
-  of the new commands.
+- That showed what the generated Python clients could not read from either
+  version: answers over 10 bytes on TCP, a DS18x20 on UDP, which takes longer
+  than they waited, and `cap` over 100 bytes. The clients now read whole
+  answers. Copies made before that, such as those in
+  `src/devices/esp32-test01`, still have those limits.
 
 **8. Release**
 - `release.yml` builds and publishes the C/C++ firmware next to the
