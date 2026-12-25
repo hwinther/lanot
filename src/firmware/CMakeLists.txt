@@ -13,6 +13,7 @@ set(EXTRA_COMPONENT_DIRS "${lanot_device_dir}/main")
 set(SDKCONFIG_DEFAULTS "${lanot_device_dir}/sdkconfig.defaults")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+include("${CMAKE_CURRENT_LIST_DIR}/tools/version.cmake")
 project(lanot-${LANOT_DEVICE})
 
 # What devices download: the image with a trailer, see components/prometheus_ota/FORMAT.md. Not signed; that is a step of

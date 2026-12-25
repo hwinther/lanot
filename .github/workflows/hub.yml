@@ -1,6 +1,6 @@
 name: Hub
 
-# Tests lanot-hub in src/hub and builds its image, with the web UI inside. Nothing is published yet.
+# Tests lanot-hub in src/hub and builds its image, with the web UI inside. container.yml publishes it, for a tag hub-v*.
 #
 # There is no paths filter on pull_request: "hub" can then be a required check. The build itself is skipped when a pull
 # request touches neither the hub nor the UI.

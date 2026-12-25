@@ -1,0 +1,16 @@
+# The devices that someone has approved, see README.md for the size.
+#
+# No storageClassName: the cluster's default class it is. A variable with an empty default would not
+# do. Unquoted by kustomize it becomes null, which works once, and after that every reconcile fails
+# because the class of a claim cannot change from what the cluster filled in. README.md has a patch
+# for another class.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lanot-hub-state
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

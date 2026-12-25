@@ -1,0 +1,99 @@
+name: Publish hub
+
+# Releases lanot-hub (src/hub) when its own tag is pushed, `hub-v<version>`: the image ghcr.io/hwinther/lanot/hub, and then
+# src/hub/deploy rendered with that image as a signed OCI artifact, ghcr.io/hwinther/lanot/manifests, which Flux in
+# hwinther/proxmox pulls. How to release is in src/hub/deploy/README.md.
+#
+# The firmware has the plain tags, v<version>, and release.yml. Neither kind of tag starts the other workflow.
+#
+# Vulnerabilities in the way that cannot be fixed yet? Let the build fail, then run this workflow by hand at the tag
+# ("Use workflow from" -> the tag) with "Fail the build" off.
+
+on:
+  workflow_dispatch:
+    inputs:
+      grype_fail_build:
+        description: "Fail the build if Grype finds vulnerabilities"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "hub-v[0-9]*"
+
+permissions: {}
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Before anything is pushed: a run by hand on a branch would publish the version that comes next.
+  version:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Read the version from the tag
+        id: tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ] || ! [[ "$GITHUB_REF_NAME" =~ ^hub-v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
+            echo "::error::$GITHUB_REF is not a release of the hub. Run this at a tag such as hub-v1.2.3."
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}" | tee -a "$GITHUB_OUTPUT"
+
+  container:
+    needs: version
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+      pull-requests: write # the reusable workflow asks for it, for its comment on pull requests
+    uses: hwinther/reusable-workflows/.github/workflows/docker-container.yml@a06a4e2c50c67c1c7e8cef8985971b07d5b3479e # v2.54.0
+    with:
+      container_registry: ghcr.io
+      container_image_name_postfix: hub
+      # The Dockerfile copies src/ui and src/hub, so the context is the root of the repository.
+      build_context: .
+      dockerfile: src/hub/Dockerfile
+      # GitVersion then sees the tags of the hub and not those of the firmware. For a tagged commit the version is the tag.
+      override_config: tag-prefix=hub-v
+      # Would need contents: write. The SBOMs are workflow artifacts and attestations of the image.
+      release_asset_upload_enabled: false
+      grype_fail_build: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.grype_fail_build == 'false' && 'never' || 'auto' }}
+
+  # Signed in this job (a composite action runs in the job of its caller), so the cosign identity of the artifact is
+  # container.yml@refs/tags/hub-v*, which the OCIRepository in the cluster verifies.
+  manifests:
+    needs: [version, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check the version of the image
+        env:
+          WANTED: ${{ needs.version.outputs.version }}
+          BUILT: ${{ needs.container.outputs.version }}
+        run: |
+          if [ "$BUILT" != "$WANTED" ]; then
+            echo "::error::The tag says $WANTED, but GitVersion made the image $BUILT. No manifests are published."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Render, validate, push and sign
+        uses: hwinther/reusable-workflows/.github/actions/manifests@a06a4e2c50c67c1c7e8cef8985971b07d5b3479e # v2.54.0
+        with:
+          mode: push
+          artifact: ghcr.io/hwinther/lanot/manifests
+          tag: ${{ needs.version.outputs.version }}
+          images: ghcr.io/hwinther/lanot/hub:${{ needs.version.outputs.version }}@${{ needs.container.outputs.image_digest }}
+          renders_file: .github/manifest-renders.txt

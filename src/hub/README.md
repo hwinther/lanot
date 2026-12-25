@@ -17,8 +17,19 @@ docker run --rm --read-only --cap-drop ALL -p 8080:8080 \
   -v "$PWD/config.json:/etc/lanot-hub/config.json:ro" lanot-hub
 ```
 
-The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set. In Kubernetes, use `GET /healthz` for the probes. It says that the hub
-runs, not that devices answer.
+The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set. `GET /healthz` says
+that the hub runs, not that devices answer.
+
+### Kubernetes
+
+[deploy/](deploy/README.md) has the manifests, and says what the cluster has to provide: the configuration as a Secret,
+a login in front, and a way to the network of the devices.
+
+### Releases
+
+The hub and the firmware are released on their own. A tag `hub-v<version>` is a release of the hub, and only of the hub. A tag
+`v<version>` is one of the firmware, and only of that. So a new version of one says nothing about the other. How to make a release is in
+[deploy/README.md](deploy/README.md#releasing).
 
 ## Configuration
 
@@ -29,7 +40,7 @@ A JSON file: `-config`, else `$LANOT_HUB_CONFIG`, else `/etc/lanot-hub/config.js
 |---|---|---|
 | `listen` | `:8080` | Address to listen on |
 | `ui` | `/public` | Directory with the built page |
-| `allowedHosts` | any | Names, without port, that browsers use for the hub. **Set this**, see below. |
+| `allowedHosts` | any | Names, without port, that browsers use for the hub. **Set this**, see below. `$LANOT_HUB_ALLOWED_HOSTS` adds more, separated by commas; set but empty is an error. |
 | `devices` | none | `id` (letters, digits, `-`, `_`), `address` (`host` or `host:port`, port 8080 by default) and optionally `name` |
 | `discovery` | off | See [Discovery](#discovery) |
 

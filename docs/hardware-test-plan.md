@@ -562,7 +562,7 @@ update, and the way back if something fails. The commands for the key, the build
 [README](../src/firmware/esp8266/README.md#what-the-owner-does).
 
 Preparation. A is the image to start from. B, C and D are updates, each with one more commit than the one before, so that
-their versions are in order (`git describe --tags` tells):
+their versions are in order (`git describe --tags --match 'v[0-9]*' --exclude '*-*'` tells):
 
 | Image | What is in it |
 |---|---|
