@@ -27,6 +27,9 @@ inline prometheus::ServerOptions loopback_options() {
   prometheus::ServerOptions options;
   options.udp_port = options.tcp_port = options.http_port = 0;
   options.bind_address = INADDR_LOOPBACK;
+  // All clients come from one address here. The limits per address have tests of their own.
+  options.tcp_per_address = options.http_per_address = options.http_waiting_per_address = 0;
+  options.attempts_per_second = 0;
   return options;
 }
 
@@ -42,13 +45,16 @@ inline void pump_for(prometheus::NetworkServer& server, int milliseconds) {
 
 class TestClient {
  public:
-  TestClient(int type, uint16_t port, int receive_buffer = 0) : fd_(socket(AF_INET, type, 0)) {
+  // `host` is the last number of its own address, 127.0.0.x
+  TestClient(int type, uint16_t port, int receive_buffer = 0, uint32_t host = 1) : fd_(socket(AF_INET, type, 0)) {
     CHECK(fd_ >= 0);
     if (receive_buffer != 0) setsockopt(fd_, SOL_SOCKET, SO_RCVBUF, &receive_buffer, sizeof receive_buffer);
     const int on = 1;
     if (type == SOCK_STREAM) setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
     sockaddr_in address = {};
     address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl((INADDR_LOOPBACK & ~0xFFu) | host);
+    CHECK_EQ(bind(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof address), 0);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = htons(port);
     CHECK_EQ(connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof address), 0);

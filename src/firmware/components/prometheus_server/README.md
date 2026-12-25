@@ -52,8 +52,10 @@ answer; only network separation or, later, signed commands do.
 
 | What | Default | Beyond it |
 |---|---|---|
-| TCP clients | 3 | takes the place of the client that has been silent longest, if that is at least 60 s; otherwise closed at once |
-| HTTP clients | 3 | waits in the queue of the socket |
+| TCP clients | 3, of which 2 from one address | takes the place of the client that has been silent longest, if that is at least 60 s; otherwise closed at once. An address with 2 can only replace its own |
+| HTTP clients | 3, of which 2 from one address | waits, up to 10 s |
+| HTTP clients waiting | 5, of which 4 from one address | closed; with all 5 taken, waits in the queue of the socket |
+| Datagrams and new connections from one address | 100 per second, after a burst of 200 | dropped, closed; logged once |
 | UDP senders with an unfinished frame | 3 | the one heard from least recently is forgotten |
 | Datagram | 1024 bytes | dropped |
 | Frame (command and arguments) | 512 bytes | dropped |
@@ -63,16 +65,30 @@ answer; only network separation or, later, signed commands do.
 | Answer to one command | 2048 bytes, about 1800 over HTTP | not sent and logged; 500 over HTTP |
 
 Schemas can be longer than the buffer: they are generated again for each part that is sent. There is no
-limit per address yet, so one host can take all the places.
+limit on commands over an open TCP connection; each client gets its turn.
+
+The limits per address keep one host from taking all the places, and are in `ServerOptions`, where 0 turns one off. Two
+connections and four waiting are the six that a browser opens at once. They count addresses: clients behind one proxy,
+such as a hub, share them, and several hosts together, or someone who fakes the sender of datagrams, get past them. The
+rate is above what the MicroPython version could answer, so existing clients should not notice it.
+
+There is no password to guess, so there is no limit on wrong attempts. Starting an update has a limit of its own, see
+[prometheus_ota](../prometheus_ota/README.md).
+
+The task of the servers is watched by the task watchdog: a single command that takes longer than
+`CONFIG_ESP_TASK_WDT_TIMEOUT_S`, 5 seconds, resets the chip. `IdfPlatform::lock()` starts the time again for each command,
+so many slow ones in a row are not a problem.
 
 ## Differences from the Python version
 
-- `shell` on TCP is gone, like the other admin commands.
+- `shell` on TCP is gone, and so are `eval`, `tftpd` and the file commands. A test checks that they get no answer.
 - An unknown URL gets a complete 404 response. Python sends a status line and nothing else.
 - Bad requests get 400, 405, 408, 414, 431 or 505 instead of 404.
 - TCP clients are limited in number. In Python they are not, and one that never closes stays forever.
 - Arguments over HTTP are percent-decoded, see above.
 - A datagram over the limit is dropped; Python cuts it at 500 bytes and runs what is left.
+- Kept the same: a command whose arguments are not valid UTF-8 is dropped without an answer, as in the Python version
+  with #34. Without that fix the Python server stops.
 - A frame split over datagrams has to be complete within 10 seconds.
 
 Kept, because the generated clients depend on it:

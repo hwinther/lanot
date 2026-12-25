@@ -1,0 +1,66 @@
+/*
+ * Updating the firmware over the network. Plain C11 without ESP-IDF types, like lanot_net.h.
+ *
+ * Every function is safe to call from any task, and none of them waits for the network: the update runs in a
+ * task of its own.
+ */
+#ifndef LANOT_OTA_H
+#define LANOT_OTA_H
+
+#include "lanot/lanot_core.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Buffer sizes, including the terminating zero. */
+#define LANOT_OTA_VERSION_SIZE 33
+#define LANOT_OTA_ERROR_SIZE 64
+
+/* Between the end of one attempt and the next. Anyone on the network can start an update, and each attempt costs a
+ * TLS handshake and may rewrite the flash. */
+#define LANOT_OTA_PAUSE_S 60
+
+typedef enum {
+    LANOT_OTA_IDLE = 0,
+    LANOT_OTA_CONNECTING = 1,
+    LANOT_OTA_DOWNLOADING = 2,
+    LANOT_OTA_VERIFYING = 3,
+    LANOT_OTA_RESTARTING = 4, /* installed; the new image starts in a moment */
+} lanot_ota_state_t;
+
+typedef struct {
+    lanot_ota_state_t state;
+    int percent;                          /* of the download */
+    char version[LANOT_OTA_VERSION_SIZE]; /* of the image last offered by the source; empty before that */
+    char error[LANOT_OTA_ERROR_SIZE];     /* why the last update was not installed, or not kept; empty if it was */
+} lanot_ota_status_t;
+
+typedef enum {
+    LANOT_OTA_STARTED = 0,
+    LANOT_OTA_NO_SOURCE = 1, /* the configuration has no `url` */
+    LANOT_OTA_BUSY = 2,      /* one is running already */
+    LANOT_OTA_ON_TRIAL = 3,  /* the running image is not confirmed, and may still have to go back to the other one */
+    LANOT_OTA_TOO_SOON = 4,  /* less than LANOT_OTA_PAUSE_S since the last attempt */
+    LANOT_OTA_FAILED = 5,    /* out of memory */
+} lanot_ota_start_t;
+
+/* Where updates come from. Only the configuration may decide this, never a command. https:// only; `{target}`
+ * becomes the name of the chip. LANOT_ERR_INVALID_ARG if the URL cannot be used, LANOT_ERR_INVALID_STATE if there
+ * is a source already. Call it at startup. */
+lanot_err_t lanot_ota_set_source(const char *url);
+
+/* Fetches the image of the source, and restarts into it if it is a different one. */
+lanot_ota_start_t lanot_ota_start(void);
+
+void lanot_ota_get_status(lanot_ota_status_t *status);
+
+/* Registers the module "Ota" and the command `ota`. Call it once, after core_init and before the configuration is
+ * loaded. */
+lanot_err_t lanot_ota_register(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

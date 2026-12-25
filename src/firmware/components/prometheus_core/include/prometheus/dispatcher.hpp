@@ -31,6 +31,9 @@ class Dispatcher {
   // reset; custom commands. Takes the platform lock.
   DispatchResult handle(const char* command, size_t length, const Args& args, Reply& reply);
 
+  // For a configuration that is read after the dispatcher is made. Call it before the servers start.
+  void set_reset_enabled(bool enabled) { options_.reset_enabled = enabled; }
+
   Platform& platform() { return platform_; }
   // Up to date with the tree. Call it with the lock held, and use the result only while holding it.
   const CommandTable& table();

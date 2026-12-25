@@ -14,6 +14,8 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
 CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
 CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+# Heap: notices a write past the end of an allocation when it is freed, and resets
+CONFIG_HEAP_POISONING_LIGHT=y
 
 # Watchdogs. Most are on by default and are listed so that a changed default is noticed; the task watchdog
 # only logs by default, here it resets the chip.
@@ -24,15 +26,40 @@ CONFIG_ESP_TASK_WDT_INIT=y
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
 
-# Network. The servers use up to 10 sockets, which is the default limit, and OTA needs some too
-CONFIG_LWIP_MAX_SOCKETS=16
+# Network. The servers use up to 15 sockets and OTA one more
+CONFIG_LWIP_MAX_SOCKETS=20
 # On by default, and listed for the same reason as the watchdogs: prometheus_net and prometheus_server need them
 CONFIG_LWIP_SO_REUSE=y
 CONFIG_LWIP_IP4_FRAG=y
+# The servers only listen on IPv4. Without this the device has IPv6 addresses that nothing answers on, and 30 kB more
+CONFIG_LWIP_IPV6=n
 CONFIG_LWIP_DHCPS=y
 CONFIG_ESP_WIFI_ENABLED=y
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
 CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=y
 CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=y
+
+# TLS is only used as a client, to fetch updates. Certificates are always checked, against the roots of the most common
+# public authorities; prometheus_ota/README.md tells why
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=n
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+CONFIG_MBEDTLS_SSL_PROTO_TLS1_2=y
+# Turned off to save space and because nothing should use it: key exchange without forward secrecy, renegotiation,
+# session tickets, and curves that no public authority uses
+CONFIG_MBEDTLS_KEY_EXCHANGE_RSA=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_CLIENT_SSL_SESSION_TICKETS=n
+CONFIG_MBEDTLS_ECP_DP_SECP521R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP256R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED=n
+CONFIG_MBEDTLS_X509_CRL_PARSE_C=n
+CONFIG_MBEDTLS_X509_CSR_PARSE_C=n
+CONFIG_MBEDTLS_PKCS7_C=n
+CONFIG_MBEDTLS_ERROR_STRINGS=n
+CONFIG_MBEDTLS_SELF_TEST=n
 
 # Flash encryption and secure boot are irreversible and belong in the later release profile, not here.

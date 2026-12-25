@@ -303,6 +303,11 @@ void test_dispatcher() {
   CHECK_STR(udp(locked, "reset\r\ndie\r\n"), "");
   CHECK_EQ(platform.resets, 1);
   CHECK_EQ(platform.stops, 1);
+  locked.set_reset_enabled(true);
+  CHECK_STR(udp(locked, "reset\r\n"), "ok\r\n");
+  locked.set_reset_enabled(false);
+  CHECK_STR(udp(locked, "reset\r\n"), "");
+  CHECK_EQ(platform.resets, 2);
 
   // left out on purpose
   for (const char* command : {"eval 1+1", "ls", "ls /", "pwd", "cd /", "remove x", "shell", "tftpd", "quit"}) {

@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "prometheus/http_client.hpp"
+#include "prometheus/rate_limiter.hpp"
 #include "prometheus/tcp_client.hpp"
 
 namespace prometheus {
@@ -16,7 +17,8 @@ class NetworkServer {
  public:
   // `root` is the node the dispatcher was made for.
   NetworkServer(Dispatcher& dispatcher, const Node& root, const ServerOptions& options = ServerOptions())
-      : dispatcher_(dispatcher), options_(options), http_context_{dispatcher, root, options_} {}
+      : dispatcher_(dispatcher), options_(options), http_context_{dispatcher, root, options_},
+        limiter_(options.attempts_per_second, options.attempts_burst) {}
   ~NetworkServer() { stop(); }
   NetworkServer(const NetworkServer&) = delete;
   NetworkServer& operator=(const NetworkServer&) = delete;
@@ -52,14 +54,25 @@ class NetworkServer {
     FrameParser parser;
   };
 
+  // An HTTP connection without a place yet
+  struct Waiting {
+    int fd = -1;
+    uint32_t address = 0;
+    uint32_t since = 0;
+    uint32_t number = 0;  // tells who came first
+  };
+
   static uint16_t port_of(int fd);
   int open_port(int type, int port, const char* name);
   Peer& find_peer(uint32_t address, uint16_t port, uint32_t now);
   void receive_datagrams(uint32_t now);
-  bool http_has_place() const;
+  bool allow_attempt(uint32_t address, uint32_t now);
+  HttpClient* find_http_place(uint32_t address);
+  void serve_waiting(uint32_t now);
+  uint32_t check_waiting(uint32_t now);
   void accept_tcp(uint32_t now);
   void accept_http(uint32_t now);
-  int accept_client(int listener, uint32_t now);
+  int accept_client(int listener, uint32_t now, uint32_t& address);
   void log(lanot_log_level_t level, const char* what, int error);
 
   Dispatcher& dispatcher_;
@@ -76,6 +89,9 @@ class NetworkServer {
   Peer peers_[kUdpPeers];
   TcpClient tcp_clients_[kTcpClients];
   HttpClient http_clients_[kHttpClients];
+  Waiting waiting_[kHttpWaiting];
+  uint32_t next_number_ = 0;
+  RateLimiter limiter_;
   char datagram_[kMaxDatagram + 1];  // one more, to notice what does not fit
   char reply_[kMaxReply];
 };

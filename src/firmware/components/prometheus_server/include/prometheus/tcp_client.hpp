@@ -14,7 +14,8 @@ class TcpClient {
  public:
   bool is_open() const { return fd_ >= 0; }
   int fd() const { return fd_; }
-  void open(int fd, uint32_t now);
+  void open(int fd, uint32_t address, uint32_t now);
+  uint32_t address() const { return address_; }
   void close();
 
   // Nothing is read while an answer waits to be sent.
@@ -31,6 +32,7 @@ class TcpClient {
   void handle(Dispatcher& dispatcher, const Frame& frame);
 
   int fd_ = -1;
+  uint32_t address_ = 0;  // in network byte order
   bool closing_ = false;
   uint32_t last_active_ = 0;
   const char* input_ = nullptr;  // what is left of chunk_

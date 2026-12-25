@@ -27,7 +27,17 @@ struct ServerOptions {
   // TCP clients may stay connected forever, as existing ones expect. When all places are taken, a new client
   // gets the place of the one that has been silent the longest, if that is at least this long.
   uint32_t tcp_idle = 60000;
+  uint32_t http_wait_timeout = 10000;  // for a place to become free
   uint32_t udp_fragment_timeout = 10000;  // for the rest of a frame that was split over datagrams
+
+  // Per client address, so that one host cannot keep the others out. 0 turns a limit off. Clients behind the same
+  // address translation or proxy count as one.
+  uint32_t tcp_per_address = 2;
+  uint32_t http_per_address = 2;      // being answered; more than that wait
+  uint32_t http_waiting_per_address = 4;  // with the two above, the 6 connections that a browser opens
+  // Datagrams and new connections. Commands on an open TCP connection are not counted.
+  uint32_t attempts_per_second = 100;
+  uint32_t attempts_burst = 200;
 };
 
 }  // namespace prometheus

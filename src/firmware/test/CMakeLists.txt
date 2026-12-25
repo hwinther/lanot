@@ -54,8 +54,8 @@ add_test(NAME url COMMAND url_test)
 # prometheus_net has host tests of its own; this only needs the module "Network"
 set(net ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_net)
 set(ota ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_ota)
-add_executable(config_test config_test.cpp ${net}/src/net_commands.c)
-target_include_directories(config_test PRIVATE ${net}/include)
+add_executable(config_test config_test.cpp ${net}/src/net_commands.c ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
+target_include_directories(config_test PRIVATE ${net}/include ${ota}/include)
 target_link_libraries(config_test PRIVATE prometheus_core prometheus_drivers)
 add_test(NAME config COMMAND config_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
@@ -63,6 +63,20 @@ add_executable(image_check_test image_check_test.cpp ${ota}/src/image_check.cpp)
 target_include_directories(image_check_test PRIVATE ${net}/include ${ota}/include)
 target_link_libraries(image_check_test PRIVATE prometheus_core)
 add_test(NAME image_check COMMAND image_check_test)
+
+add_executable(ota_test ota_test.cpp ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
+target_include_directories(ota_test PRIVATE ${ota}/include)
+target_link_libraries(ota_test PRIVATE prometheus_core)
+add_test(NAME ota COMMAND ota_test)
+
+# Keys and signatures are made for the test and thrown away with the build folder
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+add_executable(image_trailer_test image_trailer_test.cpp ${ota}/src/image_trailer.cpp)
+target_include_directories(image_trailer_test PRIVATE ${ota}/include)
+target_link_libraries(image_trailer_test PRIVATE OpenSSL::Crypto)
+target_compile_features(image_trailer_test PRIVATE cxx_std_17)
+add_test(NAME image_trailer COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/image_trailer_test.sh
+         $<TARGET_FILE:image_trailer_test> ${CMAKE_CURRENT_SOURCE_DIR}/../tools/ota_image.py)
 
 # A loop that hangs should fail, not stop the build
 set_tests_properties(server sockets_localtest sockets_nodetest sockets_quirks sockets_server PROPERTIES TIMEOUT 120)

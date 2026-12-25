@@ -10,8 +10,9 @@
 
 namespace prometheus {
 
-void TcpClient::open(int fd, uint32_t now) {
+void TcpClient::open(int fd, uint32_t address, uint32_t now) {
   fd_ = fd;
+  address_ = address;
   closing_ = false;
   last_active_ = now;
   input_length_ = 0;

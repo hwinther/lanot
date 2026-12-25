@@ -1,9 +1,9 @@
 # C/C++ firmware plan
 
-Status: track A and phases 1 to 4 are done, and `nodetest` runs the core, WiFi
+Status: track A and phases 1 to 5 are done, and `nodetest` runs the core, WiFi
 and the servers. Bug fixes to the MicroPython framework are in review (#34 and
 #35). Next: the first flash of a NodeMCU-32S, see `src/firmware/README.md`, then
-the rest of phase 5 (OTA over TLS). Nothing has run on real hardware yet. Last
+phase 6. Nothing has run on real hardware yet. Last
 updated 2026-12-24.
 
 This document records the plan for a C/C++ version of the `prometheus`
@@ -77,7 +77,7 @@ src/firmware/
     prometheus_net/      WiFi STA/AP, provisioning, NVS configuration
     prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080
     prometheus_drivers/  one file per driver, written against a small bus interface
-    prometheus_ota/      keeping or giving up a new image; OTA over TLS to come
+    prometheus_ota/      OTA over TLS, image format with signatures, keeping or giving up a new image
   boards/                board profiles (logical pin names to GPIOs)
   devices/nodetest/      main/, sdkconfig.defaults, partitions.csv
   test/                  host tests of the core, the servers and the configuration files
@@ -204,6 +204,11 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
   tightened once the hub proxies calls (see track G).
 - The signature format for OTA images and modules has an algorithm field from
   the start, so signing can be turned on or changed later without a new format.
+- Done. The server is checked against the ESP-IDF certificate bundle, signing
+  is implemented and off, and no command accepts a URL. Details, limits and the
+  commands for the owner are in `components/prometheus_ota/README.md` and
+  `FORMAT.md`. None of the removed commands exist in the C/C++ code, and a host
+  test checks that they get no answer.
 
 **6. Drivers for nodetest**
 - Built in: `Led`, `Digital`, `Adc`.
@@ -403,6 +408,8 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 
 ## Open items
 
+- Where devices fetch updates from: `url` in `nodetest.conf` is not set yet.
+- When to start signing releases, and with which key.
 - Pin map for the first breadboard setup (needed in phase 6).
 - Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules
   (LittleFS), 48 KiB NVS, partition table at `0x10000`. To be confirmed
@@ -436,8 +443,10 @@ Verified on 2026-12-24:
 - The core produces the same command table and `schema` output as the Python
   framework for three node trees (host tests), and builds as an ESP-IDF
   component for `esp32` and `esp32c6`.
-- `nodetest` with WiFi and the servers builds for all three chips and uses 53%
-  (`esp32`), 57% (`esp32s31`) and 62% (`esp32c6`) of an OTA slot. In QEMU, with
+- `nodetest` with WiFi, the servers, the drivers and OTA builds for all three
+  chips and uses 63% (`esp32`), 69% (`esp32s31`) and 74% (`esp32c6`) of an OTA
+  slot. In QEMU, an `esp32` image updates itself over HTTPS, refuses images it
+  should not install, and survives a power cut during the download. With
   a stand-in for the WiFi driver, the servers answer over lwIP and the
   bootloader rolls back an image that was not confirmed.
 - MicroPython 1.29.0 builds for all boards with ESP-IDF 5.5.2; the ESP32

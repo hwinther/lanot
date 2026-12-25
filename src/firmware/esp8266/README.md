@@ -61,7 +61,7 @@ the WiFi credentials. `erase-flash` removes them. The table cannot be changed ov
   about 4 and has no extra resolution. The chip measures 0 to 1.0 V. NodeMCU and D1 mini boards have a divider that makes it
   0 to about 3.2 V on the pin A0; a bare module does not. The MicroPython version answers 0 to 1024 on ESP8266, so a client
   that reads the ADC sees values about four times as large after a board is moved over.
-- The servers take 1 TCP and 2 HTTP clients at a time, and requests to UDP are at most 512 bytes. `CMakeLists.txt` has all limits.
+- The servers take 1 TCP and 2 HTTP clients at a time, with 2 more waiting, and requests to UDP are at most 512 bytes. `CMakeLists.txt` has all limits.
 - The setup network is WPA2 only, as the SDK has no WPA3 for it. Joining a WPA3 network is supported by the SDK.
 - The LED on the boards is on when the pin is low, hence `inverted = true` in the configuration.
 - GPIO 1 and 3 (console) and 6 to 11 (flash) are refused. There is no check for one pin with two uses.

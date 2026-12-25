@@ -22,7 +22,7 @@ CONFIG_ESP_PANIC_PRINT_REBOOT=y
 # The device configuration is read in this task, which ends after that
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
 
-# Network. The servers use up to 7 sockets
+# Network. The servers use up to 9 sockets
 CONFIG_LWIP_MAX_SOCKETS=10
 CONFIG_LWIP_SO_REUSE=y
 CONFIG_ESP8266_WIFI_ENABLE_WPA3_SAE=y

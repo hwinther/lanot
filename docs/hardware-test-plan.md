@@ -5,7 +5,7 @@ to v1.29.0 has only been built. This plan collects the hardware checks from the
 pull requests into one pass. Tick the boxes and write down what differs; a
 failed step is a useful result.
 
-Parts 1 to 3, 5 and 6 test what is on `main`. Part 4 tests open pull requests and
+Parts 1 to 3 and 5 to 7 test what is on `main`. Part 4 tests open pull requests and
 can wait. Part 1 is the one that matters most, and within it 1.1 to 1.7.
 
 Use placeholder values from your own network where the plan says `<ssid>`,
@@ -328,6 +328,29 @@ estimate for free data memory with WiFi up is about 35 kB; TLS needs about 17 kB
 - [ ] `stats` after all that: the unused stack of `console`, `net` and the server task. Under 500 bytes is too little.
 
 A TLS download cannot be measured yet; that is the next step after this.
+
+## Part 7: updates over the network
+
+Needs a web server with HTTPS and a publicly issued certificate, and `url` under
+`[Ota ota]` in `src/firmware/devices/nodetest/nodetest.conf` pointing at it, so
+the image has to be built rather than downloaded from CI. `ota.bin` below is
+`build/esp32/lanot-nodetest-esp32.ota.bin` from a second build with another
+version. See `src/firmware/components/prometheus_ota/README.md`.
+
+- [ ] `ota` answers `Update started`, `op` counts up, and `om` ends with
+      `restarting`. Other commands still answer meanwhile. Time it took: ______
+- [ ] After the restart the log says that the new image is confirmed, and
+      `version` and `ov` show the new version. WiFi credentials are still there.
+- [ ] `ota` again: `oe` says `already installed`. A third one right after is
+      refused because it is too soon.
+- [ ] Power off in the middle of a download: the board starts the old image.
+- [ ] Publish an image, switch the router off right after the restart, and press
+      the reset button within 10 minutes: the board goes back to the old image
+      and `oe` says that the update was undone.
+- [ ] `sysinfo` during a download: free memory ______ (the emulator had 145 kB,
+      without real WiFi).
+- [ ] The log shows no watchdog messages during any of this.
+- [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
 
 ## What to report back
 
