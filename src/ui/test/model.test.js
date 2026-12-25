@@ -64,6 +64,23 @@ test("the setup page takes over connect, but only when there is one", () => {
   assert.ok(older.nodes.find((n) => n.title === "Net").controls.some((c) => c.name === "connect"));
 });
 
+test("what needs an open setup network is marked, if the device can tell whether it is open", () => {
+  const marked = (from, options) => {
+    const net = buildModel(from, options).nodes.find((n) => n.title === "Net");
+    return [net.setupOpen, net.controls.filter((c) => c.needsSetup).map((c) => c.name)];
+  };
+  assert.deepEqual(marked(schema), ["api/net/setup_open", ["connect", "forget"]]); // through a hub
+  assert.deepEqual(marked(schema, { setupPage: true }), ["api/net/setup_open", ["forget"]]);
+  const without = (test) => ({
+    ...schema,
+    nodes: schema.nodes.map((n) => ({ ...n, methods: n.methods.filter(test) })),
+  });
+  assert.deepEqual(marked(without((m) => m.name !== "setup_open")), [null, []]);
+  // Also when there is no setup page, because something else is missing
+  assert.deepEqual(marked(without((m) => m.name !== "ip")), ["api/net/setup_open", ["connect", "forget"]]);
+  assert.ok(model.nodes.every((n) => n.title === "Net" || n.setupOpen === null));
+});
+
 test("commands outside api/ are left out", () => {
   for (const url of ["reset", "api/../reset", "api/x/../../y", "//example.com/api/x", "api/x?a=b", "api/", null]) {
     assert.equal(one({ name: "m", url }), undefined, String(url));
