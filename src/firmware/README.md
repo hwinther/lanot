@@ -99,7 +99,8 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
    Hold the BOOT button if the flashing does not start. Erasing removes whatever was there before, such as MicroPython.
    Leave `erase-flash` out later on: it also erases the WiFi credentials, and so does the merged file.
 2. On the serial console, try `cap`, `uname`, `b1` (the blue LED goes on), `b0` and `ar`.
-3. The console also shows the name and password of the setup network, `nodetest-` and six characters. There are three
+3. The console also shows the name and password of the setup network, `nodetest-` and six characters. So does an SSD1306,
+   if one is connected. There are three
    ways to get the board onto your own network:
    - type `connect <ssid>:<password>` on the console, or
    - join the setup network with a phone or computer, open <http://192.168.4.1:8080/> and fill in the
@@ -135,7 +136,8 @@ command `ota` then fetches it; `om`, `op` and `oe` tell how it goes. See
 ## Display and statistics
 
 With an SSD1306 connected, the sensor values are shown and updated every 5 minutes. `[LocalEvents events]` in
-`devices/nodetest/nodetest.conf` changes that or turns it off, see
+`devices/nodetest/nodetest.conf` changes that or turns it off. While the setup network is open, the display shows its name
+and password instead; `setup = false` in the same section turns that off. See
 [prometheus_local_events](components/prometheus_local_events/README.md).
 
 `stats`, on the console or over the network, tells how much memory is free and how much stack each task has never used, in

@@ -3,7 +3,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "lanot/lanot_drivers.h"
 #include "prometheus/args.hpp"
 #include "prometheus/reply.hpp"
 #include "prometheus/sink.hpp"
@@ -23,7 +22,10 @@ constexpr uint32_t kRetryMs = 2000;     // a DHT may not be asked more often, an
 // A thermometer may be a little slower than the datasheet says, and this costs nothing here
 constexpr uint32_t kConversionMs = LANOT_DS18X20_CONVERSION_MS + 50;
 
+constexpr uint32_t kSetupMs = 10000;    // how often the setup network is drawn again, over a text from a client
+
 uint32_t g_interval_ms = 0;
+bool g_show_setup = false;
 
 lanot_err_t probe(const lanot_config_t* cfg, lanot_node_t*) {
   g_interval_ms = 0;
@@ -31,6 +33,10 @@ lanot_err_t probe(const lanot_config_t* cfg, lanot_node_t*) {
   const lanot_err_t error = lanot_config_int(cfg, "interval", &interval);
   if (error != LANOT_OK && error != LANOT_ERR_NOT_FOUND) return error;
   if (interval < kMinInterval || interval > kMaxInterval) return LANOT_ERR_INVALID_ARG;
+  bool show_setup = true;
+  const lanot_err_t setup_error = lanot_config_bool(cfg, "setup", &show_setup);
+  if (setup_error != LANOT_OK && setup_error != LANOT_ERR_NOT_FOUND) return setup_error;
+  g_show_setup = show_setup;
   g_interval_ms = static_cast<uint32_t>(interval) * 1000;
   return LANOT_OK;
 }
@@ -56,6 +62,8 @@ lanot_err_t register_local_events() {
 }
 
 uint32_t local_events_interval() { return g_interval_ms; }
+
+bool local_events_show_setup() { return g_show_setup; }
 
 uint32_t LocalEvents::step() {
   // Every step looks up what it needs: a node can be removed by `rescan` whenever the lock is free.
@@ -143,11 +151,43 @@ lanot_err_t LocalEvents::draw(Node& display) {
   }
   lanot_text_t texts[kMaxLines];
   for (size_t i = 0; i < count_; ++i) texts[i] = {lines_[i].x, lines_[i].y, lines_[i].text};
-  const lanot_err_t error = lanot_ssd1306_draw(&display, texts, count_);
+  return draw(display, texts, count_);
+}
+
+lanot_err_t LocalEvents::draw(Node& display, const lanot_text_t* texts, size_t count) {
+  const lanot_err_t error = lanot_ssd1306_draw(&display, texts, count);
   if (error != LANOT_OK && !display_failed_) lanot_log(LANOT_LOG_WARN, "the display does not answer");
   if (error == LANOT_OK && display_failed_) lanot_log(LANOT_LOG_INFO, "the display answers again");
   display_failed_ = error != LANOT_OK;
   return error;
+}
+
+// True while the display belongs to the setup network: no sensor values then.
+bool LocalEvents::show_setup(Node& display, uint32_t now) {
+  if (setup_ == nullptr) return false;
+  SetupNetwork network = {};
+  if (setup_(&network)) {
+    if (setup_shown_ && tree_generation() == generation_ && now - started_ < kSetupMs) return true;
+    // 16 characters fit on a line, and a name can have 32
+    const size_t length = strlen(network.name);
+    const lanot_text_t texts[] = {
+        {0, 0, "WiFi setup:"}, {0, 10, network.name},     {0, 20, length > 16 ? network.name + 16 : ""},
+        {0, 30, "Password:"},  {0, 40, network.password}, {0, 50, network.address},
+    };
+    setup_shown_ = true;  // also after an error, which may have come after the picture
+    draw(display, texts, sizeof texts / sizeof texts[0]);
+    generation_ = tree_generation();
+    started_ = now;
+    return true;
+  }
+  if (!setup_shown_) return false;
+  // At once and not after the sensors, so that the password is gone. Until that has worked, nothing else is drawn.
+  count_ = 0;
+  if (draw(display) != LANOT_OK) return true;
+  setup_shown_ = false;
+  greeted_ = true;
+  pause_ = 0;
+  return false;
 }
 
 uint32_t LocalEvents::wait() {
@@ -157,6 +197,7 @@ uint32_t LocalEvents::wait() {
     return kPollMs;
   }
   const uint32_t now = lanot_millis();
+  if (show_setup(*display, now)) return kPollMs;
   if (!greeted_) {
     greeted_ = true;
     count_ = 0;

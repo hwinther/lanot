@@ -98,6 +98,19 @@ static void start_core(Device &device)
              static_cast<unsigned>(device.config.module_count()));
 }
 
+/* For the display. The password goes there and to the serial console, never to a command or the log. */
+static bool setup_network(prometheus::SetupNetwork *out)
+{
+    lanot_net_status_t status;
+    if (lanot_net_get_status(&status) != LANOT_OK || !status.setup_open ||
+        lanot_net_setup_password(out->password, sizeof out->password) != LANOT_OK) {
+        return false;
+    }
+    strlcpy(out->name, status.setup_ssid, sizeof out->name);
+    strlcpy(out->address, LANOT_NET_SETUP_ADDRESS ":8080", sizeof out->address);
+    return true;
+}
+
 /* The display shows sensor values with or without a network. */
 static void start_local_events(Device &device)
 {
@@ -105,7 +118,8 @@ static void start_local_events(Device &device)
     if (interval == 0) {
         return;
     }
-    static prometheus::LocalEvents events(device.platform, device.root, interval);
+    static prometheus::LocalEvents events(device.platform, device.root, interval,
+                                           prometheus::local_events_show_setup() ? setup_network : nullptr);
     if (prometheus::start_local_events_task(events) != LANOT_OK) {
         ESP_LOGE(TAG, "no memory to update the display");
     }

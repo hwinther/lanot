@@ -86,7 +86,8 @@ Things to know:
 A device whose setup network is open (`setup_open` of the class `Network`) starts with a form for the name and password of
 a network instead of its functions. The page of a hub does not have it. On a phone it goes like this:
 
-1. Join the setup network of the device, `<device name>-<six characters>`. Its name and password are on the serial console.
+1. Join the setup network of the device, `<device name>-<six characters>`. Its name and password are on the serial console,
+   and on the display if it has one.
 2. Open `http://192.168.4.1:8080/`. It has to be typed: nothing leads the phone there, see below.
 3. Send the form. The device makes three attempts, and the page asks every second how it goes. After the last one it says
    what was wrong, and the setup network stays open.

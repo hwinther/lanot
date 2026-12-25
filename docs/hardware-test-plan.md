@@ -234,8 +234,20 @@ list.
 - [ ] Unplug a sensor without `rescan`: its line is gone after the next update.
       Unplug the display for more than 5 seconds: the log says once that it does
       not answer. Plug it in: it shows values again by itself.
+- [ ] **Setup network on the display:** type `setup` on the console. Within 5
+      seconds the display shows the same name and password as the console, and
+      `192.168.4.1:8080`. All of it can be read, and nothing is cut off.
+- [ ] A phone can join with what the display says, and open that address.
+- [ ] Send credentials from the phone. When the board has connected, the
+      password is gone from the display within about a second, and the values
+      come back. The same when the setup network closes after 5 minutes.
+- [ ] Start with the access point off: after five failed attempts the setup
+      network opens, and the display shows the password. Is that acceptable
+      where the board will be? If not, use `setup = false`: ______
+- [ ] `setup = false` and a rebuild: the display keeps showing the values while
+      the setup network is open.
 - [ ] `enabled = false` in that section and a rebuild: the display stays at
-      `init`.
+      `init`, also while the setup network is open.
 - [ ] With a DS18B20 connected, read it in a loop while the 200-request loop
       from 1.5 runs: the readings stay valid. (1-Wire is bit-banged, and its
       timing with WiFi traffic is untested.)

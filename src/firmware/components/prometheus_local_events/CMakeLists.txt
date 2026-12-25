@@ -4,8 +4,8 @@ if(COMMAND idf_component_register)
     idf_component_register(
         SRCS src/local_events.cpp src/local_events_task.cpp
         INCLUDE_DIRS include
-        REQUIRES prometheus_core
-        PRIV_REQUIRES freertos prometheus_drivers)
+        REQUIRES prometheus_core prometheus_drivers
+        PRIV_REQUIRES freertos)
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
     return()
 endif()

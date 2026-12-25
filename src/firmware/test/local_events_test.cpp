@@ -300,6 +300,162 @@ void test_config() {
   check("[LocalEvents events]\ninterval = often\n", LANOT_ERR_INVALID_ARG, 0u);
 }
 
+bool g_setup_open = false;
+SetupNetwork g_setup = {};
+
+bool fake_setup(SetupNetwork* out) {
+  if (g_setup_open) *out = g_setup;
+  return g_setup_open;
+}
+
+void open_setup(const char* name) {
+  g_setup = {};
+  snprintf(g_setup.name, sizeof g_setup.name, "%s", name);
+  strcpy(g_setup.password, "examplepass2");
+  strcpy(g_setup.address, "192.168.4.1:8080");
+  g_setup_open = true;
+}
+
+class SetupRig : public Rig {
+ public:
+  explicit SetupRig(const std::string& text = kConfig, bool connected = true) : Rig(text, connected) {
+    events = std::make_unique<LocalEvents>(platform, root, local_events_interval(), fake_setup);
+  }
+  ~SetupRig() { g_setup_open = false; }
+  bool password_shown() { return shown(0, 40) == "examplepass2"; }
+};
+
+void test_setup() {
+  SetupRig rig;
+  rig.run_for(5000);
+  CHECK_STR(rig.shown(0, 20), "temp 25.08");
+  open_setup("nodetest-0abcde");
+  rig.run_for(1100);
+  CHECK_STR(rig.shown(0, 0), "WiFi setup:");
+  CHECK_STR(rig.shown(0, 10), "nodetest-0abcde");
+  CHECK_STR(rig.shown(0, 20), "");
+  CHECK_STR(rig.shown(0, 30), "Password:");
+  CHECK_STR(rig.shown(0, 40), "examplepass2");
+  CHECK_STR(rig.shown(0, 50), "192.168.4.1:8080");
+
+  // It stays, without sensor values in between, and comes back after a text from a client
+  rig.run_for(200000);
+  CHECK(rig.password_shown());
+  CHECK_STR(rig.command("sst\rtext=Hello"), "Hello");
+  CHECK(!rig.password_shown());
+  rig.run_for(11000);
+  CHECK(rig.password_shown());
+  // `rescan` sets the display up again
+  rig.hal.i2c.erase({0, 0x3c});
+  rig.rescan();
+  rig.run_for(2000);
+  rig.hal.i2c[{0, 0x3c}] = rig.devices[{0, 0x3c}];
+  rig.rescan();
+  CHECK_STR(rig.shown(0, 0), "init");
+  rig.run_for(1100);
+  CHECK(rig.password_shown());
+
+  // Nobody gets it with a command, and it is not logged
+  for (const char* command : {"sst\r", "cap\r", "schema\r", "stats\r", "sysinfo\r"}) {
+    CHECK(rig.command(command).find("examplepass2") == std::string::npos);
+  }
+  CHECK_STR(rig.command("sst\r"), "No text set");
+  for (const std::string& message : rig.platform.logged) CHECK(message.find("examplepass2") == std::string::npos);
+
+  // Closed: gone within a second, and then the values
+  rig.run_for(11000);
+  CHECK(rig.password_shown());
+  g_setup_open = false;
+  rig.run_for(1100);
+  CHECK(!rig.password_shown());
+  rig.run_for(5000);
+  CHECK_STR(rig.shown(0, 20), "temp 25.08");
+
+  // A name of the longest kind takes two lines
+  rig.platform.longest_us = 0;  // `rescan` above took longer
+  open_setup("abcdefghijklmnopqrstuvwxy-0abcde");
+  rig.run_for(1100);
+  CHECK(rig.platform.longest_us < 30000);
+  CHECK_STR(rig.shown(0, 10), "abcdefghijklmnop");
+  CHECK_STR(rig.shown(0, 20), "qrstuvwxy-0abcde");
+  CHECK(rig.password_shown());
+}
+
+void test_setup_at_start() {
+  open_setup("nodetest-0abcde");
+  SetupRig rig;
+  open_setup("nodetest-0abcde");
+  rig.step();
+  CHECK(rig.password_shown());
+  g_setup_open = false;
+  rig.run_for(1100);
+  CHECK(!rig.password_shown());
+}
+
+// The setup network closes while the display does not answer: the password goes as soon as it does.
+void test_setup_errors() {
+  SetupRig rig;
+  open_setup("nodetest-0abcde");
+  rig.run_for(2000);
+  CHECK(rig.password_shown());
+  FakeTalker& display = rig.breadboard().ssd1306;
+  rig.hal.i2c.erase({0, 0x3c});
+  g_setup_open = false;
+  rig.run_for(30000);
+  CHECK(rig.password_shown());  // what the display still has
+  CHECK_EQ(rig.platform.logged.size(), 1u);
+  rig.hal.i2c[{0, 0x3c}] = &display;
+  rig.run_for(1100);
+  CHECK(!rig.password_shown());
+  rig.run_for(5000);
+  CHECK_STR(rig.shown(0, 20), "temp 25.08");
+
+  // Without a display there is nothing to do, and nothing in the log
+  SetupRig without(kConfig, false);
+  open_setup("nodetest-0abcde");
+  without.run_for(200000);
+  CHECK_EQ(without.pictures(), 0u);
+  CHECK_EQ(without.platform.logged.size(), 0u);
+}
+
+// The setup network opens or closes between any two steps of an update.
+void test_setup_interleaved() {
+  for (int when = 0; when < 12; ++when) {
+    SetupRig rig;
+    rig.run_for(2900);
+    for (int i = 0; i < when; ++i) rig.step();
+    open_setup("nodetest-0abcde");
+    rig.run_for(6000);
+    CHECK(rig.password_shown());
+    g_setup_open = false;
+    rig.run_for(1100);
+    CHECK(!rig.password_shown());
+    rig.run_for(5000);
+    CHECK_STR(rig.shown(0, 20), "temp 25.08");
+  }
+}
+
+void test_setup_config() {
+  const auto check = [](const std::string& option, lanot_err_t error, bool show) {
+    register_local_events();
+    const Rig rig("[LocalEvents events]\n" + option);
+    CHECK_EQ(rig.result, error);
+    CHECK_EQ(local_events_show_setup(), show);
+  };
+  check("", LANOT_OK, true);
+  check("setup = true\n", LANOT_OK, true);
+  check("setup = false\n", LANOT_OK, false);
+  check("setup = maybe\n", LANOT_ERR_INVALID_ARG, false);
+  check("enabled = false\n", LANOT_OK, false);
+
+  // Without a source the display is for the sensors
+  Rig rig;
+  open_setup("nodetest-0abcde");
+  rig.run_for(5000);
+  CHECK_STR(rig.shown(0, 20), "temp 25.08");
+  g_setup_open = false;
+}
+
 // The clock of the chip wraps around after 49 days.
 void test_wrap() {
   Rig rig;
@@ -323,6 +479,11 @@ int main() {
   test_errors();
   test_dht22();
   test_config();
+  test_setup();
+  test_setup_at_start();
+  test_setup_errors();
+  test_setup_interleaved();
+  test_setup_config();
   test_wrap();
   return check::report();
 }
