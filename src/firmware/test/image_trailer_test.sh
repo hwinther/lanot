@@ -49,7 +49,8 @@ must_fail ota_image prepare app.bin one.pem out         # never takes a private 
 must_fail ota_image attach module.bin to_sign signature out.ota
 must_fail ota_image attach app.bin to_sign to_sign out.ota
 must_fail ota_image show app.bin
-{ cat unsigned.ota | head -c 100; printf X; tail -c +102 unsigned.ota; } >changed.ota
+# Not one of the random bytes, which may already be what it is changed to
+LC_ALL=C sed 's/LANOTBRDtest/LANOTBRDbest/' unsigned.ota >changed.ota
 must_fail ota_image show changed.ota
 
 "$test_program" "$dir"
