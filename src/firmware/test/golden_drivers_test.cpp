@@ -142,6 +142,7 @@ int main(int argc, char** argv) {
   Node root("Drivers");
   ModuleManager modules(root);
   Dispatcher dispatcher(root, platform);
+  open_commands(dispatcher);
   JsonApi api(dispatcher);
   FrameParser parser;
 

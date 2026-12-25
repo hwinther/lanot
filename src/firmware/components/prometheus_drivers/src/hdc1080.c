@@ -42,7 +42,7 @@ static lanot_err_t hdc1080_value(lanot_node_t *node, const lanot_args_t *args, l
 }
 
 static const lanot_command_t hdc1080_commands[] = {
-    {"value", "v", true, hdc1080_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"value", "v", true, LANOT_OPEN, hdc1080_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };
 

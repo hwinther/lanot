@@ -9,6 +9,7 @@ and fixed buffers for everything that comes from the network (sizes in `limits.h
 |---|---|
 | `lanot/lanot_core.h` | The C interface. The only header a module may include. |
 | `prometheus/dispatcher.hpp` | Runs commands: `cap`, `uname`, ..., the node tree, `reset`/`die`, custom commands |
+| `prometheus/auth.hpp`, `sha256.hpp` | [Who may run which command](../../../../docs/command-authentication.md): signatures, the counter and the device key |
 | `prometheus/json_api.hpp` | HTTP/JSON requests without the HTTP |
 | `prometheus/frame.hpp`, `args.hpp` | `command\rkey=value&flag\n` |
 | `prometheus/url_decode.hpp` | Percent-decoding of HTTP arguments |
@@ -34,6 +35,7 @@ static prometheus::Node root("NodeTest");  // the class name shows up in uname
 static prometheus::ModuleManager modules(root);
 modules.load(config, board);
 static prometheus::Dispatcher dispatcher(root, platform);  // one for all servers
+dispatcher.auth().begin(store, device_id);  // or signed commands only run on the console
 ```
 
 These objects are several kilobytes; make them static rather than putting them on a task stack.
@@ -46,6 +48,10 @@ unreferenced objects from static libraries, so its ESP-IDF component needs `WHOL
 ```cmake
 idf_component_register(SRCS my_module.c REQUIRES prometheus_core WHOLE_ARCHIVE)
 ```
+
+Every command in a table says who may run it, right after `replies`: `LANOT_OPEN`, `LANOT_SIGNED` or another value of
+`lanot_auth_t` in `lanot_core.h`. A command that loses a setting, stops or restarts the device, or changes what runs on it, is
+not open. The core checks it before it calls the handler, and `/schema/v2` tells clients.
 
 ### Devices that come and go
 
@@ -65,7 +71,7 @@ three time slots of 1-Wire, one function for pulses and one for pixels.
 
 ### ABI version
 
-`LANOT_ABI_VERSION` is 2. A module built for another version is refused with `LANOT_ERR_INVALID_VERSION`. The history and
+`LANOT_ABI_VERSION` is 3. A module built for another version is refused with `LANOT_ERR_INVALID_VERSION`. The history and
 the rule for when to increase it are at the top of `lanot_core.h`.
 
 ## Tests

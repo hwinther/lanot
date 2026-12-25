@@ -21,6 +21,8 @@ struct NodeSlot {
 };
 
 struct CustomCommand {
+  const char* name;
+  lanot_auth_t auth;
   lanot_custom_command_t handler;
   void* ctx;
 };

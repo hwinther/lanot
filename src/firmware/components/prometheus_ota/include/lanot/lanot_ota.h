@@ -17,8 +17,8 @@ extern "C" {
 #define LANOT_OTA_VERSION_SIZE 33
 #define LANOT_OTA_ERROR_SIZE 64
 
-/* Between the end of one attempt and the next. Anyone on the network can start an update, and each attempt costs a
- * TLS handshake and may rewrite the flash. */
+/* Between the end of one attempt and the next. Each attempt costs a TLS handshake and may rewrite the flash, and a
+ * device without a key can be set to let anyone start one. */
 #define LANOT_OTA_PAUSE_S 60
 
 typedef enum {

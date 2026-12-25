@@ -22,6 +22,7 @@
 #include "prometheus/server_task.hpp"
 #include "prometheus_esp8266/hal.hpp"
 #include "prometheus_esp8266/platform.hpp"
+#include "prometheus_idf/auth_store.hpp"
 #include "prometheus_idf/console.hpp"
 #include "prometheus_idf/stats.hpp"
 #include "prometheus_ota/confirm.hpp"
@@ -41,6 +42,7 @@ constexpr uint32_t kServerStack = 6144;  // 8192 by default. `stats` tells what 
 prometheus::ServerOptions server_options() {
   prometheus::ServerOptions options;
   options.page = prometheus::embedded_page();
+  options.is_setup_client = lanot_net_is_setup_client;
   return options;
 }
 
@@ -112,11 +114,11 @@ void start_local_events(Device& device) {
   if (prometheus::start_local_events_task(events) != LANOT_OK) ESP_LOGE(kTag, "no memory to update the display");
 }
 
-// NVS holds the WiFi credentials, so it is only erased in the two cases where the SDK says that nothing else helps.
+// NVS holds the WiFi credentials and the device key, so it is only erased in the two cases where the SDK says that nothing else helps.
 esp_err_t start_storage() {
   esp_err_t error = nvs_flash_init();
   if (error != ESP_ERR_NVS_NO_FREE_PAGES && error != ESP_ERR_NVS_NEW_VERSION_FOUND) return error;
-  ESP_LOGE(kTag, "cannot use NVS (%s), erasing it. The WiFi credentials have to be entered again",
+  ESP_LOGE(kTag, "cannot use NVS (%s), erasing it. The WiFi credentials and the device key have to be entered again",
            esp_err_to_name(error));
   error = nvs_flash_erase();
   return error == ESP_OK ? nvs_flash_init() : error;
@@ -190,6 +192,7 @@ extern "C" void app_main(void) {
   device.platform.set_stop_handler(stop_server, &device.server);
   prometheus::ota::set_servers(servers_for_update(device));
   start_core(device);
+  prometheus::start_auth(device.dispatcher, device.config);
 
   // Before the network, so that it can be used when the network does not start.
   prometheus::ConsoleHooks hooks;

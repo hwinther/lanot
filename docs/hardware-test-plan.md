@@ -87,7 +87,7 @@ On the serial console, arguments come after a space (`bv value=true`).
       and send the command there.
 
       ```sh
-      printf 'connect <ssid>:<password>\r\n' | nc -u -w1 192.168.4.1 9195
+      printf 'connect <ssid>:<password>\r\n' | nc -w3 192.168.4.1 9195
       ```
 
 ### 1.4 Servers
@@ -167,7 +167,8 @@ after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
       still answers.
 - [ ] `reset` restarts the board and the servers answer again.
 - [ ] `reset` sent over the network (`printf 'reset\r\n' | nc -u -w1 $ip 9195`)
-      gets an answer before the board restarts.
+      answers `Refused: this device has no key yet`, and the board does not
+      restart. With a key and a signature it does, see part 8.
 
 ### 1.8 Existing clients
 
@@ -464,7 +465,7 @@ it at 74880: the ROM prints why it restarted, and a line `rst cause` that repeat
 ### 6.4 Memory
 
 `stats` on the console prints them all. Without the drivers it was 22,040 free and 17,212 at the lowest. With them, about 18,300
-and 13,500 are expected with nothing connected, and 16,900 and 12,000 with everything. After `die` about 7 kB more is free.
+and 13,400 are expected with nothing connected, and 16,800 and 11,900 with everything. After `die` about 7 kB more is free.
 
 | When | Free | Lowest |
 |---|---|---|
@@ -653,6 +654,29 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
       without real WiFi).
 - [ ] The log shows no watchdog messages during any of this.
 - [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
+
+Without a key on the device, start these with `ota` on the serial console.
+
+## Part 8: signed commands
+
+Once on a NodeMCU-32S and once on an ESP8266. Make the key as in
+[command-authentication.md](command-authentication.md#the-key), and send signed
+commands with `src/firmware/tools/send_command.py`.
+
+| | ESP32 | ESP8266 |
+|---|---|---|
+| Without a key: the console warns at the start, `auth` ends in `nokey`, `reset`, `ota` and `die` over UDP, TCP and HTTP answer `Refused:` (HTTP 403), and `reset` on the console works | [ ] | [ ] |
+| Phone on the setup network of a new device: the setup page scans and connects, still without a key | [ ] | [ ] |
+| `key <64 hex digits>` on the console shows stars, answers `Key stored`, and `auth` ends in `key` | [ ] | [ ] |
+| The device ID in `auth` is the MAC address that the router shows | [ ] | [ ] |
+| `reset` without a signature is refused; signed, over UDP and over HTTP, it answers `ok` and the board restarts | [ ] | [ ] |
+| The same signed datagram again, before and after the restart: `Refused: number already used` | [ ] | [ ] |
+| `auth` after the restart: the number is at most 64 higher than the one used, and the key is still there | [ ] | [ ] |
+| Power cut right after a signed command, ten times: the number in `auth` never goes down | [ ] | [ ] |
+| Setup network opened with `setup` on a connected board: `wf` from the normal network is refused, and works from the setup network | [ ] | [ ] |
+| 1,000 wrong signatures in a row (a loop with `curl`): other commands still answer, a good one works at once, and the log has a line a minute at most | [ ] | [ ] |
+| `stats` after that: unused stack of the server task ______ (ESP8266: about 2,100 expected), lowest free memory ______ | [ ] | [ ] |
+| Writing a new image without `erase-flash` keeps the key and the number | [ ] | [ ] |
 
 ## What to report back
 

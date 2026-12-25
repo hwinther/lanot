@@ -185,14 +185,51 @@ inline lanot_err_t start_module(prometheus::Node& parent, const std::string& mod
 }
 
 // One UDP datagram through parser and dispatcher; returns everything that is sent back.
+// Keeps what was saved, and can fail like a chip that loses its power.
+class FakeAuthStore : public prometheus::AuthStore {
+ public:
+  prometheus::AuthRecord record = {};
+  int writes = 0;
+  bool readable = true;
+  bool writable = true;
+
+  bool load(prometheus::AuthRecord* out) override {
+    *out = record;
+    return readable;
+  }
+  bool save_key(const uint8_t* key) override {
+    if (!writable) return false;
+    ++writes;
+    record.has_key = key != nullptr;
+    if (key != nullptr) memcpy(record.key, key, sizeof record.key);
+    return true;
+  }
+  bool save_counter(uint32_t counter) override {
+    if (!writable) return false;
+    ++writes;
+    record.counter = counter;
+    return true;
+  }
+};
+
+// 000102...1f, which nobody should use for a device.
+constexpr char kTestKey[] = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+
+// For tests of what commands do: anyone may run them, as before there were signatures.
+inline void open_commands(prometheus::Dispatcher& dispatcher) {
+  static FakeAuthStore store;
+  dispatcher.auth().begin(store, "a0b1c2d3e4f5", true);
+}
+
 inline std::string send_datagram(prometheus::Dispatcher& dispatcher, prometheus::FrameParser& parser,
-                                 const std::string& datagram) {
+                                 const std::string& datagram,
+                                 prometheus::Origin origin = prometheus::Origin::kNetwork) {
   StringSink sink;
   const auto handle = [&](const prometheus::Frame& frame) {
     prometheus::Args args;
     if (!args.parse(frame.args, frame.args_length)) return;
     prometheus::Reply reply(sink, prometheus::ReplyFormat::kText);
-    dispatcher.handle(frame.command, frame.command_length, args, reply);
+    dispatcher.handle(frame.command, frame.command_length, args, reply, origin);
   };
   const char* data = datagram.data();
   size_t length = datagram.size();

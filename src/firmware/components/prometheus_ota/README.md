@@ -40,8 +40,8 @@ url = https://example.com/lanot-nodetest-{target}.ota.bin
 
 - No command takes a URL. Only the configuration decides where an image comes from. A redirect by that server is
   followed, but only to another `https://` address.
-- Commands are not authenticated, so anyone on the network can start an update. They get the image that you published,
-  and no more than one attempt per minute.
+- Starting an update needs a [signature](../../../../docs/command-authentication.md) with the key of the device, or the serial
+  console. Whoever has the key gets the image that you published, and no more than one attempt per minute.
 - The image has to be for this chip and this device (`lanot-nodetest`), and different from the running one. An older
   version is installed like any other: that is how to undo a bad release. The board profile is part of the image, so a
   device built with `-DLANOT_BOARD` needs a source of its own.

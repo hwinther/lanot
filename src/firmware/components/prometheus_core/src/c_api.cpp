@@ -154,10 +154,11 @@ void lanot_reply_end(lanot_reply_t* reply) { cpp(reply).end_string(); }
 
 // --- Custom commands ---
 
-lanot_err_t lanot_custom_command_register(lanot_custom_command_t handler, void* ctx) {
-  if (handler == nullptr) return LANOT_ERR_INVALID_ARG;
+lanot_err_t lanot_custom_command_register(const char* name, lanot_auth_t auth, lanot_custom_command_t handler,
+                                          void* ctx) {
+  if (name == nullptr || handler == nullptr) return LANOT_ERR_INVALID_ARG;
   if (g_core.custom_command_count == kMaxCustomCommands) return LANOT_ERR_NO_MEM;
-  g_core.custom_commands[g_core.custom_command_count++] = {handler, ctx};
+  g_core.custom_commands[g_core.custom_command_count++] = {name, auth, handler, ctx};
   return LANOT_OK;
 }
 

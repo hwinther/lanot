@@ -142,7 +142,7 @@ void NetworkServer::receive_datagrams(uint32_t now) {
     Frame frame;
     while (peer.parser.next(data, length, frame)) {
       BufferSink sink(reply_, sizeof reply_);
-      run_frame(dispatcher_, frame, sink);
+      run_frame(dispatcher_, frame, sink, Origin::kNetwork);  // the sender of a datagram can be made up
       if (sink.length() == 0) continue;
       // One datagram per answer. If it cannot be sent it is lost, as datagrams are.
       sendto(udp_fd_, reply_, sink.length(), MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&from), from_length);
@@ -326,7 +326,7 @@ bool NetworkServer::run_once(uint32_t timeout_ms) {
   for (TcpClient& client : tcp_clients_) {
     if (!client.is_open()) continue;
     const bool can_read = FD_ISSET(client.fd(), &readable);
-    if (can_read || FD_ISSET(client.fd(), &writable)) client.step(dispatcher_, can_read, now);
+    if (can_read || FD_ISSET(client.fd(), &writable)) client.step(dispatcher_, options_, can_read, now);
   }
   for (HttpClient& client : http_clients_) {
     if (!client.is_open()) continue;

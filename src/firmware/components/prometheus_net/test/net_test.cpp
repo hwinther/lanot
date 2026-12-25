@@ -1,5 +1,6 @@
 // The state machine against a fake radio, and the commands against a fake lanot_net.h.
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -562,13 +563,14 @@ static void test_commands() {
   static Dispatcher dispatcher(root, platform);
 
   const std::string secret = "p:a=s&s MARK";
+  Origin origin = Origin::kSetup;
   const auto send = [&](const std::string& command, const std::string& arguments = "") {
     char buffer[256];
     BufferSink sink(buffer, sizeof buffer);
     Reply reply(sink, ReplyFormat::kText);
     Args args;
     CHECK(args.parse(arguments.data(), arguments.size()));
-    dispatcher.handle(command.data(), command.size(), args, reply);
+    dispatcher.handle(command.data(), command.size(), args, reply, origin);
     const std::string answer = sink.data();
     CHECK(answer.find("MARK") == std::string::npos);
     return answer.substr(0, answer.find("\r\n"));
@@ -612,6 +614,15 @@ static void test_commands() {
   CHECK(send("wf") == "ok" && forgotten == 1);
   CHECK(send("connected") == "");
 
+  // The setup network is open, but this comes from the other one
+  origin = Origin::kNetwork;
+  for (const std::string& command : {"connect other:" + secret, std::string("wc"), std::string("wf"), std::string("wa")}) {
+    CHECK(send(command, "ssid=other&password=12345678MARK").compare(0, 8, "Refused:") == 0);
+  }
+  CHECK(set_password.empty() && forgotten == 1 && scans == 0);
+  CHECK(send("wm") == "connected" && send("wo") == "True");
+  origin = Origin::kSetup;
+
   CHECK(send("wa") == "ok" && scans == 1);
   scan_result = LANOT_ERR_INVALID_STATE;
   CHECK(send("wa") == "Busy, try again");
@@ -641,6 +652,37 @@ static void test_commands() {
   fake_networks.assign(NetworkList::kCapacity, "Twenty names of 24 bytes");
   CHECK(json().size() == 20 * 24 + 19 * 2 + 13);  // all of them
   CHECK(platform.logged.find("MARK") == std::string::npos);
+}
+
+static uint32_t ip(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
+  const uint8_t bytes[4] = {a, b, c, d};
+  uint32_t address = 0;
+  memcpy(&address, bytes, sizeof address);
+  return address;
+}
+
+static void test_setup_client() {
+  const uint32_t own = ip(192, 168, 4, 1);
+  const uint32_t phone = ip(192, 168, 4, 2);
+  fake_status = {};
+  fake_status.mode = LANOT_NET_SETUP;
+  snprintf(fake_status.ip, sizeof fake_status.ip, "192.168.4.1");
+  CHECK(!lanot_net_is_setup_client(phone, own));
+  fake_status.setup_open = true;
+  CHECK(lanot_net_is_setup_client(phone, own));
+  CHECK(!lanot_net_is_setup_client(own, own));
+  CHECK(!lanot_net_is_setup_client(ip(192, 168, 5, 2), own));
+  CHECK(!lanot_net_is_setup_client(phone, ip(192, 0, 2, 7)));
+  CHECK(!lanot_net_is_setup_client(0, 0));
+  // opened by hand on a device that is on a network
+  fake_status.mode = LANOT_NET_CONNECTED;
+  snprintf(fake_status.ip, sizeof fake_status.ip, "192.0.2.7");
+  CHECK(lanot_net_is_setup_client(phone, own));
+  CHECK(!lanot_net_is_setup_client(ip(192, 0, 2, 9), own));
+  CHECK(!lanot_net_is_setup_client(ip(192, 0, 2, 9), ip(192, 0, 2, 7)));
+  // which has the same addresses as the setup network
+  snprintf(fake_status.ip, sizeof fake_status.ip, "192.168.4.77");
+  CHECK(!lanot_net_is_setup_client(phone, own));
 }
 
 // The commands of a console on the device: the setup network does not matter.
@@ -710,6 +752,7 @@ int main() {
   test_scan_result();
   test_text();
   test_commands();
+  test_setup_client();
   test_local_commands();
   test_hidden_input();
   printf("%d checks, %d failed\n", checks, failures);

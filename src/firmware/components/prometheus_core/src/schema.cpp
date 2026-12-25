@@ -51,6 +51,17 @@ void write_optional(TextSink& sink, const char* text) {
   }
 }
 
+const char* auth_name(lanot_auth_t auth) {
+  switch (auth) {
+    case LANOT_OPEN: return "open";
+    case LANOT_SIGNED: return "signed";
+    case LANOT_SIGNED_ARGS: return "signed_args";
+    case LANOT_SIGNED_OR_SETUP: return "signed_or_setup";
+    case LANOT_LOCAL: return "local";
+  }
+  return "signed";
+}
+
 const char* kind_name(lanot_kind_t kind) {
   switch (kind) {
     case LANOT_READ: return "read";
@@ -111,6 +122,10 @@ void write_extended_method(const CommandEntry& entry, TextSink& sink) {
   write_json_string(sink, type_name(command.type));
   sink.write(", \"unit\": ");
   write_optional(sink, command.unit);
+  if (command.auth != LANOT_OPEN) {
+    sink.write(", \"auth\": ");
+    write_json_string(sink, auth_name(static_cast<lanot_auth_t>(command.auth)));
+  }
   sink.write(", \"args\": [");
   for (const lanot_arg_t* arg = command.args; arg != nullptr && arg->name != nullptr; ++arg) {
     if (arg != command.args) sink.write(", ");
@@ -162,9 +177,10 @@ void write_schema_uri(const CommandTable& table, TextSink& sink) {
   sink.write("]");
 }
 
-void write_extended_schema(const CommandTable& table, const Node& root, TextSink& sink) {
+void write_extended_schema(Dispatcher& dispatcher, TextSink& sink) {
+  const CommandTable& table = dispatcher.table();
   sink.write("{\"version\": 1, \"device\": ");
-  write_json_string(sink, root.class_name());
+  write_json_string(sink, dispatcher.root().class_name());
   sink.write(", \"nodes\": [");
   bool separator = false;
   for (size_t i = 0; i < table.size(); ++i) {
@@ -185,6 +201,17 @@ void write_extended_schema(const CommandTable& table, const Node& root, TextSink
       write_extended_method(table[j], sink);
     }
     sink.write("]}");
+  }
+  sink.write("], \"commands\": [");
+  lanot_auth_t auth = LANOT_SIGNED;
+  const char* name = nullptr;
+  for (size_t i = 0; (name = dispatcher.other_command(i, &auth)) != nullptr; ++i) {
+    if (i != 0) sink.write(", ");
+    sink.write("{\"command\": ");
+    write_json_string(sink, name);
+    sink.write(", \"auth\": ");
+    write_json_string(sink, auth_name(auth));
+    sink.write("}");
   }
   sink.write("]}");
 }

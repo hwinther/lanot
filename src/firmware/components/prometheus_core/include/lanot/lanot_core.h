@@ -9,6 +9,7 @@
  * ABI versions:
  *   1  the first one
  *   2  lanot_module_t has `check`; LANOT_ERR_NO_RESPONSE; I2C, 1-Wire, pulses, pixels and time
+ *   3  lanot_command_t has `auth`; a custom command is registered with its name and who may run it
  *
  * Calls are not thread safe by themselves. The core runs command handlers, probe and remove with its
  * lock held; code running in a task of its own must not call into the core from there.
@@ -24,7 +25,7 @@
 extern "C" {
 #endif
 
-#define LANOT_ABI_VERSION 2u
+#define LANOT_ABI_VERSION 3u
 
 /* Same type and values as esp_err_t, without depending on ESP-IDF. */
 typedef int lanot_err_t;
@@ -53,6 +54,17 @@ typedef enum {
     LANOT_WRITE = 1,  /* a value that can be set with an argument; without arguments it reads */
     LANOT_ACTION = 2, /* does something */
 } lanot_kind_t;
+
+/* Who may run a command. The serial console may run all of them. "Signed" is with the key of the device, see
+ * prometheus/auth.hpp. A command that loses a setting, stops or restarts the device, or changes what runs on it, is not
+ * LANOT_OPEN. */
+typedef enum {
+    LANOT_OPEN = 0,            /* anyone who can reach the device */
+    LANOT_SIGNED = 1,          /* only signed */
+    LANOT_SIGNED_ARGS = 2,     /* signed when it has one of the arguments in its table; without them it only reads */
+    LANOT_SIGNED_OR_SETUP = 3, /* signed, or by someone on the device's own setup network */
+    LANOT_LOCAL = 4,           /* only on the setup network or the console. A signature does not help */
+} lanot_auth_t;
 
 typedef enum {
     LANOT_TYPE_NONE = 0,
@@ -83,6 +95,7 @@ typedef struct {
     const char *name; /* method name, the last part of the URL; unique in the table. NULL ends the table */
     const char *data; /* data value; the command key is the prefix of the node followed by this */
     bool replies;     /* the third argument of Registry.register in the Python version */
+    uint8_t auth;     /* lanot_auth_t */
     lanot_handler_t handler;
     /* The rest only describes the command, in the extended schema. */
     lanot_kind_t kind;
@@ -91,7 +104,7 @@ typedef struct {
     const lanot_arg_t *args; /* NULL when it takes no arguments */
 } lanot_command_t;
 
-#define LANOT_COMMAND_END {NULL, NULL, false, NULL, LANOT_READ, LANOT_TYPE_NONE, NULL, NULL}
+#define LANOT_COMMAND_END {NULL, NULL, false, LANOT_OPEN, NULL, LANOT_READ, LANOT_TYPE_NONE, NULL, NULL}
 
 /* --- Modules ------------------------------------------------------------------------------ */
 
@@ -163,10 +176,14 @@ void lanot_reply_end(lanot_reply_t *reply);
 
 /* --- Commands outside the table ------------------------------------------------------------- */
 
-/* Gets every command nothing else recognises. Returns true when it handled it. */
+/*
+ * Gets the commands that nothing else recognises and whose first word is `name`, which is not copied: `connect a:b` goes to
+ * the handler for "connect". `command` is all of it. Returns true when it handled it. The core has checked `auth` before.
+ */
 typedef bool (*lanot_custom_command_t)(void *ctx, const char *command, const lanot_args_t *args,
                                        lanot_reply_t *reply);
-lanot_err_t lanot_custom_command_register(lanot_custom_command_t handler, void *ctx);
+lanot_err_t lanot_custom_command_register(const char *name, lanot_auth_t auth, lanot_custom_command_t handler,
+                                          void *ctx);
 lanot_err_t lanot_custom_command_unregister(lanot_custom_command_t handler, void *ctx);
 
 /* --- Configuration -------------------------------------------------------------------------- */

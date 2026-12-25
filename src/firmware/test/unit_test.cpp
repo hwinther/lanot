@@ -231,12 +231,12 @@ lanot_err_t removes_itself(lanot_node_t* node, const lanot_args_t*, lanot_reply_
 }
 
 const lanot_command_t kOdd[] = {
-    {"error", "e", true, returns_error, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
-    {"missing", "m", true, nullptr, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
-    {"twice", "t", true, answers_twice, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
-    {"muted", "q", false, answers_twice, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr},
-    {"open", "o", true, forgets_end, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
-    {"remove", "r", true, removes_itself, LANOT_ACTION, LANOT_TYPE_STRING, nullptr, nullptr},
+    {"error", "e", true, LANOT_OPEN, returns_error, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
+    {"missing", "m", true, LANOT_OPEN, nullptr, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
+    {"twice", "t", true, LANOT_OPEN, answers_twice, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
+    {"muted", "q", false, LANOT_OPEN, answers_twice, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr},
+    {"open", "o", true, LANOT_OPEN, forgets_end, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
+    {"remove", "r", true, LANOT_OPEN, removes_itself, LANOT_ACTION, LANOT_TYPE_STRING, nullptr, nullptr},
     LANOT_COMMAND_END,
 };
 
@@ -272,15 +272,20 @@ void test_dispatcher() {
   int calls = 0;
   CHECK_STR(udp(dispatcher, "rescan\r\n"), "");
   CHECK_STR(http(dispatcher, "rescan"), "404 ");
-  CHECK_EQ(lanot_custom_command_register(custom, &calls), LANOT_OK);
+  CHECK_EQ(lanot_custom_command_register(nullptr, LANOT_OPEN, custom, &calls), LANOT_ERR_INVALID_ARG);
+  CHECK_EQ(lanot_custom_command_register("rescan", LANOT_OPEN, custom, &calls), LANOT_OK);
+  CHECK_EQ(lanot_custom_command_register("connect", LANOT_OPEN, custom, &calls), LANOT_OK);
   CHECK_STR(udp(dispatcher, "rescan\r\n"), "");
   CHECK_STR(http(dispatcher, "rescan"), "200 {\"value\": null}");
   CHECK_STR(udp(dispatcher, "connect a:b\r\n"), "a:b\r\n");
   CHECK_STR(udp(dispatcher, "connect a:b\rx\n"), "with x\r\n");
+  CHECK_STR(udp(dispatcher, "connected\r\n"), "");
+  CHECK_STR(udp(dispatcher, "connec\r\n"), "");
   CHECK_STR(udp(dispatcher, "cap\r\n"), "oe om oq oo or ot\r\n");
   CHECK_STR(udp(dispatcher, std::string(kMaxCommandLine, 'a') + "\r\n"), "");
   CHECK_STR(udp(dispatcher, std::string("connect \0x\r\n", 12)), "");
   CHECK_EQ(calls, 4);
+  CHECK_EQ(lanot_custom_command_unregister(custom, &calls), LANOT_OK);
   CHECK_EQ(lanot_custom_command_unregister(custom, &calls), LANOT_OK);
   CHECK_EQ(lanot_custom_command_unregister(custom, &calls), LANOT_ERR_NOT_FOUND);
   CHECK_STR(udp(dispatcher, "connect a:b\r\n"), "");
@@ -292,22 +297,26 @@ void test_dispatcher() {
   CHECK_STR(http(dispatcher, "version?callback=" + std::string(kMaxCallback, 'a')), "400 ");
   CHECK_STR(http(dispatcher, "version?callback=a[0].b"), "200 a[0].b({\"value\": \"1.2.3/4.5.6\"})");
 
-  // reset and die
+  // reset and die, from someone who may. auth_test.cpp has who that is
+  const auto console = [](Dispatcher& to, const std::string& datagram) {
+    FrameParser parser;
+    return send_datagram(to, parser, datagram, Origin::kConsole);
+  };
   platform.resets = platform.stops = 0;
-  CHECK_STR(udp(dispatcher, "reset\r\n"), "ok\r\n");
-  CHECK_STR(udp(dispatcher, "die\r\n"), "ok\r\n");
+  CHECK_STR(console(dispatcher, "reset\r\n"), "ok\r\n");
+  CHECK_STR(console(dispatcher, "die\r\n"), "ok\r\n");
   CHECK_EQ(platform.resets, 1);
   CHECK_EQ(platform.stops, 1);
   DispatcherOptions options;
   options.reset_enabled = false;
   Dispatcher locked(root, platform, options);
-  CHECK_STR(udp(locked, "reset\r\ndie\r\n"), "");
+  CHECK_STR(console(locked, "reset\r\ndie\r\n"), "");
   CHECK_EQ(platform.resets, 1);
   CHECK_EQ(platform.stops, 1);
   locked.set_reset_enabled(true);
-  CHECK_STR(udp(locked, "reset\r\n"), "ok\r\n");
+  CHECK_STR(console(locked, "reset\r\n"), "ok\r\n");
   locked.set_reset_enabled(false);
-  CHECK_STR(udp(locked, "reset\r\n"), "");
+  CHECK_STR(console(locked, "reset\r\n"), "");
   CHECK_EQ(platform.resets, 2);
 
   // left out on purpose
@@ -329,8 +338,8 @@ void test_dispatcher() {
 
 void test_table_limits() {
   static const lanot_command_t kLongKey[] = {
-      {"a", "12345678", true, returns_error, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
-      {"b", "123456789", true, returns_error, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
+      {"a", "12345678", true, LANOT_OPEN, returns_error, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
+      {"b", "123456789", true, LANOT_OPEN, returns_error, LANOT_READ, LANOT_TYPE_INT, nullptr, nullptr},
       LANOT_COMMAND_END,
   };
   Node root("Root");
@@ -486,7 +495,7 @@ void test_modules() {
     CHECK_STR(udp(dispatcher, "cap\r\n"), "b0 b1 bv r sv\r\n");
 
     StringSink sink;
-    write_extended_schema(dispatcher.table(), root, sink);
+    write_extended_schema(dispatcher, sink);
     CHECK_STR(sink.text,
               "{\"version\": 1, \"device\": \"Device\", \"nodes\": ["
               "{\"path\": \"root.blue_led\", \"class\": \"Led\", \"methods\": ["
@@ -502,7 +511,9 @@ void test_modules() {
               "\"kind\": \"read\", \"type\": \"int\", \"unit\": null, \"args\": []}]}, "
               "{\"path\": \"root.button\", \"class\": \"Digital\", \"methods\": ["
               "{\"name\": \"value\", \"url\": \"api/button/value\", \"command\": \"sv\", \"replies\": true, "
-              "\"kind\": \"read\", \"type\": \"bool\", \"unit\": null, \"args\": []}]}]}");
+              "\"kind\": \"read\", \"type\": \"bool\", \"unit\": null, \"args\": []}]}], "
+              "\"commands\": [{\"command\": \"die\", \"auth\": \"signed\"}, {\"command\": \"reset\", \"auth\": \"signed\"}, "
+              "{\"command\": \"key\", \"auth\": \"local\"}, {\"command\": \"rescan\", \"auth\": \"open\"}]}");
   }
   CHECK_STR(udp(dispatcher, "cap\r\n"), "\r\n");
 

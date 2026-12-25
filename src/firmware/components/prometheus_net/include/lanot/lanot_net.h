@@ -116,6 +116,11 @@ lanot_err_t lanot_net_setup_password(char *buffer, size_t size);
  * core_init and before the configuration is loaded. */
 lanot_err_t lanot_net_register(void);
 
+/* Whether a TCP connection comes from a client of the setup network: the address of the client and the one of the device
+ * that it uses, in network byte order. For ServerOptions::is_setup_client. No for all of them when the other network has
+ * the same addresses, because they do not tell then. Useless for UDP, where a sender can write any address. */
+bool lanot_net_is_setup_client(uint32_t client, uint32_t local);
+
 /* For a console that only someone at the device can use. Never call these for input from the network. */
 
 /* Runs `connect <ssid>:<password>`, `forget` or `setup` (opens the setup network), whether the setup network

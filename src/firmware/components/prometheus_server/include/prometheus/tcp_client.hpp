@@ -20,7 +20,7 @@ class TcpClient {
 
   // Nothing is read while an answer waits to be sent.
   bool wants_write() const { return out_.pending(); }
-  void step(Dispatcher& dispatcher, bool readable, uint32_t now);
+  void step(Dispatcher& dispatcher, const ServerOptions& options, bool readable, uint32_t now);
   // Closes a client that does not read; otherwise how long until that has to be checked again.
   uint32_t check_time(const ServerOptions& options, uint32_t now);
   uint32_t idle(uint32_t now) const { return now - last_active_; }
@@ -29,7 +29,7 @@ class TcpClient {
   static constexpr size_t kChunk = 128;
 
   bool receive(uint32_t now);
-  void handle(Dispatcher& dispatcher, const Frame& frame);
+  void handle(Dispatcher& dispatcher, const ServerOptions& options, const Frame& frame);
 
   int fd_ = -1;
   uint32_t address_ = 0;  // in network byte order

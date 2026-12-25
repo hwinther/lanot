@@ -1,7 +1,8 @@
 /*
  * The command `ota`, and the module "Ota" with the option `url`.
  *
- * No command takes a URL or anything else that decides what is installed: commands are not authenticated.
+ * Starting an update needs a signature. No command takes a URL or anything else that decides what is installed, signed or
+ * not: whoever holds a device key still cannot choose the image.
  */
 #include <string.h>
 
@@ -88,11 +89,11 @@ static lanot_err_t ota_version(lanot_node_t *node, const lanot_args_t *args, lan
 }
 
 static const lanot_command_t ota_commands[] = {
-    {"start", "s", true, ota_start, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
-    {"mode", "m", true, ota_mode, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"progress", "p", true, ota_progress, LANOT_READ, LANOT_TYPE_INT, "%", NULL},
-    {"error", "e", true, ota_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"version", "v", true, ota_version, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"start", "s", true, LANOT_SIGNED, ota_start, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
+    {"mode", "m", true, LANOT_OPEN, ota_mode, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"progress", "p", true, LANOT_OPEN, ota_progress, LANOT_READ, LANOT_TYPE_INT, "%", NULL},
+    {"error", "e", true, LANOT_OPEN, ota_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"version", "v", true, LANOT_OPEN, ota_version, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };
 
@@ -119,5 +120,5 @@ static lanot_err_t ota_probe(const lanot_config_t *cfg, lanot_node_t *parent) {
 
 lanot_err_t lanot_ota_register(void) {
     const lanot_err_t err = lanot_module_register(&ota_module);
-    return err == LANOT_OK ? lanot_custom_command_register(ota_command, NULL) : err;
+    return err == LANOT_OK ? lanot_custom_command_register("ota", LANOT_SIGNED, ota_command, NULL) : err;
 }

@@ -125,18 +125,18 @@ static lanot_err_t dht_value(lanot_node_t *node, const lanot_args_t *args, lanot
 }
 
 static const lanot_command_t dht11_commands[] = {
-    {"measure", "m", false, dht_measure, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
-    {"temperature", "t", true, dht_temperature, LANOT_READ, LANOT_TYPE_INT, DRIVER_CELSIUS, NULL},
-    {"humidity", "h", true, dht_humidity, LANOT_READ, LANOT_TYPE_INT, "%", NULL},
-    {"value", "v", true, dht_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"measure", "m", false, LANOT_OPEN, dht_measure, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
+    {"temperature", "t", true, LANOT_OPEN, dht_temperature, LANOT_READ, LANOT_TYPE_INT, DRIVER_CELSIUS, NULL},
+    {"humidity", "h", true, LANOT_OPEN, dht_humidity, LANOT_READ, LANOT_TYPE_INT, "%", NULL},
+    {"value", "v", true, LANOT_OPEN, dht_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };
 
 static const lanot_command_t dht22_commands[] = {
-    {"measure", "m", false, dht_measure, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
-    {"temperature", "t", true, dht_temperature, LANOT_READ, LANOT_TYPE_FLOAT, DRIVER_CELSIUS, NULL},
-    {"humidity", "h", true, dht_humidity, LANOT_READ, LANOT_TYPE_FLOAT, "%", NULL},
-    {"value", "v", true, dht_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"measure", "m", false, LANOT_OPEN, dht_measure, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
+    {"temperature", "t", true, LANOT_OPEN, dht_temperature, LANOT_READ, LANOT_TYPE_FLOAT, DRIVER_CELSIUS, NULL},
+    {"humidity", "h", true, LANOT_OPEN, dht_humidity, LANOT_READ, LANOT_TYPE_FLOAT, "%", NULL},
+    {"value", "v", true, LANOT_OPEN, dht_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };
 

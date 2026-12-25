@@ -22,7 +22,7 @@ lanot_err_t echo(lanot_node_t*, const lanot_args_t* args, lanot_reply_t* reply) 
   return LANOT_OK;
 }
 
-const lanot_command_t kCommands[] = {{"echo", "e", true, echo, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
+const lanot_command_t kCommands[] = {{"echo", "e", true, LANOT_OPEN, echo, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
                                      LANOT_COMMAND_END};
 
 struct Device {

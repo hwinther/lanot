@@ -45,3 +45,8 @@ project(lanot-nodetest-esp8266)
 
 # The SDK's pthread component asks the linker for a misspelt symbol, and nvs_flash then lacks the right one.
 target_link_libraries(${CMAKE_PROJECT_NAME}.elf "-u pthread_cond_init")
+
+# Unpredictable TCP sequence numbers
+idf_component_get_property(lwip_library lwip COMPONENT_LIB)
+target_compile_options(${lwip_library} PRIVATE $<$<COMPILE_LANGUAGE:C>:-include>
+                       $<$<COMPILE_LANGUAGE:C>:${CMAKE_CURRENT_LIST_DIR}/lwip_hooks/tcp_isn.h>)

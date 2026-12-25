@@ -24,6 +24,11 @@ struct ServerOptions {
   // run. This does not stop a page from sending a GET whose answer it cannot read.
   bool cross_origin = true;
 
+  // Whether a TCP connection comes from a client of the setup network, given its address and the address of the device that
+  // it uses, both in network byte order. Such clients may run some commands without a signature, see lanot_auth_t.
+  // Without this function nobody is one.
+  bool (*is_setup_client)(uint32_t client, uint32_t local) = nullptr;
+
   // Served at / and /index.html. Without one these are unknown URLs, 404. embedded_page() has the one in the image.
   WebPage page;
 

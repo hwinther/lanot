@@ -147,7 +147,7 @@ static const lanot_arg_t text_args[] = {
 };
 
 static const lanot_command_t ssd1306_commands[] = {
-    {"text", "t", true, ssd1306_text, LANOT_WRITE, LANOT_TYPE_STRING, NULL, text_args},
+    {"text", "t", true, LANOT_OPEN, ssd1306_text, LANOT_WRITE, LANOT_TYPE_STRING, NULL, text_args},
     LANOT_COMMAND_END,
 };
 

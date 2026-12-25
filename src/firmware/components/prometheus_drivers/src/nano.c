@@ -165,10 +165,10 @@ static const lanot_arg_t infraout_args[] = {
 };
 
 static const lanot_command_t nano_commands[] = {
-    {"digital_out", "do", false, nano_digital_out, LANOT_ACTION, LANOT_TYPE_NONE, NULL, out_args},
-    {"digital_in", "di", true, nano_digital_in, LANOT_READ, LANOT_TYPE_BOOL, NULL, in_args},
-    {"infrain", "ii", true, nano_infrain, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"infraout", "io", false, nano_infraout, LANOT_ACTION, LANOT_TYPE_NONE, NULL, infraout_args},
+    {"digital_out", "do", false, LANOT_OPEN, nano_digital_out, LANOT_ACTION, LANOT_TYPE_NONE, NULL, out_args},
+    {"digital_in", "di", true, LANOT_OPEN, nano_digital_in, LANOT_READ, LANOT_TYPE_BOOL, NULL, in_args},
+    {"infrain", "ii", true, LANOT_OPEN, nano_infrain, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"infraout", "io", false, LANOT_OPEN, nano_infraout, LANOT_ACTION, LANOT_TYPE_NONE, NULL, infraout_args},
     LANOT_COMMAND_END,
 };
 

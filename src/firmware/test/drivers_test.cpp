@@ -34,6 +34,7 @@ class Rig {
     if (connected) breadboard = std::make_unique<Breadboard>(hal);
     platform.logged.clear();
     core_init(&platform, &hal);
+    open_commands(dispatcher);
     CHECK_EQ(config.parse(text.data(), text.size(), nullptr), LANOT_OK);
     const BoardPin pins[] = {{"i2c0.sda", 21}, {"i2c0.scl", 22}, {"spi0.sck", 18}, {"spi0.mosi", 23}, {"spi0.cs", 19}};
     CHECK_EQ(board.load("test", pins, 5), LANOT_OK);
@@ -218,6 +219,11 @@ void test_ds1307() {
                           "2024-01-01T00:00:00Zz", "2024-01-01T00:00Z"}) {
     CHECK_STR(rig.udp("dsv", std::string("value=") + bad), "");
   }
+  CHECK_STR(rig.udp("dsv"), "2024-1-2T03:04:05Z");
+  // setting it needs a signature, reading it does not
+  FakeAuthStore no_key;
+  rig.dispatcher.auth().begin(no_key, "a0b1c2d3e4f5");
+  CHECK_STR(rig.udp("dsv", "value=2020-01-01T00:00:00Z"), "Refused: this device has no key yet");
   CHECK_STR(rig.udp("dsv"), "2024-1-2T03:04:05Z");
   clock.set(0, {0x80});  // stopped, which is the state after the first power on
   CHECK_STR(rig.udp("dsv"), "2024-1-2T03:04:00Z");

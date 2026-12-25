@@ -128,7 +128,7 @@ lanot_err_t plug_name(lanot_node_t* node, const lanot_args_t*, lanot_reply_t* re
   return LANOT_OK;
 }
 const lanot_command_t kPlugCommands[] = {
-    {"name", "n", true, plug_name, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr}, LANOT_COMMAND_END};
+    {"name", "n", true, LANOT_OPEN, plug_name, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr}, LANOT_COMMAND_END};
 
 lanot_err_t plug_check(lanot_node_t*) {
   if (check_results.empty()) return LANOT_OK;

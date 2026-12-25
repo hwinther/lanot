@@ -131,7 +131,7 @@ lanot_err_t lanot_ds18x20_read(lanot_node_t *thermometers, size_t index, char te
 }
 
 static const lanot_command_t ds18x20_commands[] = {
-    {"value", "v", true, ds18x20_value, LANOT_READ, LANOT_TYPE_STRING, DRIVER_CELSIUS, NULL},
+    {"value", "v", true, LANOT_OPEN, ds18x20_value, LANOT_READ, LANOT_TYPE_STRING, DRIVER_CELSIUS, NULL},
     LANOT_COMMAND_END,
 };
 

@@ -19,6 +19,7 @@
 #include "prometheus/network_server.hpp"
 #include "prometheus/node.hpp"
 #include "prometheus/server_task.hpp"
+#include "prometheus_idf/auth_store.hpp"
 #include "prometheus_idf/console.hpp"
 #include "prometheus_idf/hal.hpp"
 #include "prometheus_idf/platform.hpp"
@@ -54,6 +55,7 @@ static prometheus::ServerOptions server_options()
 {
     prometheus::ServerOptions options;
     options.page = prometheus::embedded_page();
+    options.is_setup_client = lanot_net_is_setup_client;
     return options;
 }
 
@@ -132,7 +134,7 @@ static void start_local_events(Device &device)
     }
 }
 
-/* NVS holds the WiFi credentials, so it is only erased in the two cases where ESP-IDF says that nothing else helps. */
+/* NVS holds the WiFi credentials and the device key, so it is only erased in the two cases where ESP-IDF says that nothing else helps. */
 static esp_err_t start_storage(bool new_image)
 {
     esp_err_t error = nvs_flash_init();
@@ -146,7 +148,7 @@ static esp_err_t start_storage(bool new_image)
         ESP_LOGE(TAG, "going back to the previous image");
         esp_ota_mark_app_invalid_rollback_and_reboot();
     }
-    ESP_LOGE(TAG, "erasing NVS, the WiFi credentials have to be entered again");
+    ESP_LOGE(TAG, "erasing NVS, the WiFi credentials and the device key have to be entered again");
     error = nvs_flash_erase();
     return error == ESP_OK ? nvs_flash_init() : error;
 }
@@ -176,9 +178,9 @@ static void stop_server(void *server)
 }
 
 /* Without a network the serial console still works, so nothing here is fatal. */
-static void start_network(Device &device, bool new_image)
+static void start_network(Device &device, esp_err_t storage)
 {
-    esp_err_t error = start_storage(new_image);
+    esp_err_t error = storage;
     if (error == ESP_OK) {
         const char *name = device.config.get("device");
         lanot_net_config_t config = {};
@@ -213,6 +215,10 @@ extern "C" void app_main(void)
     device.platform.set_stop_handler(stop_server, &device.server);
     start_core(device);
 
+    const bool new_image = prometheus::ota::image_is_new();
+    const esp_err_t storage = start_storage(new_image);
+    prometheus::start_auth(device.dispatcher, device.config);
+
     /* Before the network, so that it can be used when the network does not start. */
     prometheus::ConsoleHooks hooks;
     hooks.run = lanot_net_local_command;
@@ -225,8 +231,7 @@ extern "C" void app_main(void)
 
     start_local_events(device);
 
-    const bool new_image = prometheus::ota::image_is_new();
-    start_network(device, new_image);
+    start_network(device, storage);
 
     if (new_image) {
         prometheus::ota::confirm_when_working(device.server);

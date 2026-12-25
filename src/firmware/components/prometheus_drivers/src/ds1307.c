@@ -85,7 +85,7 @@ static const lanot_arg_t value_args[] = {
 };
 
 static const lanot_command_t ds1307_commands[] = {
-    {"value", "v", true, ds1307_value, LANOT_WRITE, LANOT_TYPE_STRING, NULL, value_args},
+    {"value", "v", true, LANOT_SIGNED_ARGS, ds1307_value, LANOT_WRITE, LANOT_TYPE_STRING, NULL, value_args},
     LANOT_COMMAND_END,
 };
 

@@ -79,7 +79,7 @@ static const lanot_arg_t read_args[] = {
 };
 
 static const lanot_command_t ads1115_commands[] = {
-    {"read", "v", true, ads1115_read, LANOT_READ, LANOT_TYPE_STRING, NULL, read_args},
+    {"read", "v", true, LANOT_OPEN, ads1115_read, LANOT_READ, LANOT_TYPE_STRING, NULL, read_args},
     LANOT_COMMAND_END,
 };
 

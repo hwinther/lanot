@@ -20,6 +20,7 @@ const lanot_module_t* find_module(const char* name) {
 
 namespace {
 
+// Open: it finds out what is connected, and forgets nothing.
 bool rescan_command(void* ctx, const char* command, const lanot_args_t*, lanot_reply_t*) {
   if (strcmp(command, "rescan") != 0) return false;
   static_cast<ModuleManager*>(ctx)->rescan();
@@ -40,7 +41,7 @@ lanot_err_t ModuleManager::load(const DeviceConfig& config, const BoardProfile& 
         status_[i] != LANOT_OK && status_[i] != LANOT_ERR_NO_RESPONSE && config.module_enabled(i);
     if (failed && result == LANOT_OK) result = status_[i];
   }
-  if (lanot_custom_command_register(rescan_command, this) != LANOT_OK) {
+  if (lanot_custom_command_register("rescan", LANOT_OPEN, rescan_command, this) != LANOT_OK) {
     lanot_log(LANOT_LOG_ERROR, "no room for the command rescan");
   }
   return result;

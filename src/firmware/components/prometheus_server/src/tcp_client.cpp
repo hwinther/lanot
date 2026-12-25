@@ -26,13 +26,13 @@ void TcpClient::close() {
   out_.clear();
 }
 
-void TcpClient::handle(Dispatcher& dispatcher, const Frame& frame) {
+void TcpClient::handle(Dispatcher& dispatcher, const ServerOptions& options, const Frame& frame) {
   if (frame.command_length == 4 && memcmp(frame.command, "quit", 4) == 0) {
     closing_ = true;
     return;
   }
   BufferSink sink(out_.data(), SendBuffer::capacity());
-  run_frame(dispatcher, frame, sink);
+  run_frame(dispatcher, frame, sink, origin_of(fd_, address_, options));
   out_.set(0, sink.length());
 }
 
@@ -49,7 +49,7 @@ bool TcpClient::receive(uint32_t now) {
   return true;
 }
 
-void TcpClient::step(Dispatcher& dispatcher, bool readable, uint32_t now) {
+void TcpClient::step(Dispatcher& dispatcher, const ServerOptions& options, bool readable, uint32_t now) {
   while (is_open()) {
     if (out_.pending()) {
       if (!out_.flush(fd_)) return close();
@@ -59,7 +59,7 @@ void TcpClient::step(Dispatcher& dispatcher, bool readable, uint32_t now) {
     if (closing_) return close();
     Frame frame;
     if (parser_.next(input_, input_length_, frame)) {
-      handle(dispatcher, frame);
+      handle(dispatcher, options, frame);
       continue;
     }
     if (!readable) return;

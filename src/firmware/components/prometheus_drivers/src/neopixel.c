@@ -57,9 +57,9 @@ static const lanot_arg_t set_args[] = {
 };
 
 static const lanot_command_t neopixel_commands[] = {
-    {"set_pixel", "sp", false, neopixel_set_pixel, LANOT_ACTION, LANOT_TYPE_NONE, NULL, set_args},
-    {"set", "s", false, neopixel_set, LANOT_ACTION, LANOT_TYPE_NONE, NULL, set_args},
-    {"write", "wr", false, neopixel_write, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
+    {"set_pixel", "sp", false, LANOT_OPEN, neopixel_set_pixel, LANOT_ACTION, LANOT_TYPE_NONE, NULL, set_args},
+    {"set", "s", false, LANOT_OPEN, neopixel_set, LANOT_ACTION, LANOT_TYPE_NONE, NULL, set_args},
+    {"write", "wr", false, LANOT_OPEN, neopixel_write, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
     LANOT_COMMAND_END,
 };
 

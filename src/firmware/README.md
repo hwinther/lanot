@@ -10,7 +10,7 @@ with 4 MB of flash, which shares the components. The plan and the decisions behi
 | `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs. Files with `esp32c6` in the name are for that chip only |
 | `esp8266/` | The project for ESP8266: build, flash, limits and what is missing, see [esp8266/README.md](esp8266/README.md) |
 | `test/` | Host tests, see [Tests](#tests) |
-| `tools/` | `ota_image.py`, which packs and signs images for updates |
+| `tools/` | `ota_image.py`, which packs and signs images for updates, and `send_command.py`, which signs and sends a [command](../../docs/command-authentication.md) |
 | `boards/` | Board profiles: which GPIO a logical pin is on, see [boards/README.md](boards/README.md) |
 
 ## Building
@@ -91,8 +91,14 @@ These work on the console only, at any time:
 | `connect <ssid>:<password>` | Tries the network, and stores it once it has worked. The password shows as stars. |
 | `forget` | Erases the stored network and opens the setup network |
 | `setup` | Opens the setup network for 5 minutes |
+| `key <64 hex digits>` | Stores the device key, or replaces it. It shows as stars. `key none` removes it, `key` tells if there is one |
 
 Over the network, `connect` and the `Network` commands `wc`, `wf`, `wa` and `wn` only work while the setup network is open.
+
+**Commands that restart, update or reconfigure the device need a signature over the network:** `reset`, `die`, `ota` and `os`,
+setting the clock with `dsv`, and `connect`, `wc`, `wf` and `wa` from outside the setup network. The console may run all of them. A device
+without a key refuses them over the network. How to make a key and what a signed command looks like is in
+[command-authentication.md](../../docs/command-authentication.md).
 
 ## First flash
 
@@ -122,10 +128,10 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
    - type `connect <ssid>:<password>` on the console, or
    - join the setup network with a phone or computer, open <http://192.168.4.1:8080/> and fill in the
      [form](../ui/README.md#wifi-setup), or
-   - join it with a computer and send the same command there:
+   - join it with a computer and send the same command there, over TCP:
 
      ```sh
-     printf 'connect <ssid>:<password>\r\n' | nc -u -w1 192.168.4.1 9195
+     printf 'connect <ssid>:<password>\r\n' | nc -w3 192.168.4.1 9195
      ```
 
    `wm` tells how it goes, `we` why it failed, and `wi` the address. The setup network closes 10 seconds after the
@@ -142,6 +148,7 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
    printf 'cap\r\nwm\r\nquit\r\n' | nc -w3 $ip 9195
    ```
 5. Type `reset`. The board should be back at the same address by itself.
+6. Give it a [device key](../../docs/command-authentication.md#the-key), or `reset` and `ota` will only work on this console.
 
 ## Updating over the network
 
