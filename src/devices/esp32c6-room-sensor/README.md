@@ -1,5 +1,9 @@
 # esp32c6-room-sensor
 
+> **Moved.** This firmware now lives in [`src/firmware`](../../firmware/README.md#a-battery-node) as the device
+> `room-sensor`, with the same messages and behaviour and a configuration file instead of menuconfig. See
+> [docs/battery-node.md](../../../docs/battery-node.md). The code here is not developed further.
+
 Battery powered room sensor (door switch, PIR, light switch) for ESP32-C6,
 written against ESP-IDF. It replaces the MicroPython `esp32-room-*` devices
 and talks to the same `esp32-espnow-bridge`, using the same

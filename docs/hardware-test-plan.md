@@ -5,7 +5,7 @@ to v1.29.0 has only been built. This plan collects the hardware checks from the
 pull requests into one pass. Tick the boxes and write down what differs; a
 failed step is a useful result.
 
-Parts 1 to 3 and 5 to 7 test what is on `main`. Part 4 tests open pull requests and
+Parts 1 to 3 and 5 to 8 test what is on `main`. Part 4 tests open pull requests and
 can wait. Part 1 is the one that matters most, and within it 1.1 to 1.7.
 
 Use placeholder values from your own network where the plan says `<ssid>`,
@@ -654,6 +654,106 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
 - [ ] The log shows no watchdog messages during any of this.
 - [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
 
+## Part 8: battery node on ESP32-C6
+
+Deep sleep, waking up, ESP-NOW and the current draw have never run on a chip, and no emulator has them. What the firmware
+decides is tested on a computer; that the chip does it is what this part is for. Background and settings are in
+[battery-node.md](battery-node.md).
+
+Do 8.1 to 8.4 on a XIAO ESP32C6 on a breadboard first. `room-sensor-01a` comes after that, since its design waits for the
+measurements.
+
+You need the ESP-NOW bridge running, a second ESP32 to play the bridge if you do not want to unplug the real one, a door
+contact, an AM312, a push button, and for 8.3 a meter that shows both microamperes and short peaks, such as a PPK2.
+
+### 8.1 First start, on USB power
+
+- [ ] Flash the CI image `room-sensor-xiao-esp32c6` (artifact of the same name) to a board without anything connected. The
+      serial console over USB says for 30 seconds that the address of the bridge is still the placeholder, then the USB port
+      disappears.
+- [ ] Copy `room-sensor.xiao-esp32c6.conf`, set `room = test`, the address of the bridge and **`awake = 5000`**, and build it as
+      in [`src/firmware/README.md`](../src/firmware/README.md#a-battery-node).
+- [ ] Hold BOOT while plugging in USB and flash it. Without BOOT, how often does flashing work on a node that sleeps: ______
+- [ ] With the contact on D0, the AM312 on D1 and the button on D2, all to 3V3: the log shows the version, `board
+      xiao-esp32c6, room test`, a line for each sensor, `sent test_door_...` and `awake for ... ms`.
+- [ ] The channel in the lines `sent ... on channel` is the one that the access point of the bridge uses: ______ and ______. One
+      beside it means that the bridge was heard through a neighbouring channel, which works badly from further away.
+- [ ] Longest and shortest time awake, without the 5 seconds: first start ______ door ______ button released ______
+
+### 8.2 Behaviour
+
+Watch the log, and the topics `espnow-bridge/test/<source>/state` at the MQTT broker.
+
+- [ ] Door open and closed: `open` and `closed`, once each. Which pin woke the chip is in the log.
+- [ ] Door opened and closed again **within the 5 seconds** that the node stays awake: the next wake-up comes at once, and the
+      last message is right.
+- [ ] Button: one message per press and none on release. Then with `awake = 0`, twenty short taps two seconds apart: messages:
+      ______ of 20. (A tap that begins and ends while the node is awake is not seen, so this fails with `awake = 5000`.)
+- [ ] PIR: `on` at the first motion. Walk around for five minutes: no more messages. Leave: `off` after one to two minutes.
+- [ ] The PIR does not trigger on the node's own radio. False `on` in an hour in an empty room: ______
+- [ ] The node takes the place of a MicroPython `esp32-room-*` device: same room name, and Home Assistant shows the values in the
+      same entities, with no change to the bridge.
+- [ ] Heartbeat: with `heartbeat = 60`, everything is sent once a minute. Real time between two over an hour: ______
+- [ ] **Bridge off:** pull its plug and open the door. `no answer from the bridge`, and new attempts after about 60, 120, 240
+      seconds and so on up to the heartbeat. Seconds the radio was on for one attempt: ______
+- [ ] Plug it in again: the next attempt brings all states, and the latest one of the door.
+- [ ] **Bridge on another channel:** change the channel of the access point. The next message arrives after a search, and the one
+      after that at once.
+- [ ] If your access point can be on channel 12 or 13: does the search find it there: ______
+- [ ] HDC1080 on D4 and D5, `[Hdc1080 hdc1080]` enabled: `temperature` and `humidity` with each heartbeat. Unplug it: the other
+      messages still come.
+- [ ] Battery divider to the pad GPIO6 and `[Battery battery]` enabled: `battery` in millivolts. Compared with a multimeter:
+      ______ and ______
+- [ ] A day with `awake = 0`: no missing heartbeats: ______ of 48.
+
+### 8.3 Current
+
+`awake = 0`, `pull_down = false`, and 1 Mohm from each sensor pin to GND. The meter goes **in series with the battery lead, at
+the battery pads on the back of the XIAO, at 3.7 to 4.0 V**. Not at 3V3, where the regulator would lack margin, and with USB
+unplugged: a USB cable feeds the board past the meter.
+
+| In sleep, in uA | Estimate | Measured |
+|---|---|---|
+| Nothing connected | 17 | |
+| Door contact open | 17 | |
+| Door contact closed (3.3 V over 1 Mohm) | 20 | |
+| AM312 as well | 35 | |
+| Battery divider as well | 37 | |
+| HDC1080 as well | 37 | |
+| During the hold time after motion, PIR high | | |
+
+| Per wake-up | Duration in ms | Charge in uAh |
+|---|---|---|
+| One message sent (door) | | |
+| No message (button released) | | |
+| Heartbeat with everything | | |
+| Bridge off: an attempt that fails | | |
+| Power-on | | |
+
+- [ ] The estimate assumes about 4 uAh per wake-up with a message. With the numbers above, the battery life for 3000 mAh is
+      ______
+- [ ] Highest peak while sending: ______ mA. It decides the regulator of `room-sensor-01a`.
+- [ ] A supply that gives in: lower the voltage until the node resets when it sends. It starts, waits a minute and tries again,
+      and does not go from reset to reset.
+
+### 8.4 If the sleep current is too high
+
+- [ ] With all sensors disconnected and `[Hdc1080]` and `[Battery]` off: ______ uA
+- [ ] With the lines `antenna.enable` and `antenna.select` removed from the board profile: ______ uA. If that is lower, one of
+      the two pins has to be held at a level in sleep. The radio may not reach the bridge without them.
+- [ ] With the pull-ups of the I2C module removed: ______ uA
+
+### 8.5 The same on room-sensor-01a
+
+Not before the board has been reviewed and built; see its
+[README](../src/pcb/room-sensor-01a/README.md). Its serial port is J2, 3.3 V: hold BOOT, tap RESET, flash.
+
+- [ ] It starts with the door contact closed, the PIR high and the button pressed, each in turn: none of them blocks the start.
+- [ ] 8.1 and 8.2 with the image for `room-sensor-01a` and its example configuration. The log comes on J2.
+- [ ] `battery` is right to 50 mV at 4.1 V and at 3.4 V: ______ and ______. A value near 0 means that the wrong image drives GPIO3.
+- [ ] 8.3 with the meter in the lead to J1. In sleep, nothing connected: ______ uA. With C3 removed: ______ uA
+- [ ] Lowest voltage at 3V3 while sending, with a battery at 3.4 V: ______ V. Under 3.0 V the regulator or C3 is too small.
+
 ## What to report back
 
 - Which boxes failed, with the console output around the failure.
@@ -661,3 +761,4 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
   from 1.5, 1.9 and 6.4 to 6.6.
 - The whole boot log of the first boot in part 1, with the setup password
   removed.
+- The two tables in 8.3.

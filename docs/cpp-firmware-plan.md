@@ -79,9 +79,11 @@ src/firmware/
     prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080
     prometheus_drivers/  one file per driver, written against a small bus interface
     prometheus_local_events/  sensor values on the display
+    prometheus_battery/  sensor nodes that sleep: state machines, ESP-NOW to the bridge, deep sleep
     prometheus_ota/      OTA over TLS, image format with signatures, keeping or giving up a new image
   boards/                board profiles (logical pin names to GPIOs)
   devices/nodetest/      main/, sdkconfig.defaults, partitions.csv; ESP32-C6 has its own table
+  devices/room-sensor/   the battery node for ESP32-C6, see battery-node.md
   test/                  host tests of the core, the servers and the configuration files
 ```
 
@@ -431,6 +433,7 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 
 ## Open items
 
+- How a node that sleeps gets its configuration and its updates: the proposal is in [battery-node.md](battery-node.md).
 - Whether the device should also listen on port 80, so that its address can be
   typed without `:8080`.
 - Whether WiFi credentials should move from the address of a GET to the body of
@@ -487,5 +490,6 @@ Verified on 2026-12-24:
 
 Not verified:
 - Anything on real hardware.
+- Deep sleep, waking up, ESP-NOW and the current draw of [battery nodes](battery-node.md). No emulator has them.
 - An update over the network on ESP8266.
 - Memory figures for WAMR, `esp-pqc` and loaded modules on our targets.
