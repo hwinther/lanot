@@ -22,6 +22,11 @@ CONFIG_ESP_PANIC_PRINT_REBOOT=y
 # The device configuration is read in this task, which ends after that
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
 
+# The SDK's own tasks for the network (tiT) and for events (sys_evt), 2048 by default. Measured on a NodeMCU after joining
+# a network through the setup page: 392 and 528 bytes never used. 512 more each, and `stats` shows what is left
+CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=2560
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=2560
+
 # Network. The servers use up to 9 sockets
 CONFIG_LWIP_MAX_SOCKETS=10
 CONFIG_LWIP_SO_REUSE=y
