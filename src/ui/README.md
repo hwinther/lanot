@@ -33,7 +33,7 @@ came from.
 ```sh
 node dev/server.mjs                              # a made-up device
 node dev/server.mjs --setup                      # the same in setup mode
-node dev/server.mjs --hub                        # a hub with three, one of them offline
+node dev/server.mjs --hub                        # a hub with three: one with its setup network open, one offline
 node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the simulator
 ```
 
@@ -46,6 +46,8 @@ serves the page too, as a device does:
 docker build --target sim -t lanot-device-sim -f src/ui/Dockerfile .
 docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a device in setup mode
 ```
+
+`--open` is a device on a network, with its setup network opened by hand.
 
 In setup mode the network `missing` is not found, a password that starts with `wrong` is refused, and anything else
 connects. The commands and the timing are the firmware's own. The simulator ends when the setup network closes.
@@ -68,6 +70,10 @@ To update it: `docker build --target sim-schema --output src/ui/test -f src/ui/D
 
 `CLASSES` in `src/model.js` has what the schema cannot tell. So far that is one thing: `on` and `off` of a `Led` are
 hidden, because the switch does the same.
+
+`connect` and `forget` of a `Network` are only shown while `setup_open` is true, because the device refuses them
+otherwise. Until then the page tells what opens the setup network: `setup` on the serial console. `forget` on the console
+works at any time. A device that does not have `setup_open` shows both all the time.
 
 Values are polled: all readable ones in turn, one request at a time, then a pause of 5 seconds. Polling stops while the
 page is hidden or paused. After a failure it waits 3 seconds, then longer, up to 30.

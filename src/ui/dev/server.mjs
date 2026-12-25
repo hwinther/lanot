@@ -3,7 +3,7 @@
 //   node dev/server.mjs                         one made-up device
 //   node dev/server.mjs --setup                 the same in setup mode. The network "missing" is not there, passwords
 //                                               that start with "wrong" are refused, and anything else connects
-//   node dev/server.mjs --hub                   a hub with three devices, one of them offline
+//   node dev/server.mjs --hub                   a hub with three devices: one has its setup network open, one is offline
 //   node dev/server.mjs --device http://host:8080   a real device or the simulator, read and controlled for real
 //
 // Listens on 127.0.0.1:5173 only; PORT changes the port.
@@ -30,10 +30,16 @@ class FakeDevice {
   #started = Date.now();
   #network = { mode: "connected", error: "none", ssid: "Home", ip: "192.0.2.10", rssi: -58, setup_open: false };
 
-  constructor(version, setup = false) {
+  // `setup`: "" is on a network, "new" has never been on one, "opened" is on one and someone has opened its setup network
+  constructor(version, setup = "") {
     this.version = version;
-    if (setup)
-      Object.assign(this.#network, { mode: "setup", ssid: "", ip: "192.168.4.1", rssi: null, setup_open: true });
+    if (setup === "new") this.#forget();
+    this.#network.setup_open = setup !== "";
+  }
+
+  #forget() {
+    Object.assign(this.#network, { mode: "setup", error: "none", ssid: "", ip: "192.168.4.1", rssi: null });
+    return "ok";
   }
 
   // As the firmware: three attempts, and 10 seconds to read the new address. The device simulator does it properly.
@@ -65,6 +71,7 @@ class FakeDevice {
       const method = this.#methods.get(path);
       if (method === undefined) return undefined;
       if (path === "api/net/connect") return this.#connect(args);
+      if (path === "api/net/forget") return this.#network.setup_open ? this.#forget() : "Only available in setup mode";
       if (path.startsWith("api/net/")) return this.#network[method.name] ?? null;
       if (method.kind === "write" && args.size > 0) {
         const text = [...args.values()][0];
@@ -82,10 +89,10 @@ class FakeDevice {
 
 const devices = new Map([
   ["living-room", { name: "Living room", device: new FakeDevice("0.4.0/0.4.0") }],
-  ["greenhouse", { name: "Greenhouse", device: new FakeDevice("0.3.1/0.3.1") }],
+  ["greenhouse", { name: "Greenhouse", device: new FakeDevice("0.3.1/0.3.1", "opened") }],
   ["garage", { name: "Garage", device: null }],
 ]);
-const single = new FakeDevice("0.4.0/0.4.0", mode === "--setup");
+const single = new FakeDevice("0.4.0/0.4.0", mode === "--setup" ? "new" : "");
 
 function send(response, status, body, type = "application/json") {
   response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-cache" });
