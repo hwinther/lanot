@@ -23,12 +23,19 @@
 #include "prometheus_idf/hal.hpp"
 #include "prometheus_idf/platform.hpp"
 #include "prometheus_idf/stats.hpp"
+#include "prometheus_ota/board.hpp"
 #include "prometheus_ota/confirm.hpp"
 #include "sdkconfig.h"
 
 // Built into the image by CMakeLists.txt, zero terminated. Loading them from the modules partition comes later.
 extern const char lanot_board_conf[] asm("_binary_lanot_board_conf_start");
 extern const char lanot_device_conf[] asm("_binary_lanot_device_conf_start");
+
+/* Which board this image is for. An update has to be for the same one. */
+LANOT_BOARD_RECORD constexpr prometheus::ota::BoardRecord prometheus::ota::kBoardRecord =
+    prometheus::ota::board_record(LANOT_BOARD_NAME);
+static_assert(prometheus::ota::kBoardRecord.name[0] != '\0',
+              "the name of the board profile has over 23 characters, or others than letters, digits, -, _ and .");
 
 static const char *TAG = "lanot";
 

@@ -569,6 +569,7 @@ their versions are in order (`git describe --tags` tells):
 |---|---|
 | A | The code as it is, with the key and with `url` set to `http://<computer>:8000/fw.ota.bin` |
 | B | The same, one commit later |
+| Other | B for a board that the device does not have: `-DLANOT_BOARD=lanot-pcb-rev-c`, or `nodemcu-esp12e` if it has that one |
 | C | `abort();` right after `prometheus::ota::start_trial();` in `src/firmware/esp8266/main/app_main.cpp` |
 | D | Without the abort, but with `return;` as the first line of `start_network()` in the same file, so it never gets a network |
 
@@ -585,6 +586,12 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
       `signed with an unknown key`, `wrong checksum`. After each, the device runs A, and after the last its servers come
       back by themselves within 10 seconds. A minute has to pass between two attempts.
 - [ ] After the changed one: `reset`. It starts A.
+- [ ] Publish Other, signed with the right key. `oe` says `the image is for another board: lanot-pcb-rev-c, not
+      nodemcu-esp12e`, or the other way round, and `ov` the version of B.
+- [ ] After that: `stats` shows the same tasks and about the same free memory as before `ota`, `lanot_server` still runs, and
+      the servers answered all the time. The log has no line about stopping the servers.
+- [ ] A with `url = http://<computer>:8000/lanot-nodetest-{target}-{board}.ota.bin`: the log of the web server shows a
+      request with `esp8266` and the name of the board in it.
 
 **The update to B.** On the serial console:
 
@@ -597,7 +604,7 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
 | After the restart, on trial | | | |
 | Two minutes later, confirmed | | | |
 
-- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,500 free is
+- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,400 free is
       expected, and less while a request is answered. Lowest: ______ Under 3 kB, try again without `[LocalEvents events]`: ______
 - [ ] The display goes on showing values during the download, and is right after a failed update too.
 - [ ] The log line `update: ... bytes of stack never used`: ______ and lowest memory: ______ **Under 500 bytes of stack or 3 kB of
@@ -652,6 +659,8 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
 - [ ] `sysinfo` during a download: free memory ______ (the emulator had 145 kB,
       without real WiFi).
 - [ ] The log shows no watchdog messages during any of this.
+- [ ] An image built with a copy of the board profile under another name, `board =` in it changed too, at the address: `oe`
+      says `the image is for another board: ...` with both names, and after `reset` it runs the image from before.
 - [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
 
 ## What to report back

@@ -175,14 +175,14 @@ with the web UI for the image size:
 
 | | First step | Now, without a public key | With one |
 |---|---|---|---|
-| App image, of a slot of 983,040 | 537,712 | 585,888 | 601,552 |
-| Static data memory | 25,060 | 25,584 | 25,608 |
+| App image, of a slot of 983,040 | 537,712 | 586,032 | 602,000 |
+| Static data memory | 25,060 | 25,616 | 25,640 |
 | IRAM for code, of 49,152 | 26,427 | 27,579 | 27,583 |
 | Heap with every device connected | | +1,460 | the same |
 | Task `events`, 3,072 of stack | | +3,170 | the same |
 | Free in normal use | 22,040, measured | about 16,900, expected | the same |
 | Lowest | 17,212, measured | about 12,000, expected | the same |
-| Free while the signature of an update is checked, servers running | | | about 5,500, expected |
+| Free while the signature of an update is checked, servers running | | | about 5,400, expected |
 
 The limits were set for what `nodetest.esp8266.conf` needs with everything on, and the module `Ota`: 17 sections, 43 commands,
 18 modules and 826 bytes of configuration, 201 of them for the longest address of updates. A public key changes none of
@@ -222,8 +222,8 @@ of this section is what was found before that.
 Found while building it, 2026-12-25. None of it has run on a chip.
 
 - **`esp_ota_get_partition_description()` does not work for ESP8266.** It reads the description at the start of the image, where
-  ESP32 has it. Here it is at the start of the constants, some 430 kB into the image. The trailer therefore has the name and
-  version of its own.
+  ESP32 has it. Here it is at the start of the constants, some 430 kB into the image. The trailer therefore has the name,
+  version and board of its own.
 - **`app_elf_sha256` in that description is always zero**, because the SDK does not have esptool fill it in. Two images
   cannot be told apart by it.
 - **The bootloader starts the other slot by itself** when the chosen one is damaged, and only looks at a checksum of one
@@ -233,7 +233,7 @@ Found while building it, 2026-12-25. None of it has run on a chip.
 - The CPU has no atomic read-modify-write instructions, and the SDK no replacement: `std::atomic` works for loading and
   storing, and `exchange()` or `++` do not link.
 - mbedTLS 2.16 has all that ECDSA needs, and it was in the image already for WPA3. Checking a signature takes 1.9 kB of
-  stack and 4.6 kB of heap, and the whole update 3.4 kB of stack, measured on the emulated CPU with the settings of the
+  stack and 4.6 kB of heap, and the whole update 3.5 kB of stack, measured on the emulated CPU with the settings of the
   firmware. Nothing that came into the image with this uses `pthread_once()`; the cross reference in the link map lists no
   user of it.
 

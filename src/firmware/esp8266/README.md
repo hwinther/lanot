@@ -30,7 +30,8 @@ docker run --rm -v "$PWD:/lanot" -w /lanot/src/firmware/esp8266 \
 ```
 
 `idf.py -DLANOT_BOARD=<name> build` selects another [board profile](../boards/README.md). `nodemcu-esp12e`, the default, and
-`lolin-d1-mini` have the same pins, so either image works on both boards; only the name in `uname` differs.
+`lolin-d1-mini` have the same pins, so either image works on both boards. What differs is
+the name in `uname`, and which updates the device takes.
 `lanot-pcb-rev-c` is for a NodeMCU in the lanot carrier board, which has other pins. After changing `sdkconfig.defaults`, delete `sdkconfig` and `build`.
 
 The web UI is included when it has been built first, as [for the other chips](../README.md#the-web-ui). It adds
@@ -38,7 +39,8 @@ about 1% of a slot and no RAM beyond some 100 bytes: it is sent from flash in pi
 
 ## Flashing
 
-`nodetest-esp8266.bin` is one file for offset 0. The flash mode (DIO, 40 MHz, 4 MB) is in the image, and `esptool`
+`nodetest-esp8266.bin` is one file for offset 0. In the artifact from CI it is for `nodemcu-esp12e`; the other one there has
+the name of its board. The flash mode (DIO, 40 MHz, 4 MB) is in the image, and `esptool`
 keeps it. Erase the first time, which removes MicroPython and its files:
 
 ```sh
@@ -119,7 +121,7 @@ on GPIO, in `bit_bang.hpp`. "Interrupts off" includes those of the WiFi hardware
 
 | | Bytes |
 |---|---|
-| Static data memory | 25,584, or 25,608 with a public key. It was 25,060 without drivers and updates |
+| Static data memory | 25,616, or 25,640 with a public key. It was 25,060 without drivers and updates |
 | Heap for the devices | 1,460 with all of them connected, 1 kB of it for the picture of the SSD1306 |
 | Stack of the task `events` | 3,072, and about 100 for the task |
 | **Expected free** | **about 16,900** with everything connected, of 22,040 before, and **12,000** at the lowest, of 17,212 |
@@ -155,26 +157,32 @@ never comes near the build, this repository or the device. The commands are run 
 openssl ecparam -name prime256v1 -genkey -noout | openssl ec -aes256 -out <private>/lanot-ota.key.pem
 openssl ec -in <private>/lanot-ota.key.pem -pubout -out <public>/lanot-ota.pub.pem
 
-# Every release: build with the public key
+# Every release, for each board profile in use: build with the public key
 docker run --rm -v "$PWD:/lanot" -v "<public>:/keys:ro" -w /lanot/src/firmware/esp8266 \
   -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
   ghcr.io/hwinther/lanot/esp8266-rtos-sdk:3.4-57350732 \
-  sh -c 'idf.py -DLANOT_OTA_PUBLIC_KEY=/keys/lanot-ota.pub.pem build && python3 tools/merge_bin.py build build/nodetest-esp8266.bin'
+  sh -c 'idf.py -DLANOT_BOARD=<board> -DLANOT_OTA_PUBLIC_KEY=/keys/lanot-ota.pub.pem build && python3 tools/merge_bin.py build build/nodetest-esp8266-<board>.bin'
 
-# Every release: sign
+# Every release, for each board profile in use: sign, before the next build. The last folder gets the file
 image=src/firmware/esp8266/build/lanot-nodetest-esp8266
 src/firmware/tools/ota_image.py prepare $image.bin <public>/lanot-ota.pub.pem to-sign
 openssl dgst -sha256 -sign <private>/lanot-ota.key.pem -out signature to-sign
-src/firmware/tools/ota_image.py attach $image.bin to-sign signature lanot-nodetest-esp8266.ota.bin
-src/firmware/tools/ota_image.py show lanot-nodetest-esp8266.ota.bin
+src/firmware/tools/ota_image.py attach $image.bin to-sign signature .
+src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
 ```
 
-1. Set `url` under `[Ota ota]` in `../devices/nodetest/nodetest.esp8266.conf` to where the signed file will be, on any web
-   server that serves plain HTTP. One that answers requests for a part of a file saves reading it twice.
-   **Boards with other pins need another address**: nothing stops a device from taking the image of another board profile.
-2. Build, and flash `nodetest-esp8266.bin` over USB once. A device without a key cannot get one over the network.
-3. For an update: commit, build, sign, put the `.ota.bin` at the address, and send `ota` to the device.
+1. Set `url` under `[Ota ota]` in `../devices/nodetest/nodetest.esp8266.conf` to where the signed files will be, on any web
+   server that serves plain HTTP. One that answers requests for a part of a file saves reading it twice. The device puts its
+   own board in the place of `{board}`, so this is right for all of them:
+   `url = http://<server>/lanot-nodetest-{target}-{board}.ota.bin`. A NodeMCU in the carrier board then asks for
+   `lanot-nodetest-esp8266-lanot-pcb-rev-c.ota.bin`. With the names filled in it can have 191 characters.
+2. Build, and flash `nodetest-esp8266-<board>.bin` over USB once. A device without a key cannot get one over the network.
+3. For an update: commit, build, sign, put each `.ota.bin` at its address, and send `ota` to the device.
 
+- **A device only takes an image for its own board profile.** `ota_image.py` reads the board from the image and puts it in the
+  part that is signed, and `attach` names the file after it. If another one is at the address, `oe` says for example
+  `the image is for another board: lanot-pcb-rev-c, not nodemcu-esp12e`, and nothing has happened. That also goes for
+  `nodemcu-esp12e` and `lolin-d1-mini`, although they have the same pins. To change the board of a device, use USB.
 - The version comes from `git describe`, so the build needs the tags of the repository, and the last tag has to look like
   `v1.2.3`. The build stops if it does not. **A device only takes a newer version**: a higher tag, or more commits since the
   same one. Changes that are not committed do not count. To undo a release, publish the old code under a newer version, or
@@ -220,8 +228,7 @@ Whoever can change what the device receives, or pretend to be the server or the 
 | Switch the check off, by command or from the server | Not possible. It is decided when the image is built, and no command takes a URL |
 | Send an old signed image, with a known hole | Refused, because the version is part of what is signed |
 | Hold updates back, or offer a signed version that is newer than the running one but not the newest | **Not prevented.** The device does not know what the newest is. `version` tells what it runs |
-| Send a signed image for another chip or another device | Refused by its name, which is part of what is signed |
-| Send a signed image for the same device with another board profile | **Not prevented**, because the board is not in the name. `nodemcu-esp12e` and `lolin-d1-mini` have the same pins, but `lanot-pcb-rev-c` does not: the device still gets on the network, so it keeps the image, but finds no I2C or 1-Wire devices |
+| Send a signed image for another chip, another device or another board profile | Refused by the names, which are part of what is signed, before anything is written |
 | Cut the transfer off, or send more or less than announced | Refused. What was written is not bootable |
 | Send very slowly | Ends after 5 minutes in total. The servers are only stopped if a valid trailer came first |
 | Redirect | Refused |
@@ -240,11 +247,11 @@ And whoever can send commands, which are not authenticated:
 
 | | |
 |---|---|
-| Flash, for updates | 7,904 bytes without a key, 23,424 with one |
-| App image with the drivers and the web UI | 585,888 without a key, 601,552 with one, 61% of a slot |
+| Flash, for updates | 8,048 bytes without a key, 23,872 with one |
+| App image with the drivers and the web UI | 586,032 without a key, 602,000 with one, 61% of a slot |
 | Static memory | About 400 bytes |
-| Stack of a whole update | 3,364 bytes, on the emulated CPU; the task has 5,120 |
-| Heap | About 4,640 bytes for a signature check, it differs a little per key and 1,472 for the update, plus the stack and one connection |
+| Stack of a whole update | 3,460 bytes, on the emulated CPU; the task has 5,120 |
+| Heap | About 4,640 bytes for a signature check, it differs a little per key and 1,552 for the update, plus the stack and one connection |
 
 The cryptography costs almost nothing in flash, because WPA3 had already brought it. The stack does not include the
 sockets, the resolver, NVS and logging: those run above the deepest point, not below it, but only a board can show it. The
@@ -258,12 +265,12 @@ while it is open:
 | | Free |
 |---|---|
 | Before | 16,900 |
-| The signature is checked for the first time, with the servers running and the connection closed | **5,500** |
-| Downloading, the servers stopped | 17,200 |
-| The signature is checked again | 12,600 |
+| The signature is checked for the first time, with the servers running and the connection closed | **5,400** |
+| Downloading, the servers stopped | 17,100 |
+| The signature is checked again | 12,500 |
 
 So an update fits together with the drivers. The first check is the tight place: if a client causes the largest dip seen so
-far, 4.8 kB, at that moment, only about 700 bytes are left. If memory runs out there, nothing has been written, and the check
+far, 4.8 kB, at that moment, only about 600 bytes are left. If memory runs out there, nothing has been written, and the check
 fails; but other tasks could run out too. Without `LocalEvents` there would be 3.2 kB more.
 
 `LocalEvents` keeps running during an update, and the display shows sensor values, not progress. It takes no more memory
