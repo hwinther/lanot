@@ -171,6 +171,8 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - AP password generated randomly at first boot and stored in NVS, shown on the
   display, the serial console or a label. Not derived from the MAC address:
   the firmware is published openly, so anything derivable from it is known.
+  The display is done for `nodetest`, on by default (`setup` under
+  `[LocalEvents events]`), and not tried on hardware.
 - AP/setup mode only opens at first boot or on a button press, and closes
   itself after a few minutes.
 - `connect ssid:password` kept, but only in AP mode. The serial console is the
@@ -360,10 +362,13 @@ enough. Anything central is built on top and is optional.
   new modules show up without UI changes.
 
 **Discovery (hub)**
-- Manual add, scan of a given address range, optional self-registration from
-  the device (hub address in device configuration), and broadcast/mDNS when the
-  hub runs with host networking.
-- mDNS on the device regardless.
+- Done: manual add in the configuration, and a scan of given address ranges, off
+  by default, where each device waits for approval. See `src/hub/README.md`. Not
+  tried with real devices.
+- Not done: optional self-registration from the device (hub address in device
+  configuration), and broadcast/mDNS when the hub runs with host networking.
+  The scan covers the same devices and also works from a container.
+- mDNS on the device regardless. Not done.
 
 **OTA from the hub**
 - The hub reads releases from the GitHub repo, compares with each device's

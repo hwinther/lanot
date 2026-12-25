@@ -10,6 +10,7 @@ Shows the sensor values on an SSD1306 now and then: `LocalEvents` in `src/core/p
 ```
 [LocalEvents events]
 interval = 300
+setup = true
 ```
 
 `interval` is in seconds, from 5 to 86400, and 300 when it is left out, as in the Python version. Without the section, or
@@ -36,6 +37,31 @@ stays until the next update.
 - A display that stops answering is logged once. It is set up again when it answers, without `rescan`. If it loses power
   between two updates nobody notices, and it stays dark until a reset.
 - `die` stops the servers and not this, as with the serial console.
+
+## The setup network
+
+While the setup network of the device is open, the display shows how to join it, and no sensor values:
+
+| Line | Text |
+|---|---|
+| 0 | `WiFi setup:` |
+| 10, 20 | The name, on two lines when it is longer than 16 characters |
+| 30, 40 | `Password:` and the password |
+| 50 | `192.168.4.1:8080`, the address to open after joining |
+
+- It is there within a second or two, or 5 seconds when an update is under way. A text from a client is replaced after at
+  most 10 seconds.
+- When the setup network closes, or a device has got onto a network with the credentials it was given, the version
+  replaces the password within about a second, and then come the sensor values. If the display does not answer at that
+  moment, this is tried again until it does.
+- `setup = false` turns it off. The password is then only on the serial console, where it always is. **Everyone who can see
+  the display can join the setup network** and give the device another network. It opens when the device has no
+  credentials, or when they fail five times after a restart, so also when the access point is off.
+- No command answers with what is on the display, and the password is not logged.
+- It is made for 128 by 64 pixels. A smaller display cuts off the lines that do not fit, and the password with them.
+- Without a display, or without the section `LocalEvents`, nothing happens.
+
+The application says where the text comes from (`SetupSource`), so this component does not know the network.
 
 ## The core lock
 

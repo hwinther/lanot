@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -45,7 +46,17 @@ func main() {
 }
 
 func run(cfg config) error {
-	handler, closeFiles, err := newHub(cfg, staticDevices(cfg.Devices))
+	client := newDeviceClient()
+	devices := sources{staticDevices(cfg.Devices)}
+	var found *discovery
+	if cfg.Discovery.Enabled {
+		var err error
+		if found, err = newDiscovery(cfg, client); err != nil {
+			return fmt.Errorf("discovery: %w", err)
+		}
+		devices = append(devices, found)
+	}
+	handler, closeFiles, err := newHub(cfg, client, devices, found)
 	if err != nil {
 		return err
 	}
@@ -62,6 +73,18 @@ func run(cfg config) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if found != nil {
+		log.Printf("discovery: %d addresses in %v, every %v", len(cfg.Discovery.addresses()), cfg.Discovery.ranges, cfg.Discovery.interval)
+		if cfg.Discovery.AutoAdd {
+			log.Print("discovery: autoAdd is on: the hub uses whatever answers in these ranges, see README.md")
+		} else if cfg.Discovery.StateFile == "" {
+			log.Print("discovery: stateFile is not set: approvals are lost when the hub stops")
+		}
+		var scans sync.WaitGroup
+		scans.Go(func() { found.run(ctx) })
+		defer scans.Wait()
+		defer stop()
+	}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 

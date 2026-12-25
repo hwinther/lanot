@@ -236,8 +236,20 @@ list.
 - [ ] Unplug a sensor without `rescan`: its line is gone after the next update.
       Unplug the display for more than 5 seconds: the log says once that it does
       not answer. Plug it in: it shows values again by itself.
+- [ ] **Setup network on the display:** type `setup` on the console. Within 5
+      seconds the display shows the same name and password as the console, and
+      `192.168.4.1:8080`. All of it can be read, and nothing is cut off.
+- [ ] A phone can join with what the display says, and open that address.
+- [ ] Send credentials from the phone. When the board has connected, the
+      password is gone from the display within about a second, and the values
+      come back. The same when the setup network closes after 5 minutes.
+- [ ] Start with the access point off: after five failed attempts the setup
+      network opens, and the display shows the password. Is that acceptable
+      where the board will be? If not, use `setup = false`: ______
+- [ ] `setup = false` and a rebuild: the display keeps showing the values while
+      the setup network is open.
 - [ ] `enabled = false` in that section and a rebuild: the display stays at
-      `init`.
+      `init`, also while the setup network is open.
 - [ ] With a DS18B20 connected, read it in a loop while the 200-request loop
       from 1.5 runs: the readings stay valid. (1-Wire is bit-banged, and its
       timing with WiFi traffic is untested.)
@@ -356,6 +368,29 @@ device list.
 - [ ] With an SSD1306 connected: a text with spaces and `æøå` typed in the
       page arrives on the device as written (what the display shows depends on
       its font).
+
+### 5.4 Discovery in the hub
+
+So far this has only found programs on one computer. Take the board out of `devices` and turn on discovery for its network,
+with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery). Until the page has buttons for it, use `curl`:
+
+```sh
+curl -s http://<hub>:8080/hub/v1/devices
+curl -s -H 'Content-Type: application/json' -d '{"device": "NodeTest", "name": "Test"}' \
+  http://<hub>:8080/hub/v1/discovery/<id>/approve
+```
+
+- [ ] The ESP32 is under `found` after the first scan. How many of five scans (restart the hub) find it: ______
+- [ ] A MicroPython device is found as well: ______ Its page says that it is too old for the page or does not answer, which is
+      expected.
+- [ ] Nothing that is not one of these devices is under `found`: ______
+- [ ] After approval the page shows the board and the switch works. That is still so after a restart of the hub.
+- [ ] Unplug the board for more than three scans: it stays in the list as offline, and comes back.
+- [ ] The console of the board never shows "too many attempts from one address".
+- [ ] Hub in Docker with its normal network: the board is found.
+- [ ] Hub in Kubernetes without host networking: the board is found. Which network plugin, and whether a `NetworkPolicy` was
+      needed: ______
+- [ ] In Kubernetes with a volume for `stateFile`: the approval is still there after the pod was replaced.
 
 ## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
 

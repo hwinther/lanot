@@ -1,10 +1,12 @@
-// Shows the sensor values on the display now and then: LocalEvents in the Python version.
+// Shows the sensor values on the display now and then: LocalEvents in the Python version. And how to join the setup
+// network, while that is open.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
 #include "lanot/lanot_core.h"
+#include "lanot/lanot_drivers.h"
 #include "prometheus/node.hpp"
 #include "prometheus/platform.hpp"
 
@@ -16,12 +18,24 @@ lanot_err_t register_local_events();
 // Milliseconds between two updates, from the configuration that was loaded. 0 when it has no such section, or one that
 // is turned off or wrong.
 uint32_t local_events_interval();
+// Whether the setup network may be shown, from the same section.
+bool local_events_show_setup();
+
+// What someone needs to join the setup network. A password goes from here to the display and nowhere else.
+struct SetupNetwork {
+  char name[33];
+  char password[17];  // one line on the display
+  char address[17];
+};
+// Fills it in and returns true while the setup network is open. Called with the core lock, so it must not take that.
+using SetupSource = bool (*)(SetupNetwork* out);
 
 // The work, cut into steps that take the core lock for one device at a time. Commands from clients run between them.
 class LocalEvents {
  public:
-  LocalEvents(Platform& platform, Node& root, uint32_t interval_ms)
-      : platform_(platform), root_(root), interval_ms_(interval_ms) {}
+  // `setup` is nullptr when the setup network is not to be shown.
+  LocalEvents(Platform& platform, Node& root, uint32_t interval_ms, SetupSource setup = nullptr)
+      : platform_(platform), root_(root), interval_ms_(interval_ms), setup_(setup) {}
   LocalEvents(const LocalEvents&) = delete;
   LocalEvents& operator=(const LocalEvents&) = delete;
 
@@ -43,6 +57,7 @@ class LocalEvents {
   static constexpr size_t kMaxLines = 8;
 
   uint32_t wait();
+  bool show_setup(Node& display, uint32_t now);
   uint32_t start_thermometer();
   uint32_t gas();
   uint32_t pressure();
@@ -57,10 +72,12 @@ class LocalEvents {
   Result ask(const char* class_name, const char* method);
   void add(int x, int y, const char* label, const char* value, size_t length);
   lanot_err_t draw(Node& display);
+  lanot_err_t draw(Node& display, const lanot_text_t* texts, size_t count);
 
   Platform& platform_;
   Node& root_;
   const uint32_t interval_ms_;
+  const SetupSource setup_;
 
   Step step_ = Step::kWait;
   bool greeted_ = false;
@@ -68,6 +85,7 @@ class LocalEvents {
   bool converting_ = false;
   bool has_altitude_ = false;
   bool display_failed_ = false;
+  bool setup_shown_ = false;  // the display has, or may have, the password of the setup network
   uint32_t started_ = 0;     // when the last update began
   uint32_t pause_ = 0;       // from then to the next one
   uint32_t converted_ = 0;   // when the thermometers began to measure
