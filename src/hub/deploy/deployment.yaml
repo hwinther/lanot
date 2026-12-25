@@ -1,0 +1,95 @@
+# lanot-hub: the web UI for the devices, and the only way from it to them.
+# Needs, in the target namespace (provided by the cluster repo):
+#   - Secret `lanot-hub-config` with the key `config.json`. A Secret, because the addresses of the
+#     devices are private and this repo is public. The pod does not start without it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lanot-hub
+spec:
+  # One: the state file has one writer, and two hubs would scan the network twice.
+  replicas: 1
+  # The volume is ReadWriteOnce, so the old pod has to let go of it first.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: lanot-hub
+  template:
+    metadata:
+      labels:
+        app: lanot-hub
+        app.kubernetes.io/name: lanot-hub
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Releases are built for amd64 only.
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # the distroless image's `nonroot` user
+        runAsGroup: 65532
+        fsGroup: 65532 # so that the hub can read the Secret and write to the volume
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: lanot-hub
+        image: ghcr.io/hwinther/lanot/hub
+        # Releases pin tag@digest, so a cached image is always the right one.
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 500m
+            memory: 128Mi
+        env:
+        # Added to allowedHosts of the configuration, so that the Secret does not have to repeat the
+        # name. The hub does not start when this is empty.
+        - name: LANOT_HUB_ALLOWED_HOSTS
+          value: "${APP_HOST}"
+        ports:
+        - name: http
+          containerPort: 8080
+          protocol: TCP
+        # Says that the hub runs. It contacts no device and starts no scan, and works under any host name.
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 6
+        volumeMounts:
+        - name: config
+          mountPath: /etc/lanot-hub
+          readOnly: true
+        # The directory and not the file, which the hub replaces. `stateFile` has to be in here.
+        - name: state
+          mountPath: /var/lib/lanot-hub
+      volumes:
+      - name: config
+        secret:
+          secretName: lanot-hub-config
+          defaultMode: 0440
+          items:
+          - key: config.json
+            path: config.json
+      - name: state
+        persistentVolumeClaim:
+          claimName: lanot-hub-state
