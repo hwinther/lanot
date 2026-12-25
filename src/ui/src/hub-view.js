@@ -58,7 +58,7 @@ export function hubView(list, update) {
     put(
       foundNone,
       waiting.length > 0
-        ? "The hub sends nothing to these until you add them. Names are what a device says about itself, so check the address."
+        ? "The hub passes no commands on to these until you add them. Names are what a device says about itself, so check the address."
         : "Nothing is waiting to be added. The hub keeps looking, and new devices show up here.",
     );
   }
@@ -191,7 +191,11 @@ export function hubView(list, update) {
     const sure = h(
       "div",
       { role: "group", "aria-label": `Forget ${name()}?`, class: "space-y-2", hidden: true },
-      h("p", { class: "text-sm" }, "Forget this device? The hub then sends nothing to it until it is added again."),
+      h(
+        "p",
+        { class: "text-sm" },
+        "Forget this device? The hub then passes no commands on to it until it is added again.",
+      ),
       h("div", { class: "flex flex-wrap gap-2" }, yes, cancel),
       failure,
     );
