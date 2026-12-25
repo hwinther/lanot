@@ -1,6 +1,4 @@
 // nodetest on ESP8266, the counterpart of devices/nodetest/main/app_main.cpp.
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 #include "esp_err.h"
@@ -9,8 +7,6 @@
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_system.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "lanot/lanot_net.h"
 #include "nvs_flash.h"
 #include "prometheus/config.hpp"
@@ -23,6 +19,7 @@
 #include "prometheus_esp8266/hal.hpp"
 #include "prometheus_esp8266/platform.hpp"
 #include "prometheus_idf/console.hpp"
+#include "prometheus_idf/stats.hpp"
 #include "sdkconfig.h"
 
 // Built into the image by CMakeLists.txt, zero terminated.
@@ -33,7 +30,7 @@ namespace {
 
 const char* const kTag = "lanot";
 
-constexpr uint32_t kServerStack = 6144;  // 8192 by default. `stats` on the console tells what is left of it
+constexpr uint32_t kServerStack = 6144;  // 8192 by default. `stats` tells what is left of it
 
 prometheus::ServerOptions server_options() {
   prometheus::ServerOptions options;
@@ -53,30 +50,6 @@ struct Device {
   bool server_started = false;  // network task only
 };
 
-// The numbers that decide what else fits on this chip. For the console only, so no answer has to fit in a reply buffer.
-void print_stats() {
-  printf("data memory: %u bytes free, %u at the lowest\n", heap_caps_get_free_size(MALLOC_CAP_8BIT),
-         heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
-  printf("with instruction memory: %u bytes free\n", heap_caps_get_free_size(MALLOC_CAP_32BIT));
-
-  const UBaseType_t capacity = uxTaskGetNumberOfTasks() + 2;  // a task may start in the meantime
-  auto* tasks = static_cast<TaskStatus_t*>(malloc(capacity * sizeof(TaskStatus_t)));
-  if (tasks == nullptr) {
-    puts("not enough memory to list the tasks");
-    return;
-  }
-  const UBaseType_t count = uxTaskGetSystemState(tasks, capacity, nullptr);
-  puts("stack that was never used, in bytes:");
-  for (UBaseType_t i = 0; i < count; ++i) printf("  %-16s %u\n", tasks[i].pcTaskName, tasks[i].usStackHighWaterMark);
-  free(tasks);
-}
-
-bool local_command(const char* line, lanot_reply_t* reply) {
-  if (strcmp(line, "stats") != 0) return lanot_net_local_command(line, reply);
-  print_stats();
-  return true;
-}
-
 void log_memory(const char* when) {
   ESP_LOGI(kTag, "%s: %u bytes of data memory free, %u at the lowest", when, heap_caps_get_free_size(MALLOC_CAP_8BIT),
            heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
@@ -92,6 +65,7 @@ void start_core(Device& device) {
   prometheus::core_init(&device.platform, &device.hal);
   ESP_ERROR_CHECK(lanot_register_builtin_modules());
   ESP_ERROR_CHECK(lanot_net_register());
+  ESP_ERROR_CHECK(prometheus::register_stats_command());
 
   prometheus::ConfigError error = {};
   if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
@@ -165,7 +139,7 @@ extern "C" void app_main(void) {
 
   // Before the network, so that it can be used when the network does not start.
   prometheus::ConsoleHooks hooks;
-  hooks.run = local_command;
+  hooks.run = lanot_net_local_command;
   hooks.hides_input = lanot_net_hides_input;
   static prometheus::SerialConsole console(device.dispatcher, hooks);
   const esp_err_t console_error = console.start();

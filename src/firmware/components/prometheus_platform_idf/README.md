@@ -7,8 +7,9 @@ What [prometheus_core](../prometheus_core/README.md) needs from the chip, on ESP
 | `prometheus_idf/platform.hpp` | `IdfPlatform`: `uname`, uptime, free memory, `reset`, logging and the core lock |
 | `prometheus_idf/hal.hpp` | `IdfHal`: GPIO, ADC, I2C, 1-Wire, pulses and pixels |
 | `prometheus_idf/console.hpp` | `SerialConsole`: commands from the default console |
+| `prometheus_idf/stats.hpp` | The command `stats` |
 
-`console.cpp` also builds with ESP8266_RTOS_SDK, for the [ESP8266 project](../../esp8266/README.md). The rest does not.
+`console.cpp` and `stats.cpp` also build with ESP8266_RTOS_SDK, for the [ESP8266 project](../../esp8266/README.md). The rest does not.
 
 ## Console
 
@@ -42,6 +43,9 @@ device connects them to [prometheus_net](../prometheus_net/README.md), so that W
   else, for example an LED on a pin of the I2C bus. A pin keeps its use until the next reset.
 - `adc_read` answers 0 to 4095 on every chip, like `ADC.read()` in MicroPython on ESP32, but 4095 is a different voltage
   on each. On ESP32-S31 it is 2 V. The reading is not calibrated, except on ESP32-S31 where there is no usable raw value.
+- `stats` answers in one line, on the console and over the network:
+  `168488 free, 154176 lowest, 110580 largest block; unused stack: console 4408, net 2172, ...`. All in bytes. Looking at the
+  stacks turns interrupts off, for a millisecond or so by estimate. It needs `CONFIG_FREERTOS_USE_TRACE_FACILITY`.
 - `sysinfo` reports 0 MB of free file system until something is mounted.
 
 ## Buses

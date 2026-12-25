@@ -9,25 +9,9 @@
 
 #include "check.hpp"
 #include "fake_devices.hpp"
+#include "fake_services.hpp"
 #include "lanot/lanot_drivers.h"
-#include "lanot/lanot_net.h"
-#include "prometheus_ota/update_rules.hpp"
-
-// The module "Network" is real, what is behind it is not.
-lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
-  *status = {};
-  return LANOT_OK;
-}
-lanot_err_t lanot_net_set_credentials(const char*, const char*) { return LANOT_OK; }
-lanot_err_t lanot_net_forget(void) { return LANOT_OK; }
-lanot_err_t lanot_net_open_setup(void) { return LANOT_OK; }
-// Nor behind the module "Ota", except the check of the URL.
-lanot_err_t lanot_ota_set_source(const char* url) {
-  char out[prometheus::ota::kMaxSourceUrl];
-  return prometheus::ota::make_source_url(url, "esp32s31", out) ? LANOT_OK : LANOT_ERR_INVALID_ARG;
-}
-lanot_ota_start_t lanot_ota_start(void) { return LANOT_OTA_NO_SOURCE; }
-void lanot_ota_get_status(lanot_ota_status_t* status) { *status = {}; }
+#include "prometheus/local_events.hpp"
 
 namespace {
 
@@ -110,6 +94,7 @@ int main(int argc, char** argv) {
   CHECK_EQ(lanot_net_register(), LANOT_OK);
   CHECK_EQ(lanot_ota_register(), LANOT_OK);
   CHECK_EQ(lanot_drivers_register(), LANOT_OK);
+  CHECK_EQ(register_local_events(), LANOT_OK);
 
   const std::vector<ConfFile> boards = conf_files(firmware / "boards");
   CHECK(!boards.empty());

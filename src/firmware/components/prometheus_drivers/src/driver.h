@@ -3,6 +3,7 @@
 #define LANOT_DRIVER_H
 
 #include "lanot/lanot_core.h"
+#include "lanot/lanot_drivers.h" /* the modules that others use directly */
 
 /* What a small chip may want less of. Each can be replaced with a compile definition. */
 #ifndef LANOT_DS18X20_MAX_DEVICES
@@ -23,12 +24,10 @@ extern const lanot_module_t lanot_ccs811_module;
 extern const lanot_module_t lanot_dht11_module;
 extern const lanot_module_t lanot_dht22_module;
 extern const lanot_module_t lanot_ds1307_module;
-extern const lanot_module_t lanot_ds18x20_module;
 extern const lanot_module_t lanot_hdc1080_module;
 extern const lanot_module_t lanot_max7219_module;
 extern const lanot_module_t lanot_nano_module;
 extern const lanot_module_t lanot_neopixel_module;
-extern const lanot_module_t lanot_ssd1306_module;
 
 /* Creates the only node of a module instance, with a copy of `ctx`. *copy, which may be NULL, points to it. */
 lanot_err_t driver_create(const lanot_config_t *cfg, lanot_node_t *parent, const lanot_module_t *module,

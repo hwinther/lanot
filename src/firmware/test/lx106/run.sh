@@ -4,7 +4,8 @@ set -euo pipefail
 
 out="$(mktemp -d)"
 flags=(-Os -mlongcalls -ffunction-sections -Wall -Wextra -Werror -DLANOT_NO_SOCKETS
-       -Icomponents/prometheus_core/include -Icomponents/prometheus_drivers/include -Itest)
+       -Icomponents/prometheus_core/include -Icomponents/prometheus_drivers/include
+       -Icomponents/prometheus_local_events/include -Itest)
 cflags=("${flags[@]}" -std=gnu11)
 cxxflags=("${flags[@]}" -std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics)
 
@@ -42,6 +43,7 @@ run() {  # <name> <arguments> <source>...
 run unit '' test/unit_test.cpp test/c_module.c
 run bus '' test/bus_test.cpp
 run drivers '' test/drivers_test.cpp
+run local_events '' test/local_events_test.cpp components/prometheus_local_events/src/local_events.cpp
 run golden_drivers '"test/golden/drivers.txt"' test/golden_drivers_test.cpp
 for tree in localtest nodetest quirks values; do
   run "golden_$tree" "\"$tree\", \"test/golden/$tree.txt\"" test/golden_test.cpp

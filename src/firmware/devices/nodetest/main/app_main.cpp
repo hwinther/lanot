@@ -13,6 +13,8 @@
 #include "prometheus/config.hpp"
 #include "prometheus/dispatcher.hpp"
 #include "prometheus/embedded_page.hpp"
+#include "prometheus/local_events.hpp"
+#include "prometheus/local_events_task.hpp"
 #include "prometheus/modules.hpp"
 #include "prometheus/network_server.hpp"
 #include "prometheus/node.hpp"
@@ -20,6 +22,7 @@
 #include "prometheus_idf/console.hpp"
 #include "prometheus_idf/hal.hpp"
 #include "prometheus_idf/platform.hpp"
+#include "prometheus_idf/stats.hpp"
 #include "prometheus_ota/confirm.hpp"
 #include "sdkconfig.h"
 
@@ -69,6 +72,8 @@ static void start_core(Device &device)
     ESP_ERROR_CHECK(lanot_net_register());
     ESP_ERROR_CHECK(lanot_ota_register());
     ESP_ERROR_CHECK(lanot_drivers_register());
+    ESP_ERROR_CHECK(prometheus::register_local_events());
+    ESP_ERROR_CHECK(prometheus::register_stats_command());
 
     prometheus::ConfigError error = {};
     if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
@@ -91,6 +96,19 @@ static void start_core(Device &device)
     device.modules.load(device.config, device.board);
     ESP_LOGI(TAG, "board %s, %u modules configured", device.board.name(),
              static_cast<unsigned>(device.config.module_count()));
+}
+
+/* The display shows sensor values with or without a network. */
+static void start_local_events(Device &device)
+{
+    const uint32_t interval = prometheus::local_events_interval();
+    if (interval == 0) {
+        return;
+    }
+    static prometheus::LocalEvents events(device.platform, device.root, interval);
+    if (prometheus::start_local_events_task(events) != LANOT_OK) {
+        ESP_LOGE(TAG, "no memory to update the display");
+    }
 }
 
 /* NVS holds the WiFi credentials, so it is only erased in the two cases where ESP-IDF says that nothing else helps. */
@@ -181,6 +199,8 @@ extern "C" void app_main(void)
     if (console_error != ESP_OK) {
         ESP_LOGE(TAG, "no serial console: %s", esp_err_to_name(console_error));
     }
+
+    start_local_events(device);
 
     const bool new_image = prometheus::ota::image_is_new();
     start_network(device, new_image);

@@ -135,9 +135,22 @@ for i in $(seq 200); do curl -sf -o /dev/null http://$ip:8080/version || echo fa
       not keep falling when the loop is run a second time. Before ______,
       after ______, after the second run ______
 
-There is no command yet that reports free task stack, so the stack sizes of the
-server (8192 bytes) and network (4096 bytes) tasks stay estimates. A crash with
-a stack overflow message in the log during this part is the thing to look for.
+`stats` on the console tells more: free memory, the lowest it has been, the
+largest piece, and how many bytes of its stack each task has never used. Run it
+after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
+
+| Task | Stack | Never used, in the emulator | On the board |
+|---|---|---|---|
+| `lanot_server` | 8192 | 5300 | |
+| `net` | 4096 | 2172 | |
+| `console` | 6144 | 4408 | |
+| `events` | 4096 | 2252 | |
+
+- [ ] Every task has at least 500 bytes left. The other tasks belong to ESP-IDF;
+      write down any that is below.
+- [ ] Lowest free memory: ______ Largest block: ______ (The emulator had 154 kB
+      and 110 kB, without real WiFi.)
+- [ ] `printf 'stats\r\n' | nc -u -w1 $ip 9195` gives the same line.
 
 ### 1.6 Network going away
 
@@ -160,6 +173,8 @@ a stack overflow message in the log during this part is the thing to look for.
 
 - [ ] `test/clients/nodetest.py` against the board. Commands of devices that
       are not connected are missing from `cap`, so expect those calls to fail.
+      The script has a fixed address in it. On simulated devices it works, see
+      `src/firmware/test/client_test.py` for what the clients cannot read.
 - [ ] `src/gui/html5ui/index.html` pointed at the board shows the nodes.
 
 ### 1.9 Drivers on a breadboard
@@ -173,7 +188,8 @@ list.
 
 - [ ] Nothing connected: the board starts, logs "not connected" for each
       device, and `b1` still works.
-- [ ] **SSD1306** (I2C 0x3c): the display shows `init`.
+- [ ] **SSD1306** (I2C 0x3c): with nothing else connected, the display shows
+      the version within two seconds after `rescan`.
       `sst text=Hello&x=0&y=10` answers `Hello` and shows it.
 - [ ] **DHT11**, data on GPIO 27 with a pull-up: `dv` answers like `23c40`.
       Unplug it: `timeout`.
@@ -202,6 +218,24 @@ list.
       shows `init`. `mat text=Hi` shows `Hi`, and `mab value=5` is brighter.
 - [ ] Unplug an I2C device and type `rescan`: its commands are gone from
       `cap`.
+- [ ] **Values on the display** (`LocalEvents`): connect a sensor and type
+      `rescan`. Its values are on the display within 5 seconds, and nothing is
+      written on top of something else.
+- [ ] After a restart: `init`, the version for 3 seconds, then the values.
+- [ ] Set `interval = 5` under `[LocalEvents events]` in `nodetest.conf` and
+      rebuild. Breathe on the sensor: the values change. The clock moves on by
+      about 5 seconds each time.
+- [ ] With that image, send commands while the display is updated. Longest time:
+      ______ (about 25 ms more than usual is expected)
+
+      ```sh
+      for i in $(seq 300); do curl -s -o /dev/null -w '%{time_total}\n' http://$ip:8080/version; done | sort -n | tail -3
+      ```
+- [ ] Unplug a sensor without `rescan`: its line is gone after the next update.
+      Unplug the display for more than 5 seconds: the log says once that it does
+      not answer. Plug it in: it shows values again by itself.
+- [ ] `enabled = false` in that section and a rebuild: the display stays at
+      `init`.
 - [ ] With a DS18B20 connected, read it in a loop while the 200-request loop
       from 1.5 runs: the readings stay valid. (1-Wire is bit-banged, and its
       timing with WiFi traffic is untested.)
@@ -407,6 +441,7 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
 ## What to report back
 
 - Which boxes failed, with the console output around the failure.
-- The memory numbers from 1.1, 1.5, part 3 and 6.4, with the output of `stats`.
+- The memory numbers from 1.1, 1.5, part 3 and 6.4, with the output of `stats`
+  from 1.5, 1.9 and 6.4.
 - The whole boot log of the first boot in part 1, with the setup password
   removed.

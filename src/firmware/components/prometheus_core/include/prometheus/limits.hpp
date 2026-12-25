@@ -45,7 +45,7 @@ constexpr size_t kMaxConfigText = LANOT_MAX_CONFIG_TEXT;
 constexpr size_t kMaxConfigOptions = LANOT_MAX_CONFIG_OPTIONS;
 constexpr size_t kMaxBoardPins = LANOT_MAX_BOARD_PINS;
 
-constexpr size_t kMaxCustomCommands = 4;
+constexpr size_t kMaxCustomCommands = 6;
 constexpr int kMaxI2cBuses = LANOT_MAX_I2C_BUSES;
 // The rest include the terminating zero.
 constexpr size_t kMaxCommandLine = 128;  // the command itself, without arguments

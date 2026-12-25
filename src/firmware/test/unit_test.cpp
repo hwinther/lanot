@@ -6,6 +6,7 @@
 #include "check.hpp"
 #include "fakes.hpp"
 #include "prometheus/schema.hpp"
+#include "prometheus/stats.hpp"
 
 using namespace prometheus;
 
@@ -559,6 +560,21 @@ void test_modules() {
   CHECK_EQ(lanot_node_destroy(&root), LANOT_ERR_INVALID_ARG);
 }
 
+void test_stats() {
+  const auto stats = [](const MemoryStats& memory, const std::vector<TaskStats>& tasks) {
+    StringSink sink;
+    Reply reply(sink, ReplyFormat::kText);
+    write_stats(memory, tasks.data(), tasks.size(), reply);
+    return sink.text;
+  };
+  CHECK_STR(stats({191234, 180112, 110580, 0}, {{"console", 3912}, {"net", 2204}}),
+            "191234 free, 180112 lowest, 110580 largest block; unused stack: console 3912, net 2204\r\n");
+  // as on ESP8266, without memory to list the tasks, and with a name that has no end
+  CHECK_STR(stats({35000, 30000, 0, 48000}, {}), "35000 free, 30000 lowest, 48000 with instruction memory\r\n");
+  CHECK_STR(stats({1, 0, 0, 0}, {{"0123456789abcdefghijkl", 4000000000u}}),
+            "1 free, 0 lowest; unused stack: 0123456789abcdef 4000000000\r\n");
+}
+
 }  // namespace
 
 int main() {
@@ -571,5 +587,6 @@ int main() {
   test_table_limits();
   test_config();
   test_modules();
+  test_stats();
   return check::report();
 }

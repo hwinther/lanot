@@ -13,7 +13,7 @@ enum {
     MATCH_ROM = 0x55,
     CONVERT = 0x44,
     READ_SCRATCHPAD = 0xbe,
-    CONVERSION_MS = 750, /* at 12 bits, the slowest and the default */
+    CONVERSION_MS = LANOT_DS18X20_CONVERSION_MS, /* at 12 bits, the slowest and the default */
     FAMILY_DS18S20 = 0x10,
     FAMILY_DS1822 = 0x22,
     FAMILY_DS18B20 = 0x28,
@@ -108,6 +108,26 @@ static lanot_err_t ds18x20_value(lanot_node_t *node, const lanot_args_t *args, l
     }
     lanot_reply_str(reply, length > 0 ? text : "timeout");
     return LANOT_OK;
+}
+
+lanot_err_t lanot_ds18x20_start(lanot_node_t *thermometers) {
+    return convert(((const ds18x20_t *)lanot_node_ctx(thermometers))->gpio);
+}
+
+_Static_assert(LANOT_DS18X20_TEXT_SIZE >= DRIVER_FIXED_SIZE, "too small for a number");
+
+lanot_err_t lanot_ds18x20_read(lanot_node_t *thermometers, size_t index, char text[LANOT_DS18X20_TEXT_SIZE]) {
+    const ds18x20_t *line = (const ds18x20_t *)lanot_node_ctx(thermometers);
+    if (index >= line->count) {
+        return LANOT_ERR_NOT_FOUND;
+    }
+    int32_t numerator = 0;
+    int32_t denominator = 1;
+    const lanot_err_t err = read_temperature(line->gpio, line->roms[index], &numerator, &denominator);
+    if (err == LANOT_OK) {
+        driver_format_fixed(text, numerator, denominator, 4);
+    }
+    return err;
 }
 
 static const lanot_command_t ds18x20_commands[] = {

@@ -132,7 +132,16 @@ issued certificate, and set `url` under `[Ota ota]` in `devices/nodetest/nodetes
 command `ota` then fetches it; `om`, `op` and `oe` tell how it goes. See
 [prometheus_ota](components/prometheus_ota/README.md) for what is checked, and how to sign images.
 
-`reset_enabled = false` in the same file turns off `reset` and `die`, on the serial console too.
+## Display and statistics
+
+With an SSD1306 connected, the sensor values are shown and updated every 5 minutes. `[LocalEvents events]` in
+`devices/nodetest/nodetest.conf` changes that or turns it off, see
+[prometheus_local_events](components/prometheus_local_events/README.md).
+
+`stats`, on the console or over the network, tells how much memory is free and how much stack each task has never used, in
+bytes. `cap` does not list it.
+
+`reset_enabled = false` in `nodetest.conf` turns off `reset` and `die`, on the serial console too.
 
 ## Tests
 
@@ -146,3 +155,6 @@ docker build -f src/firmware/test/lx106/Dockerfile .
 
 The first also starts every `devices/*/*.conf` on every `boards/*.conf`, so a mistake in one of them is found there.
 The last runs the tests of the core and the drivers on an emulated ESP8266 CPU.
+
+The first also runs the Python clients in `deploy/clients` and `test/clients` against the real servers with made-up devices,
+see `test/client_test.py`. `--target html5ui` does the same with `src/gui/html5ui` in a browser. It is not part of CI.

@@ -14,6 +14,7 @@ set(prometheus_core_sources
     src/node.cpp
     src/reply.cpp
     src/schema.cpp
+    src/stats.cpp
     src/url_decode.cpp)
 
 # Not ESP_PLATFORM: ESP8266_RTOS_SDK does not set it yet when it scans the requirements of components

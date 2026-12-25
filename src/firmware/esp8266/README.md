@@ -12,7 +12,7 @@ It is a project of its own because it builds with ESP8266_RTOS_SDK. ESP-IDF 6 wo
 |---|---|
 | Core, servers | `../components/prometheus_core`, `../components/prometheus_server`, unchanged, with the smaller limits in `CMakeLists.txt` |
 | Network | `../components/prometheus_net`, with `net_esp8266.cpp` in place of `net_idf.cpp` |
-| Console | `console.cpp` in `../components/prometheus_platform_idf` |
+| Console, `stats` | `console.cpp` and `stats.cpp` in `../components/prometheus_platform_idf` |
 | Platform and Hal | `components/prometheus_platform_esp8266` |
 | Configuration | `../devices/nodetest/nodetest.esp8266.conf` and a profile in `../boards` |
 
@@ -69,7 +69,7 @@ the WiFi credentials. `erase-flash` removes them. The table cannot be changed ov
 - The LED on the boards is on when the pin is low, hence `inverted = true` in the configuration.
 - GPIO 1 and 3 (console) and 6 to 11 (flash) are refused. There is no check for one pin with two uses.
 - `sysinfo` only counts data memory. The SDK's own number includes instruction memory, which buffers cannot use.
-- `stats` on the console shows free memory, the lowest it has been, and how much stack each task never used.
+- `stats`, on the console or over the network, shows free memory, the lowest it has been, and how much stack each task never used.
 
 ## Not done yet
 
@@ -78,6 +78,7 @@ the WiFi credentials. `erase-flash` removes them. The table cannot be changed ov
 | Drivers and buses | Every bus method of the Hal answers `LANOT_ERR_NOT_SUPPORTED`, and `prometheus_drivers` is not in the image |
 | - I2C | The SDK's driver is in software and does a whole transfer with interrupts off, which for a display is tens of milliseconds (from reading it, not measured). It also ignores the timeout and sends no stop after a missing acknowledge. Better written on GPIO here, with interrupts on |
 | - 1-Wire | GPIO with interrupts off for one bit at a time, as on the other chips |
+| - `LocalEvents` | Builds and passes its tests here. Needs the buses above |
 | - DHT, NeoPixel | No RMT hardware. MicroPython turns interrupts off for the whole transfer; whether WiFi copes has to be tried |
 | OTA | See below |
 | TLS | Builds, see the findings. Free memory during a download has to be measured |
