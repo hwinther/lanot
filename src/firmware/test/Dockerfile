@@ -32,6 +32,7 @@ COPY src/firmware/boards src/firmware/boards
 COPY src/firmware/devices src/firmware/devices
 COPY src/firmware/test src/firmware/test
 COPY src/firmware/tools src/firmware/tools
+COPY src/firmware/esp8266 src/firmware/esp8266
 RUN cmake -S src/firmware/test -B /build/release -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /build/release -j"$(nproc)" \
     && ctest --test-dir /build/release --verbose

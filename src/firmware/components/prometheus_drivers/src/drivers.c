@@ -123,10 +123,12 @@ void driver_draw_text(const char *text, int32_t x, int32_t y, int width, int hei
         const unsigned char code = (unsigned char)*text;
         const uint8_t *glyph = driver_font8x8[code < 32 || code > 127 ? 127 - 32 : code - 32];
         for (int column = 0; column < 8; ++column) {
+            /* once, because reading a byte from flash is slow on ESP8266 */
+            const uint8_t pixels = glyph[column];
             for (int row = 0; row < 8; ++row) {
                 const int64_t px = left + column;
                 const int64_t py = (int64_t)y + row;
-                if ((glyph[column] >> row & 1) != 0 && px >= 0 && px < width && py >= 0 && py < height) {
+                if ((pixels >> row & 1) != 0 && px >= 0 && px < width && py >= 0 && py < height) {
                     set(ctx, (int)px, (int)py);
                 }
             }

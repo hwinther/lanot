@@ -108,6 +108,31 @@ add_executable(local_events_test local_events_test.cpp)
 target_link_libraries(local_events_test PRIVATE prometheus_local_events)
 add_test(NAME local_events COMMAND local_events_test)
 
+# The buses that the ESP8266 has in software
+set(esp8266 ${CMAKE_CURRENT_SOURCE_DIR}/../esp8266)
+add_executable(bit_bang_test bit_bang_test.cpp)
+target_include_directories(bit_bang_test PRIVATE ${esp8266}/components/prometheus_platform_esp8266/src)
+target_link_libraries(bit_bang_test PRIVATE prometheus_core)
+add_test(NAME bit_bang COMMAND bit_bang_test)
+
+# Everything once more with the limits of the ESP8266 image
+file(STRINGS ${esp8266}/CMakeLists.txt esp8266_limits REGEX "\"-DLANOT_[A-Z_]+=[0-9]+\"")
+list(TRANSFORM esp8266_limits REPLACE ".*\"-D(LANOT_[A-Z_]+=[0-9]+)\".*" "\\1")
+if(NOT esp8266_limits)
+  message(FATAL_ERROR "no limits found in ${esp8266}/CMakeLists.txt")
+endif()
+set(components ${CMAKE_CURRENT_SOURCE_DIR}/../components)
+file(GLOB limits_sources ${components}/prometheus_core/src/*.c* ${components}/prometheus_drivers/src/*.c)
+add_executable(esp8266_limits_test esp8266_limits_test.cpp ${limits_sources}
+               ${components}/prometheus_local_events/src/local_events.cpp ${net}/src/net_commands.c
+               ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
+target_compile_definitions(esp8266_limits_test PRIVATE ${esp8266_limits})
+target_compile_features(esp8266_limits_test PRIVATE c_std_11 cxx_std_17)
+target_include_directories(esp8266_limits_test PRIVATE ${components}/prometheus_core/include
+    ${components}/prometheus_core/src ${components}/prometheus_drivers/include
+    ${components}/prometheus_local_events/include ${components}/prometheus_server/include ${net}/include ${ota}/include)
+add_test(NAME esp8266_limits COMMAND esp8266_limits_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
 # The clients in deploy/clients against the real servers, see client_test.py
 add_executable(nodetest_sim nodetest_sim.cpp ${net}/src/net_commands.c ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
 target_include_directories(nodetest_sim PRIVATE ${net}/include ${ota}/include)

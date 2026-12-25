@@ -195,6 +195,42 @@ void test_rescan() {
   CHECK_EQ(removed, 4);
 }
 
+// One pin with two names, on a board that has too few
+void test_pin_uses() {
+  const BoardPin pins[] = {{"led0", 2}, {"np0", 2}, {"i2c0.sda", 4}, {"dht0", 12}};
+  BoardProfile board;
+  CHECK_EQ(board.load("small", pins, 4), LANOT_OK);
+  Node root("Root");
+  ModuleManager modules(root);
+  const auto load = [&](const std::string& text) {
+    static DeviceConfig config;
+    CHECK_EQ(config.parse(text.data(), text.size(), nullptr), LANOT_OK);
+    platform.logged.clear();
+    return modules.load(config, board);
+  };
+  CHECK_EQ(load("[Led a]\nprefix = a\npin = led0\n[Led b]\nprefix = b\npin = np0\n[Led c]\nprefix = c\npin = dht0\n"),
+           LANOT_ERR_INVALID_STATE);
+  CHECK_EQ(modules.status(0), LANOT_OK);
+  CHECK_EQ(modules.status(1), LANOT_ERR_INVALID_STATE);
+  CHECK_EQ(modules.status(2), LANOT_OK);
+  CHECK_STR(platform.logged.at(0), "GPIO 2 is used twice, as led0 and as np0");
+  modules.rescan();  // the same again
+  CHECK_EQ(modules.status(1), LANOT_ERR_INVALID_STATE);
+  CHECK_EQ(modules.status(0), LANOT_OK);
+  modules.unload();
+
+  // Free again after unload(), and a number is a name too
+  CHECK_EQ(load("[Led b]\nprefix = b\npin = np0\n[Led a]\nprefix = a\npin = gpio2\n"), LANOT_ERR_INVALID_STATE);
+  CHECK_STR(platform.logged.at(0), "GPIO 2 is used twice, as np0 and as gpio2");
+  modules.unload();
+  CHECK_EQ(load("[Led a]\nprefix = a\npin = gpio2\n[Led b]\nprefix = b\npin = np0\n"), LANOT_ERR_INVALID_STATE);
+  CHECK_STR(platform.logged.at(0), "GPIO 2 is used twice, as a GPIO number and as np0");
+  modules.unload();
+  CHECK_EQ(load("[Led a]\nprefix = a\npin = dht0\n[Led b]\nprefix = b\npin = dht0\n"), LANOT_OK);  // shared
+  modules.unload();
+  CHECK_EQ(load("[Led a]\nenabled = false\nprefix = a\npin = led0\n[Led b]\nprefix = b\npin = np0\n"), LANOT_OK);
+}
+
 }  // namespace
 
 int main() {
@@ -202,5 +238,6 @@ int main() {
   test_i2c();
   test_onewire();
   test_rescan();
+  test_pin_uses();
   return check::report();
 }

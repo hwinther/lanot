@@ -1,8 +1,10 @@
-// The Hal interface of the core on ESP8266_RTOS_SDK: GPIO, ADC and time. The buses are not ported yet.
+// The Hal interface of the core on ESP8266_RTOS_SDK: GPIO, ADC, time and the buses, which are all in software.
 #pragma once
 
 #include <cstdint>
 
+#include "driver/gpio.h"
+#include "prometheus/limits.hpp"
 #include "prometheus/platform.hpp"
 
 namespace prometheus {
@@ -27,7 +29,7 @@ class Esp8266Hal final : public Hal {
   void delay_ms(uint32_t milliseconds) override;
   uint32_t millis() override;
 
-  // LANOT_ERR_NOT_SUPPORTED from here on
+  // How long each of these keeps interrupts out is in bit_bang.hpp. GPIO 16 cannot be used for any of them.
   lanot_err_t i2c_open(int bus, int sda, int scl) override;
   lanot_err_t i2c_probe(int bus, uint8_t address, uint32_t timeout_ms) override;
   lanot_err_t i2c_transfer(const lanot_i2c_t& device, const uint8_t* out, size_t out_length, uint8_t* in,
@@ -40,6 +42,21 @@ class Esp8266Hal final : public Hal {
   lanot_err_t pixels_write(int gpio, const uint8_t* data, size_t length) override;
 
  private:
+  // What a pin is used for. A pin keeps its use until the next reset; the module that had it can start again on it, and
+  // a module that wants it for something else gets LANOT_ERR_INVALID_STATE. So do the pins of the flash and the console.
+  enum class PinUse : uint8_t { kNone, kGpio, kI2c, kOnewire, kPulse, kPixels };
+  static constexpr int kRtcPin = 16;
+  bool used_for(int gpio, PinUse use) const;
+  lanot_err_t claim(int gpio, PinUse use);
+  lanot_err_t claim_open_drain(int gpio, PinUse use);
+
+  struct I2cBus {
+    bool open;
+    int8_t sda;
+    int8_t scl;
+  };
+  PinUse pins_[GPIO_PIN_COUNT] = {};
+  I2cBus i2c_[kMaxI2cBuses] = {};
   bool adc_ready_ = false;
 };
 

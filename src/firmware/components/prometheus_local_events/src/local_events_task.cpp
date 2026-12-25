@@ -7,7 +7,10 @@ namespace prometheus {
 
 namespace {
 
-constexpr uint32_t kStack = 4096;  // the commands of the drivers run on it
+#ifndef LANOT_EVENTS_STACK
+#define LANOT_EVENTS_STACK 4096
+#endif
+constexpr uint32_t kStack = LANOT_EVENTS_STACK;  // the commands of the drivers run on it
 // Below the servers, so that a client that waits for the lock gets it first. The mutex raises the priority of this task
 // while one waits.
 constexpr UBaseType_t kPriority = tskIDLE_PRIORITY + 1;

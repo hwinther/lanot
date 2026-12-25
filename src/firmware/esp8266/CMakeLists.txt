@@ -3,9 +3,11 @@
 cmake_minimum_required(VERSION 3.13)
 
 set(lanot_components "${CMAKE_CURRENT_LIST_DIR}/../components")
-# Named one by one: the others in that folder need ESP-IDF 6, or buses that are not ported yet.
+# Named one by one: the others in that folder need ESP-IDF 6.
 set(EXTRA_COMPONENT_DIRS
     "${lanot_components}/prometheus_core"
+    "${lanot_components}/prometheus_drivers"
+    "${lanot_components}/prometheus_local_events"
     "${lanot_components}/prometheus_net"
     "${lanot_components}/prometheus_ota"
     "${lanot_components}/prometheus_server")
@@ -19,11 +21,13 @@ idf_build_set_property(CXX_COMPILE_OPTIONS "-std=gnu++17" APPEND)
 idf_build_set_property(C_COMPILE_OPTIONS "-std=gnu11" APPEND)
 
 # The defaults, in limits.hpp and server_limits.hpp, are for chips with several times the RAM.
+# What nodetest.esp8266.conf needs of them is checked by esp8266_limits_test in ../test, which reads them from here.
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_COMMANDS=48" APPEND)
-idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_NODES=16" APPEND)
-idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_MODULES=16" APPEND)
-idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_CONFIG_TEXT=1024" APPEND)
-idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_CONFIG_OPTIONS=64" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_KEY=8" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_NODES=18" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_MODULES=20" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_CONFIG_TEXT=896" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_CONFIG_OPTIONS=48" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_BOARD_PINS=20" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_TCP_CLIENTS=1" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_HTTP_CLIENTS=2" APPEND)
@@ -34,6 +38,8 @@ idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_REPLY=1088" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_DATAGRAM=512" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_CONSOLE_REPLY=1088" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_CONSOLE_STACK=4096" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_EVENTS_STACK=3072" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_NEOPIXEL_MAX_COUNT=64" APPEND)
 
 project(lanot-nodetest-esp8266)
 

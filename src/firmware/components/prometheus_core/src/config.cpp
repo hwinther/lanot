@@ -182,6 +182,12 @@ lanot_err_t BoardProfile::find(const char* logical, int* gpio) const {
   return LANOT_ERR_NOT_FOUND;
 }
 
+uint8_t BoardProfile::index(const char* logical) const {
+  size_t i = 0;
+  while (i < size_ && strcmp(pins_[i].name, logical) != 0) ++i;
+  return i < size_ && i < UINT8_MAX ? static_cast<uint8_t>(i) : UINT8_MAX;
+}
+
 // --- DeviceConfig ---
 
 void DeviceConfig::clear() {

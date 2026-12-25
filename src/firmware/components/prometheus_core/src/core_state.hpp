@@ -25,6 +25,12 @@ struct CustomCommand {
   void* ctx;
 };
 
+// A pin that the configuration gives to a module, see lanot_config_board_pin().
+struct PinUse {
+  uint8_t gpio;
+  uint8_t name;  // BoardProfile::index() of what the configuration calls it
+};
+
 // Zero initialised at load time, because modules may register from constructors that run before main().
 struct CoreState {
   Platform* platform;
@@ -36,6 +42,8 @@ struct CoreState {
   NodeSlot nodes[kMaxNodes];
   size_t instance;  // the module instance being probed, counted from 1; 0 outside probe
   uint32_t tree_generation;
+  PinUse pin_uses[kMaxBoardPins];  // more than that are not checked
+  size_t pin_use_count;
 };
 
 extern CoreState g_core;

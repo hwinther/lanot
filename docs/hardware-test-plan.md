@@ -415,8 +415,7 @@ curl -s -H 'Content-Type: application/json' -d '{"device": "NodeTest", "name": "
 
 ## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
 
-The first C/C++ image for this chip. Building it is all that has been done: boot, WiFi and the servers on this chip are
-untested. It replaces MicroPython on the board, so use one that can be spared. What it does and does not have is in
+Boot, WiFi and the servers have run on one NodeMCU. The buses and drivers in 6.5 have never run on this chip. It replaces MicroPython on the board, so use one that can be spared. What it does and does not have is in
 [`src/firmware/esp8266/README.md`](../src/firmware/esp8266/README.md).
 
 ### 6.1 Flash
@@ -425,7 +424,7 @@ untested. It replaces MicroPython on the board, so use one that can be spared. W
 - [ ] Optional, to be able to go back: `esptool --port <port> read-flash 0 0x400000 backup.bin`. The file has the WiFi
       password in it, so keep it to yourself.
 - [ ] Get `nodetest-esp8266.bin` from the artifact `nodetest-esp8266` of the "Firmware build" run, or build it. One image fits
-      both boards.
+      both boards. `nodetest-esp8266-lanot-pcb-rev-c.bin`, in the same artifact, is for a NodeMCU in the carrier board.
 
 ```sh
 esptool --chip esp8266 --port <port> erase-flash
@@ -437,7 +436,8 @@ esptool --chip esp8266 --port <port> write-flash 0x0 nodetest-esp8266.bin
 Terminal at 115200 baud. Some garbage at the very start is the boot ROM, at 74880 baud. If there is nothing else, look at
 it at 74880: the ROM prints why it restarted, and a line `rst cause` that repeats means that the image does not start.
 
-- [ ] The log shows `partition ota_0`, `board nodemcu-esp12e, 3 modules configured`, and no error lines. Keep the whole
+- [ ] The log shows `partition ota_0`, `board nodemcu-esp12e, 16 modules configured`, "not connected" for each device, and no error
+      lines. Keep the whole
       log, with the setup password removed.
 - [ ] Typed characters show up one at a time.
 - [ ] `uname` answers a line starting with `esp8266 NodeTest`; `cap` and `version` answer.
@@ -463,8 +463,8 @@ it at 74880: the ROM prints why it restarted, and a line `rst cause` that repeat
 
 ### 6.4 Memory
 
-These numbers decide how many drivers fit. `stats` on the console prints them all. On a NodeMCU on 2026-12-25 it was about
-22 kB with WiFi up, and 29 kB after `die`.
+`stats` on the console prints them all. Without the drivers it was 22,040 free and 17,212 at the lowest. With them, about 18,300
+and 13,500 are expected with nothing connected, and 16,900 and 12,000 with everything. After `die` about 7 kB more is free.
 
 | When | Free | Lowest |
 |---|---|---|
@@ -476,11 +476,89 @@ These numbers decide how many drivers fit. `stats` on the console prints them al
 
 - [ ] No request in the loop fails, and free memory comes back to where it was.
 - [ ] While a TCP connection is open: `curl http://$ip:8080/schema/v2` in two terminals at once, repeatedly.
-- [ ] `stats` after all that: the unused stack of `console`, `net` and the server task. Under 500 bytes is too little.
+- [ ] `stats` after all that: the unused stack of `console`, `net`, `events` and the server task. Under 500 bytes is too little.
 
-### 6.5 Updates over the network
+### 6.5 Buses and drivers
 
-None of this has run on a chip. Keep the USB cable connected: the serial console is the only thing that answers during an
+**Nothing here has run on this chip.** The timing is computed, not measured. Do one device at a time, with the power off while
+connecting. Only 3.3 V on the data pins; a DS1307 module or a Nano at 5 V needs a level converter. The pins, with the
+names on the board:
+
+| | NodeMCU or D1 mini on a breadboard | Carrier board, image `lanot-pcb-rev-c` |
+|---|---|---|
+| I2C SDA, SCL | D2, D1 | D2, D3 (headers I2C) |
+| DHT | D6 | D6 |
+| 1-Wire | D7 | D1 |
+| NeoPixel | D5 | D4 (header WS2812) |
+| MAX7219 CLK, DIN, CS | D5, D7, D0 | D5, D7, D8 |
+
+The carrier board has no pull-ups for I2C, 1-Wire and DHT. Use modules that have them, or add 4.7 kohm to 3.3 V.
+
+After connecting something: power on, `rescan`, then `cap`. The commands of the device are in the list. After each device, `stats`:
+
+| With | Free | Lowest | Unused stack: `lanot_server` | `console` | `events` |
+|---|---|---|---|---|---|
+| Nothing connected, WiFi connected | | | | | |
+| SSD1306, after the first values on it | | | | | |
+| Everything you have connected | | | | | |
+| The same after an hour with the loop in 1.5 | | | | | |
+
+- [ ] **Nothing connected:** it starts, "not connected" for each device, and `b1` still works. The start takes some seconds
+      longer than before, because it asks the DHT twice.
+- [ ] **SSD1306:** the version within two seconds after `rescan`. `sst text=Hello&x=0&y=10` answers `Hello` and shows it, without
+      stray pixels. Then `rescan` 20 times: it stays in `cap`.
+- [ ] Unplug SDA while it shows values, and `sst text=Hello`: no answer, and `b1` works at once after it. Plug it in again: the next
+      `sst` works, without a restart. The same with SCL connected to GND for some seconds: the log says that it does not
+      answer, and the board does not restart.
+- [ ] Press reset 20 times while the display is being drawn (`interval = 5`, see 1.9). It is found every time. A device that was cut off
+      in the middle of a byte has to be freed by the clocks at the start of the next transfer.
+- [ ] **DS1307, ADS1115, BMP280, HDC1080, Nano:** as in 1.9.
+- [ ] **CCS811**, which holds the clock low when it needs time: as in 1.9. No timeouts in the log over 10 minutes.
+- [ ] **DHT11** (`dv`), then **DHT22**: `enabled = false` for `Dht11` and remove it from `Dht22`, rebuild, `ev`. Read it 50 times, 2 seconds
+      apart, first with nothing else going on and then with the loop in 1.5. Failed: ______ and ______ of 50. A few with
+      traffic are expected. A wrong value is a bug.
+
+      ```sh
+      for i in $(seq 50); do curl -s http://$ip:8080/api/dht11/value; echo; sleep 2; done | sort | uniq -c
+      ```
+- [ ] **DS18B20**, 4.7 kohm to 3.3 V, not on parasitic power: `sv`. Two sensors: two values. Then in a loop with the loop in 1.5
+      beside it, 100 times. Failed: ______ An 85 is a sensor that was not asked to measure.
+- [ ] **NeoPixel**, `enabled = true` and a rebuild; on the carrier board also `enabled = false` for `Led`. `psp pixel=0&r=20` is red.
+      On the carrier board the blue LED of the module is now on; that is expected.
+- [ ] **WiFi under NeoPixel:** set `count` to the number of LEDs, 8 or more if you have them. Change the colour in a loop while
+      another terminal pings the board and a third runs the loop in 1.5:
+
+      ```sh
+      for i in $(seq 1000); do curl -s "http://$ip:8080/api/neopixel/set_pixel?pixel=$((i % 8))&r=$((i % 30))&g=5&b=0" >/dev/null; done
+      ping -i 0.2 -c 500 $ip
+      ```
+
+      Ping lost, without and with the loop: ______ and ______ LEDs that flicker or show another colour: ______ Commands that
+      failed: ______ Disconnects in the log: ______
+- [ ] **MAX7219**, `enabled = true`, and `enabled = false` for `Ds18x20` except on the carrier board: `init`, and `mat text=Hi`. The
+      header of the carrier board has 3.3 V, and the chip is specified for 4 V or more. If it is dark, give it 5 V.
+- [ ] **One pin twice:** with both `Ds18x20` and `MAX7219` enabled (carrier board: `Led` and `NeoPixel`) the log has a line `GPIO … is used
+      twice`, the second one does not start, and the rest works.
+- [ ] **`LocalEvents`**, the setup network on the display and its QR code: as in 1.9.
+- [ ] No line about the task watchdog and no restart during all of this.
+
+Only on the carrier board:
+
+- [ ] It starts from power off with everything connected, 10 times. If the console stays silent, unplug the I2C devices, then
+      the SPI header: something held D3 low or D8 high. Which: ______
+
+With a logic analyser or a scope, if you have one:
+
+- [ ] I2C at 400 kHz: clock low for at least 1.3 us and high for at least 0.6 us. Frequency: ______ SDA does not change while SCL is
+      high, except at start and stop.
+- [ ] 1-Wire: the low part of a read is 6 to 7 us. Of a 0 it is 60 to 65 us.
+- [ ] NeoPixel: a 0 is high for 0.22 to 0.38 us and a 1 for 0.58 to 1.0 us, and a bit takes 1.2 to 1.5 us. Longest low time between two LEDs
+      with WiFi traffic: ______ us. Over 5 us the data starts over.
+- [ ] Interrupts off: the time from the first to the last edge of one LED is 30 to 32 us.
+
+### 6.6 Updates over the network
+
+None of this has run on a chip. Do it with the devices of 6.5 connected, the display too, since that leaves the least memory. Keep the USB cable connected: the serial console is the only thing that answers during an
 update, and the way back if something fails. The commands for the key, the build and the signature are in the
 [README](../src/firmware/esp8266/README.md#what-the-owner-does).
 
@@ -519,6 +597,9 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
 | After the restart, on trial | | | |
 | Two minutes later, confirmed | | | |
 
+- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,500 free is
+      expected, and less while a request is answered. Lowest: ______ Under 3 kB, try again without `[LocalEvents events]`: ______
+- [ ] The display goes on showing values during the download, and is right after a failed update too.
 - [ ] The log line `update: ... bytes of stack never used`: ______ and lowest memory: ______ **Under 500 bytes of stack or 3 kB of
       memory is too little.**
 - [ ] No watchdog reset and no `rst cause` during the download. Seconds it took: ______ and `verifying`: ______
@@ -576,7 +657,7 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
 ## What to report back
 
 - Which boxes failed, with the console output around the failure.
-- The memory numbers from 1.1, 1.5, part 3, 6.4 and 6.5, with the output of `stats`
-  from 1.5, 1.9, 6.4 and 6.5.
+- The memory numbers from 1.1, 1.5, part 3 and 6.4 to 6.6, with the output of `stats`
+  from 1.5, 1.9 and 6.4 to 6.6.
 - The whole boot log of the first boot in part 1, with the setup password
   removed.

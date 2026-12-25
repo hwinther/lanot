@@ -68,6 +68,7 @@ void ModuleManager::rescan() {
 void ModuleManager::unload() {
   if (config_ != nullptr) lanot_custom_command_unregister(rescan_command, this);
   while (count_ > 0) remove_instance(--count_);
+  g_core.pin_use_count = 0;
   config_ = nullptr;
   board_ = nullptr;
 }

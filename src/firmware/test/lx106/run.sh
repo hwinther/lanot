@@ -49,6 +49,7 @@ run golden_drivers '"test/golden/drivers.txt"' test/golden_drivers_test.cpp
 for tree in localtest nodetest quirks values; do
   run "golden_$tree" "\"$tree\", \"test/golden/$tree.txt\"" test/golden_test.cpp
 done
+run stack '' test/lx106/stack_test.cpp test/lx106/stack_switch.S components/prometheus_local_events/src/local_events.cpp
 
 # Updates, with the mbedTLS of the SDK, configured as for the firmware. The other cryptography in it is not needed
 sdk_mbedtls="$IDF_PATH/components/mbedtls/mbedtls_v2"
