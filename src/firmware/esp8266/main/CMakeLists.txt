@@ -12,6 +12,9 @@ if(NOT EXISTS "${board_file}")
     message(FATAL_ERROR "No board profile '${LANOT_BOARD}': set LANOT_BOARD to a file name in boards/")
 endif()
 
+# The name also goes into the image on its own, for updates: see prometheus_ota/board.hpp
+target_compile_definitions(${COMPONENT_LIB} PRIVATE LANOT_BOARD_NAME="${LANOT_BOARD}")
+
 # TEXT adds a terminating zero. The symbol gets its name from the file, so copies give it one that never changes.
 configure_file("${board_file}" "${CMAKE_CURRENT_BINARY_DIR}/lanot_board_conf" COPYONLY)
 # The device configuration stays in RAM as text. Without the comments, but with their lines, for the numbers in errors.

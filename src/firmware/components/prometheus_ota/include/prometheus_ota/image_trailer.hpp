@@ -13,11 +13,12 @@ constexpr size_t kTrailerHeaderSize = 64;
 constexpr size_t kTrailerFooterSize = 16;
 constexpr size_t kMinTrailerSize = kTrailerHeaderSize + kTrailerFooterSize;
 constexpr uint8_t kTrailerVersion = 1;
-// Version 2 also names the device and the version of the image, in the part that is signed. For chips where those are not
-// at the start of the image, so that they can be checked before the image is fetched.
-constexpr uint8_t kNamedTrailerVersion = 2;
+// Version 3 also names the device, the version and the board of the image, in the part that is signed. For chips where
+// those are not at the start of the image, so that they can be checked before the image is fetched. Version 2 had no board
+// and was never used.
+constexpr uint8_t kNamedTrailerVersion = 3;
 constexpr size_t kTrailerNameSize = 32;
-constexpr size_t kMaxTrailerHeaderSize = kTrailerHeaderSize + 2 * kTrailerNameSize;
+constexpr size_t kMaxTrailerHeaderSize = kTrailerHeaderSize + 3 * kTrailerNameSize;
 
 enum class PayloadType : uint8_t { kApp = 1, kModule = 2 };
 
@@ -27,7 +28,7 @@ enum class Algorithm : uint8_t {
 };
 constexpr size_t kP256SignatureSize = 64;
 constexpr size_t kP256KeySize = 65;  // 0x04, x, y
-// A file for a device that asks for version 2 and a signature always ends with a trailer of this size.
+// A file for a device that asks for version 3 and a signature always ends with a trailer of this size.
 constexpr size_t kNamedTrailerSize = kMaxTrailerHeaderSize + kP256SignatureSize + kTrailerFooterSize;
 
 struct Trailer {
@@ -37,8 +38,9 @@ struct Trailer {
   uint8_t payload_digest[kDigestSize];
   uint8_t key_id[kKeyIdSize];
   uint16_t signature_length;
-  char project[kTrailerNameSize];  // both end with a zero, and are empty in version 1
+  char project[kTrailerNameSize];  // all three end with a zero, and are empty in version 1
   char version[kTrailerNameSize];
+  char board[kTrailerNameSize];
 };
 
 // The public keys that updates have to be signed with, from CONFIG_LANOT_OTA_PUBLIC_KEYS or, on ESP8266,

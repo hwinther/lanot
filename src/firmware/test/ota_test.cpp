@@ -19,7 +19,7 @@ lanot_ota_status_t g_status = {};
 
 lanot_err_t lanot_ota_set_source(const char* url) {
   char out[kMaxSourceUrl];
-  if (!make_source_url(url, "esp32", out)) return LANOT_ERR_INVALID_ARG;
+  if (!make_source_url(url, "esp32", "nodemcu-32s", out)) return LANOT_ERR_INVALID_ARG;
   g_source = out;
   return LANOT_OK;
 }
@@ -34,7 +34,7 @@ namespace {
 std::string source(const char* url) {
   char out[kMaxSourceUrl];
   strcpy(out, "untouched");
-  const bool ok = make_source_url(url, "esp32c6", out);
+  const bool ok = make_source_url(url, "esp32c6", "esp32-c6-devkitc-1", out);
   CHECK_EQ(ok, out[0] != '\0');
   return out;
 }
@@ -43,10 +43,13 @@ void test_source() {
   CHECK_STR(source("https://example.com/fw.ota.bin"), "https://example.com/fw.ota.bin");
   CHECK_STR(source("https://example.com:8443/{target}/fw-{target}.bin?a=1&b=%20"),
             "https://example.com:8443/esp32c6/fw-esp32c6.bin?a=1&b=%20");
+  CHECK_STR(source("https://example.com/{board}/fw-{target}-{board}.bin"),
+            "https://example.com/esp32-c6-devkitc-1/fw-esp32c6-esp32-c6-devkitc-1.bin");
   CHECK_STR(source("https://example.com"), "https://example.com");
   for (const char* bad : {"", "http://example.com/x", "HTTPS://example.com/x", "https://", "https:///x", "https://:443/x",
                           "example.com/x", "ftp://example.com/x", "https://user:password@example.com/x",
-                          "https://{target}.example.com/x", "https://example.com/a b", "https://example.com/{chip}",
+                          "https://{target}.example.com/x", "https://{board}.example.com/x", "https://example.com/{Board}",
+                          "https://example.com/a b", "https://example.com/{chip}",
                           "https://example.com/a\r\nX: y", "https://example.com/\xc3\xa6", "https://example.com/#x"}) {
     CHECK_STR(source(bad), "");
   }
@@ -55,14 +58,17 @@ void test_source() {
             prefix + std::string(kMaxSourceUrl - 1 - prefix.size(), 'a'));
   CHECK_STR(source((prefix + std::string(kMaxSourceUrl - prefix.size(), 'a')).c_str()), "");
   CHECK_STR(source((prefix + std::string(kMaxSourceUrl - 7 - prefix.size(), 'a') + "{target}").c_str()), "");
+  // It is the length with the 18 characters of the name that counts
+  CHECK(source((prefix + std::string(kMaxSourceUrl - 19 - prefix.size(), 'a') + "{board}").c_str()) != "");
+  CHECK_STR(source((prefix + std::string(kMaxSourceUrl - 18 - prefix.size(), 'a') + "{board}").c_str()), "");
 }
 
 void test_http_source() {
   char out[kMaxSourceUrl];
-  CHECK(make_source_url("http://192.0.2.1/fw-{target}.bin", "esp8266", out, Scheme::kHttp));
-  CHECK_STR(out, "http://192.0.2.1/fw-esp8266.bin");
+  CHECK(make_source_url("http://192.0.2.1/fw-{target}-{board}.bin", "esp8266", "lanot-pcb-rev-c", out, Scheme::kHttp));
+  CHECK_STR(out, "http://192.0.2.1/fw-esp8266-lanot-pcb-rev-c.bin");
   for (const char* bad : {"https://192.0.2.1/x", "http://", "http:///x", "http://user@192.0.2.1/", "http://a/b c"}) {
-    CHECK(!make_source_url(bad, "esp8266", out, Scheme::kHttp));
+    CHECK(!make_source_url(bad, "esp8266", "b", out, Scheme::kHttp));
   }
   HttpUrl url;
   CHECK(split_http_url("http://example.com:8000/a/b?c", url));
@@ -82,6 +88,11 @@ void test_http_source() {
   CHECK(!split_http_url(("http://" + std::string(64, 'a') + "/").c_str(), url));
 }
 
+const char* reject(const char* running, const char* offered, const char* project = "p", const char* board = "b") {
+  static char text[LANOT_OTA_ERROR_SIZE];
+  return reject_release({"p", running, "b"}, {project, offered, board}, text);
+}
+
 void test_releases() {
   // from old to new
   const char* const order[] = {"v0.2.5", "v0.2.5-1-g17f5219", "0.2.5-9-g17f5219-dirty", "v0.2.5-10-g1", "v0.2.10",
@@ -89,21 +100,54 @@ void test_releases() {
   const size_t count = sizeof order / sizeof order[0];
   for (size_t running = 0; running < count; ++running) {
     for (size_t offered = 0; offered < count; ++offered) {
-      CHECK_EQ(reject_release("p", order[running], "p", order[offered]) == nullptr, offered > running);
+      CHECK_EQ(reject(order[running], order[offered]) == nullptr, offered > running);
     }
   }
   // the same place in another branch, or with changes that were not committed
-  CHECK(reject_release("p", "v1.0.0-3-gabc", "p", "v1.0.0-3-gdef") != nullptr);
-  CHECK(reject_release("p", "v1.0.0-3-gabc", "p", "v1.0.0-3-gabc-dirty") != nullptr);
-  CHECK(reject_release("p", "v1.0.0", "q", "v2.0.0") != nullptr);
+  CHECK(reject("v1.0.0-3-gabc", "v1.0.0-3-gdef") != nullptr);
+  CHECK(reject("v1.0.0-3-gabc", "v1.0.0-3-gabc-dirty") != nullptr);
+  CHECK_STR(reject("v1.0.0", "v2.0.0", "q", "c"), "the image is for another device");
+  for (const char* version : {"v0.9.0", "v1.0.0", "v2.0.0", "abc"}) {
+    CHECK_STR(reject("v1.0.0", version, "p", "c"), "the image is for another board: c, not b");
+  }
   for (const char* bad : {"", "v", "17f5219", "v1", "v1.2", "v1.2.", "v1.2.3.4", "v1.2.3-", "v1.2.3-4", "v1.2.3-4-", "v1.2.3-4-g",
                           "v1.2.3-4-gxyz", "v1.2.3-rc1", "v0.2.4-mpy1.20-fix-3-g17f5219", "v1.2.3 ", "V1.2.3",
                           "v9999999999.0.0", "v1.2.3-dirty-dirty"}) {
     Release release;
     CHECK(!parse_release(bad, release));
-    CHECK(reject_release("p", bad, "p", "v99.0.0") != nullptr);
-    CHECK(reject_release("p", "v0.0.1", "p", bad) != nullptr);
+    CHECK(reject(bad, "v99.0.0") != nullptr);
+    CHECK(reject("v0.0.1", bad) != nullptr);
   }
+}
+
+// The record in the image, which is what the chips with TLS look at
+void test_boards() {
+  static_assert(board_record("nodemcu-32s").name[0] == 'n', "has to work in the compiler");
+  const std::string longest(kMaxBoardName, 'a');
+  CHECK_STR(board_record(longest.c_str()).name, longest);
+  for (const std::string& bad : {std::string(), longest + "a", std::string("a b"), std::string("a\"b"), std::string("\xc3\xa6")}) {
+    CHECK_EQ(board_record(bad.c_str()).name[0], '\0');
+  }
+
+  char text[LANOT_OTA_ERROR_SIZE];
+  const BoardRecord running = board_record("nodemcu-32s");
+  CHECK(reject_board(running, board_record("nodemcu-32s"), text) == nullptr);
+  CHECK_STR(reject_board(running, board_record("other"), text), "the image is for another board: other, not nodemcu-32s");
+  CHECK(reject_board(running, board_record("nodemcu-32"), text) != nullptr);
+  CHECK(reject_board(running, board_record("nodemcu-32s2"), text) != nullptr);
+  // Built before images had a record: other constants are in its place
+  BoardRecord none;
+  memset(&none, 'x', sizeof none);
+  CHECK(reject_board(running, none, text) == nullptr);
+  // Names that the build would not have made, the first without a zero at the end
+  BoardRecord strange = running;
+  memset(strange.name, 'y', sizeof strange.name);
+  CHECK_STR(reject_board(board_record(longest.c_str()), strange, text),
+            "the image is for another board: " + std::string(32, 'y') + ", not " + longest);
+  strange.name[3] = '\n';
+  CHECK(strstr(reject_board(running, strange, text), "yyy?yyy") != nullptr);
+  strange.name[0] = '\0';
+  CHECK_STR(reject_board(running, strange, text), "the image is for another board: , not nodemcu-32s");
 }
 
 void test_rules() {
@@ -179,6 +223,7 @@ int main() {
   test_source();
   test_http_source();
   test_releases();
+  test_boards();
   test_rules();
   test_commands();
   return check::report();

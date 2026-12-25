@@ -34,7 +34,9 @@ came from.
 node dev/server.mjs                              # a made-up device
 node dev/server.mjs --setup                      # the same in setup mode
 node dev/server.mjs --setup --no-scan            # with firmware that cannot look for networks
-node dev/server.mjs --hub                        # a hub with three: one with its setup network open, one offline
+node dev/server.mjs --hub                        # a hub with three: one with its setup network open, one offline.
+                                                 # Three more are found and wait to be added
+node dev/server.mjs --hub --empty                # a hub without devices or discovery
 node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the simulator
 ```
 
@@ -87,6 +89,20 @@ Things to know:
   nothing.
 - **A failed command** gives `null` over HTTP, without a reason. The page then says that the device gave no result.
 - **MicroPython devices** have no `/schema/v2`. The page says so; html5ui still works for them.
+
+## The list of a hub
+
+`hub-view.js` shows the added devices, each with its status, address, board and version, and below them the ones that
+[discovery](../hub/README.md#discovery) has found, with "Add" and a field for a name. Added ones have "Forget", which asks once
+more, unless they are from the configuration of the hub. Which devices may be used is decided by the hub, not here.
+
+- The page asks for the list every 5 seconds, and every second while the hub has not checked on all devices yet. It waits longer
+  after a failure, as for a device, and does not ask while it is hidden.
+- A card is the same element for as long as its device is in the list, so the focus and a name someone is typing stay.
+- When something else answers at an address, that is a new card. "Add" is therefore always about what the card shows, and the hub
+  refuses it if that has changed.
+
+A device serves this too, though it never shows it: about 1.9 kB of the gzipped page.
 
 ## WiFi setup
 
@@ -142,17 +158,19 @@ with it, so the last step would need another solution.
 
 What the page needs from a hub. The paths of a device are the same as on the device, below a base for each device.
 
-| Request                                                          | Answer                                                      |
-| ---------------------------------------------------------------- | ----------------------------------------------------------- |
-| `GET /hub/v1/devices`                                            | `{"devices": [{"id": "greenhouse", "name": "Greenhouse"}]}` |
-| `GET /hub/v1/devices/<id>/schema/v2`                             | As the device answers                                       |
-| `GET /hub/v1/devices/<id>/version`, `uname`, `uptime`, `sysinfo` | `{"value": ...}`                                            |
-| `POST /hub/v1/devices/<id>/api/<path>/<method>`                  | `{"value": ...}`                                            |
+| Request                                                          | Answer                                                                                                                    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /hub/v1/devices`                                            | `{"devices": [{"id": "greenhouse", "name": "Greenhouse"}]}`, with more, see [the README of the hub](../hub/README.md#api) |
+| `POST /hub/v1/discovery/<id>/approve`, `forget`                  | `{}`                                                                                                                      |
+| `GET /hub/v1/devices/<id>/schema/v2`                             | As the device answers                                                                                                     |
+| `GET /hub/v1/devices/<id>/version`, `uname`, `uptime`, `sysinfo` | `{"value": ...}`                                                                                                          |
+| `POST /hub/v1/devices/<id>/api/<path>/<method>`                  | `{"value": ...}`                                                                                                          |
 
 - **Every command is a `POST`**, also one that only reads, since the hub does not know which do. The body is JSON, with
   the arguments as strings: `{"value": "true"}`, or `{}`. They are not encoded; the hub does that for the device. `Content-Type: application/json` is required. Another web
   site cannot send that without permission from the hub, which never gives it. Arguments in the body also stay out of
   access logs.
-- **Errors** are `{"error": "<code>", "message": "<text to show>"}`. The page looks at two things: the code
-  `device_offline` (status 502 or 504) and status 404. For anything else it shows the message.
-- **`id`** is made of letters, digits, `-` and `_`. The address of a device is not part of the API.
+- **Errors** are `{"error": "<code>", "message": "<text to show>"}`. The page looks at three things: the code
+  `device_offline` (status 502 or 504), the code `unknown_device` (status 404, the hub does not pass calls on to this device), and
+  any other 404, for what the device does not know. For anything else it shows the message.
+- **`id`** is made of letters, digits, `-` and `_`. The address of a device is only for people to read: no request takes one.

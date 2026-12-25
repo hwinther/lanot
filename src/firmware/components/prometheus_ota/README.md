@@ -9,6 +9,7 @@ and ESP32-S31, which most of this page is about; over plain HTTP with a signatur
 | `lanot/lanot_ota.h` | The interface, plain C |
 | `src/ota_commands.c` | The commands below |
 | `src/update_rules.*` | Which URL can be a source, and which image may be installed |
+| `board.hpp` | The record in each image that says which board it is for |
 | `src/image_trailer.*` | Checksum and signature, see [FORMAT.md](FORMAT.md) |
 | `src/image_check.*` | Whether a new image works |
 | `ota_limits.hpp` | Buffer sizes; each can be set with a compile definition |
@@ -27,8 +28,11 @@ prefix = o
 url = https://example.com/lanot-nodetest-{target}.ota.bin
 ```
 
-`{target}` becomes `esp32`, `esp32c6` or `esp32s31`. The build writes the file as
-`build/<target>/lanot-nodetest-<target>.ota.bin`; the other `.bin` files are for USB and are refused.
+`{target}` becomes `esp32`, `esp32c6` or `esp32s31`, and `{board}` the [board profile](../../boards/README.md) that the
+running image was built with. With more than one board per chip, use both, and one configuration fits all of them:
+`https://example.com/lanot-nodetest-{target}-{board}.ota.bin`. The build writes the file as
+`build/<target>/lanot-nodetest-<target>.ota.bin`; the other `.bin` files are for USB and are refused. Its
+name has no board, so give it one when you publish it.
 
 | Method | Key | Answer |
 |---|---|---|
@@ -43,9 +47,12 @@ url = https://example.com/lanot-nodetest-{target}.ota.bin
 - Starting an update needs a [signature](../../../../docs/command-authentication.md) with the key of the device, or the serial
   console. Whoever has the key gets the image that you published, and no more than one attempt per minute.
 - The image has to be for this chip and this device (`lanot-nodetest`), and different from the running one. An older
-  version is installed like any other: that is how to undo a bad release. The board profile is part of the image, so a
-  device built with `-DLANOT_BOARD` needs a source of its own.
-- Chip, device and size are checked before anything is erased.
+  version is installed like any other: that is how to undo a bad release.
+- It also has to be for the same board profile, or `oe` says `the image is for another board: <its board>, not <this
+  board>`. An image that was built before images said so is accepted.
+- Chip, device and size are checked before anything is erased. The board is checked after the download, before the slot to
+  start from changes: ESP-IDF does not hand out that part of the image earlier. So a wrong one costs a download and the
+  image in the other slot, but is never started.
 - The slot to start from changes last, after the checksum, the signature and the image itself have been checked. A power
   cut or a broken download before that leaves the device on the image it was running.
 - Only over IPv4, like the servers.
@@ -80,7 +87,7 @@ src/firmware/tools/ota_image.py public-key lanot-ota.pub.pem
 # Every release
 src/firmware/tools/ota_image.py prepare <image>.ota.bin lanot-ota.pub.pem to-sign
 openssl dgst -sha256 -sign <private>/lanot-ota.key.pem -out signature to-sign
-src/firmware/tools/ota_image.py attach <image>.ota.bin to-sign signature <image>-signed.ota.bin
+src/firmware/tools/ota_image.py attach <image>.ota.bin to-sign signature <image>-<board>.ota.bin
 ```
 
 1. Sign releases. Devices without a key ignore the signature.
@@ -133,6 +140,8 @@ The commands are the same. What is different, because there is no memory for TLS
 | Signature | Off until there is a key | Always. Without a key in the image there are no updates |
 | Key | `CONFIG_LANOT_OTA_PUBLIC_KEYS` | `-DLANOT_OTA_PUBLIC_KEY=<file.pub.pem>` |
 | Older version | Installed | Refused, and so is one without an order |
+| Another board | Refused after the download | Refused before it |
+| An image that does not say its board | Installed, so that going back to one from before 2026-12-25 works | Refused |
 | Redirects | To another `https://` address | Refused |
 | Servers | Keep running | Stopped while the image is fetched |
 | Longest update | 15 minutes | 5 minutes |
@@ -145,12 +154,13 @@ What the owner has to do, what an attacker can do, and the sizes are in the
 
 An update goes like this, in `signed_update.cpp`:
 
-1. Fetch the last 208 bytes of the file, the trailer. From a server that cannot send a part, read all of it and keep
-   those. Check the signature, then the name of the device, then that the version is newer. **Until here nothing is written
-   and the servers run**, so starting an update that leads nowhere costs neither flash nor service.
+1. Fetch the last 240 bytes of the file, the trailer. From a server that cannot send a part, read all of it and keep
+   those. Check the signature, then the name of the device, then the board, then that the version is newer. **Until here
+   nothing is written and the servers run**, so starting an update that leads nowhere costs neither flash nor service.
 2. Stop the servers and fetch the file, sector by sector into the other slot. The first 16 bytes are kept in memory, so
    the slot has nothing in it that the bootloader would start.
-3. Read all of it back from flash: the trailer has to be the one from step 1, and the signature and the hash right.
+3. Read all of it back from flash: the trailer, with the board in it, has to be the one from step 1, and the signature and
+   the hash right.
 4. Write the 16 bytes, store that the image is on trial, and make it the one to start next.
 
 Step 4 is last because the bootloader of the SDK starts the other slot by itself when the chosen one is damaged. An image

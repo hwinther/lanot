@@ -96,7 +96,7 @@ func TestPageAndHealth(t *testing.T) {
 func TestList(t *testing.T) {
 	h := start(t, config{}, "192.0.2.1:8080")
 	rec := do(h, "GET", "/hub/v1/devices", "")
-	if got := rec.Body.String(); got != `{"devices":[{"id":"a","name":"Device A","source":"config"}]}` {
+	if got := rec.Body.String(); got != `{"devices":[{"id":"a","name":"Device A","source":"config","address":"192.0.2.1:8080","status":"unknown"}]}` {
 		t.Error(got)
 	}
 }

@@ -1,7 +1,7 @@
 // Fetches a signed image over plain HTTP into the slot that is not running. No platform dependencies.
 //
-// Nothing about the connection is trusted. The trailer comes first and has to carry a valid signature, the name of this
-// device and a newer version, before anything is written. What was written is then checked again, read back from flash. The
+// Nothing about the connection is trusted. The trailer comes first and has to carry a valid signature, the names of this
+// device and its board and a newer version, before anything is written. What was written is then checked again, read back from flash. The
 // first bytes of the image are written last, so at no point is there something in the slot that a bootloader would start
 // and that has not been checked.
 #pragma once
@@ -54,11 +54,6 @@ class UpdateEvents {
   ~UpdateEvents() = default;
 };
 
-struct RunningImage {
-  const char* project;
-  const char* version;
-};
-
 // Over a kilobyte: not for a stack. One object is for one update.
 class SignedUpdate {
  public:
@@ -69,7 +64,7 @@ class SignedUpdate {
       : connection_(connection), slot_(slot), crypto_(crypto), events_(events), keys_(keys) {}
 
   // Returns nullptr when the slot has an image that may be started, or why not. The text is valid as long as this object.
-  const char* run(const char* url, const RunningImage& running);
+  const char* run(const char* url, const ReleaseInfo& running);
 
  private:
   static constexpr size_t kChunk = 1024;
@@ -91,7 +86,7 @@ class SignedUpdate {
   size_t file_length_ = 0;
   HttpHead head_;
   size_t buffered_ = 0;  // bytes of the body in chunk_ that came with the head
-  char error_[48];
+  char error_[LANOT_OTA_ERROR_SIZE];
   alignas(4) uint8_t held_[kHeld];
   alignas(4) uint8_t trailer_[kNamedTrailerSize];
   alignas(4) uint8_t chunk_[kChunk];

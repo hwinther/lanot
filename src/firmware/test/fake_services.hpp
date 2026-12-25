@@ -19,7 +19,7 @@ lanot_err_t lanot_net_network(size_t, char (*)[LANOT_NET_SSID_SIZE]) { return LA
 // Nor behind the module "Ota", except the check of the URL.
 lanot_err_t lanot_ota_set_source(const char* url) {
   char out[prometheus::ota::kMaxSourceUrl];
-  return prometheus::ota::make_source_url(url, "esp32s31", out) ? LANOT_OK : LANOT_ERR_INVALID_ARG;
+  return prometheus::ota::make_source_url(url, "esp32s31", "esp32-s31-coreboard", out) ? LANOT_OK : LANOT_ERR_INVALID_ARG;
 }
 lanot_ota_start_t lanot_ota_start(void) { return LANOT_OTA_NO_SOURCE; }
 void lanot_ota_get_status(lanot_ota_status_t* status) { *status = {}; }

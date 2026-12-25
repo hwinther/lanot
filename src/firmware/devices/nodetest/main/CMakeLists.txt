@@ -18,6 +18,9 @@ if(NOT board OR NOT EXISTS "${board_file}")
     message(FATAL_ERROR "No board profile '${board}' for ${IDF_TARGET}: set LANOT_BOARD to a file name in boards/")
 endif()
 
+# The name also goes into the image on its own, for updates: see prometheus_ota/board.hpp
+target_compile_definitions(${COMPONENT_LIB} PRIVATE LANOT_BOARD_NAME="${board}")
+
 # TEXT adds a terminating zero. The names are the same for every board and device.
 target_add_binary_data(${COMPONENT_LIB} "${board_file}" TEXT RENAME_TO lanot_board_conf)
 target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_LIST_DIR}/../nodetest.conf" TEXT RENAME_TO lanot_device_conf)

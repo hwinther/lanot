@@ -30,6 +30,7 @@ using namespace prometheus::ota;
 
 constexpr char kProject[] = "lanot-nodetest-esp8266";
 constexpr char kVersion[] = "v1.2.3-4-g1234567";
+constexpr char kBoard[] = "nodemcu-esp12e";
 constexpr char kUrl[] = "http://updates.example:8000/{}/fw.ota.bin?x=1";  // not checked here, make_source_url() does
 
 std::string load(const std::string& path) {
@@ -91,11 +92,11 @@ struct Rig : Connection, Slot, UpdateEvents {
   void make_answer() {
     ++requests;
     CHECK_EQ(request.find("GET /{}/fw.ota.bin?x=1 HTTP/1.1\r\nHost: updates.example:8000\r\n"), size_t{0});
-    const bool part = request.find("\r\nRange: bytes=-208\r\n") != std::string::npos;
+    const bool part = request.find("\r\nRange: bytes=-240\r\n") != std::string::npos;
     CHECK_EQ(part, requests == 1);
     const std::string& data = requests == 2 && !second_file.empty() ? second_file : file;
     if (part && ranges) {
-      const size_t start = data.size() > 208 ? data.size() - 208 : 0;
+      const size_t start = data.size() > kNamedTrailerSize ? data.size() - kNamedTrailerSize : 0;
       answer = "HTTP/1.1 206 Partial Content\r\ncontent-length: " + std::to_string(data.size() - start) +
                "\r\nContent-Range: bytes " + std::to_string(start) + "-" + std::to_string(data.size() - 1) + "/" +
                std::to_string(data.size()) + "\r\n\r\n" + data.substr(start);
@@ -153,10 +154,10 @@ struct Rig : Connection, Slot, UpdateEvents {
   }
 
   // The answer of the update, or "ok". Whatever happens, there is never anything to start that is not the whole file.
-  std::string run(const PublicKeys& keys, const char* running = kVersion) {
+  std::string run(const PublicKeys& keys, const char* running = kVersion, const char* board = kBoard) {
     TestCrypto crypto;
     const std::unique_ptr<SignedUpdate> update(new SignedUpdate(*this, *this, crypto, *this, keys));
-    const char* error = update->run(kUrl, {kProject, running});
+    const char* error = update->run(kUrl, {kProject, running, board});
     CHECK(!is_open);
     if (error == nullptr) {
       CHECK(flash.compare(0, file.size(), file) == 0);
@@ -246,6 +247,56 @@ void test_which_image(const Files& files) {
   CHECK_STR(update(files.newer, files.key, [&](Rig& r) { r.second_file = mixed; }), "wrong checksum");
 }
 
+// The pins of another board are other pins, and the device would keep the image because it still gets on the network.
+void test_board(const Files& files) {
+  const char kOther[] = "the image is for another board: lanot-pcb-rev-c, not nodemcu-esp12e";
+  const std::string other = files.get("board.ota");
+  // The first check: refused_early() looks that the servers run and nothing is written
+  CHECK_STR(refused_early(other, files.key), kOther);
+  CHECK_STR(refused_early(other, files.key, [](Rig& r) { r.ranges = false; }), kOther);
+  // Not "already installed"
+  CHECK_STR(refused_early(files.get("board_same.ota"), files.key), kOther);
+
+  // On the other board it is the other way round
+  Rig right;
+  right.file = other;
+  CHECK_STR(right.run(files.key, kVersion, "lanot-pcb-rev-c"), "ok");
+  // Part of a name is another name
+  for (const char* board : {"lanot-pcb-rev-c", "nodemcu-esp12", "nodemcu-esp12e2", "nodemcu-esp12E", ""}) {
+    Rig rig;
+    rig.file = files.newer;
+    CHECK_STR(rig.run(files.key, kVersion, board), std::string("the image is for another board: nodemcu-esp12e, not ") + board);
+    CHECK_EQ(rig.stops + rig.erased + rig.written, 0);
+    CHECK_EQ(rig.requests, 1);
+  }
+
+  // The second check: the server swaps the file after the first request. It is as long as the good one, and signed too
+  CHECK_EQ(other.size(), files.newer.size());
+  CHECK_STR(update(files.newer, files.key, [&](Rig& r) { r.second_file = other; }), "the file has changed meanwhile");
+  // The contents for the other board in front of the good trailer
+  const size_t trailer = other.size() - kNamedTrailerSize;
+  const std::string mixed = other.substr(0, trailer) + files.newer.substr(trailer);
+  CHECK_STR(update(files.newer, files.key, [&](Rig& r) { r.second_file = mixed; }), "wrong checksum");
+
+  // Another name in the trailer without signing it again
+  const size_t name = trailer + kTrailerHeaderSize + 2 * kTrailerNameSize;
+  CHECK_STR(std::string(other.c_str() + name), "lanot-pcb-rev-c");
+  std::string renamed = other;
+  renamed.replace(name, kTrailerNameSize, kBoard + std::string(kTrailerNameSize - strlen(kBoard), '\0'));
+  CHECK_STR(refused_early(renamed, files.key), "wrong signature");
+
+  // Signed, but not as the tool writes it
+  for (const char* file : {"board_empty.ota", "board_32.ota", "board_space.ota", "version_2.ota"}) {
+    CHECK_STR(refused_early(files.get(file), files.key), "unknown or broken trailer");
+  }
+  // The longest names, which have to fit in the answer
+  const std::string own(kMaxBoardName, 'a');
+  Rig names;
+  names.file = files.get("board_31.ota");
+  CHECK_STR(names.run(files.key, kVersion, own.c_str()),
+            "the image is for another board: " + std::string(31, 'b') + ", not " + own);
+}
+
 void test_changed(const Files& files) {
   const std::string& good = files.newer;
   for (size_t bit = 0; bit < good.size() * 8; bit += kBitStep) {
@@ -254,12 +305,13 @@ void test_changed(const Files& files) {
     CHECK(update(changed, files.key) != "ok");
   }
   // Only the second time, in the trailer and in the image
-  for (const size_t at : {size_t{0}, size_t{15}, size_t{16}, good.size() / 2, good.size() - 209, good.size() - 208,
+  for (const size_t at : {size_t{0}, size_t{15}, size_t{16}, good.size() / 2, good.size() - kNamedTrailerSize - 1,
+                          good.size() - kNamedTrailerSize,
                           good.size() - 80, good.size() - 1}) {
     std::string changed = good;
     changed[at] = static_cast<char>(changed[at] ^ 0x10);
     CHECK_STR(update(good, files.key, [&](Rig& r) { r.second_file = changed; }),
-              at < good.size() - 208 ? "wrong checksum" : "the file has changed meanwhile");
+              at < good.size() - kNamedTrailerSize ? "wrong checksum" : "the file has changed meanwhile");
   }
   for (size_t length = 1; length < good.size(); length += kLengthStep) {
     refused_early(good.substr(0, length), files.key);
@@ -309,7 +361,7 @@ void test_server(const Files& files) {
             "the server gave an answer that makes no sense");
   // Cut off anywhere
   for (const int request : {1, 2}) {
-    for (size_t length = 0; length < (request == 1 ? 290 : files.newer.size()); length += kLengthStep) {
+    for (size_t length = 0; length < (request == 1 ? 322 : files.newer.size()); length += kLengthStep) {
       const std::string answer = with([=](Rig& r) {
         r.change = [=, &r](std::string& text) {
           if (r.requests == request) text.resize(length);
@@ -390,7 +442,7 @@ void measure(const Files& files) {
   const std::unique_ptr<SignedUpdate> update(new SignedUpdate(rig, rig, crypto, rig, files.key));
   const char* error = "not run";
   test_heap_reset();
-  const size_t stack = stack_of([&] { error = update->run(kUrl, {kProject, kVersion}); });
+  const size_t stack = stack_of([&] { error = update->run(kUrl, {kProject, kVersion, kBoard}); });
   CHECK(error == nullptr);
   const size_t heap = test_heap_peak();
   uint8_t digest[kDigestSize] = {1};
@@ -421,6 +473,7 @@ int main(int argc, char** argv) {
   test_head();
   test_good(files);
   test_which_image(files);
+  test_board(files);
   test_changed(files);
   test_server(files);
   test_flash(files);

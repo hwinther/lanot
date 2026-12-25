@@ -3,6 +3,10 @@
 A board profile maps logical pin names to the GPIOs of one board or adapter, so that drivers and device configurations
 never name a GPIO directly. One profile is built into the image, and its name shows up in `uname`.
 
+**The name is also part of what an update is checked against, so renaming a profile is a breaking change:** devices that run
+the old name refuse every image with the new one, and need a USB cable. It has at most 23 letters, digits, `-`, `_` and `.`,
+and is the file name without `.conf` and the line `board =` in the file, which a host test compares.
+
 | Profile | Chip | State |
 |---|---|---|
 | `nodemcu-32s` | `esp32` | not tried on a board |

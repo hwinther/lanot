@@ -394,20 +394,19 @@ device list.
 ### 5.4 Discovery in the hub
 
 So far this has only found programs on one computer. Take the board out of `devices` and turn on discovery for its network,
-with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery). Until the page has buttons for it, use `curl`:
+with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery), and open the page of the hub.
 
-```sh
-curl -s http://<hub>:8080/hub/v1/devices
-curl -s -H 'Content-Type: application/json' -d '{"device": "NodeTest", "name": "Test"}' \
-  http://<hub>:8080/hub/v1/discovery/<id>/approve
-```
-
-- [ ] The ESP32 is under `found` after the first scan. How many of five scans (restart the hub) find it: ______
+- [ ] The ESP32 is under "Found on the network" after the first scan. How many of five scans (restart the hub) find it: ______
 - [ ] A MicroPython device is found as well: ______ Its page says that it is too old for the page or does not answer, which is
       expected.
-- [ ] Nothing that is not one of these devices is under `found`: ______
-- [ ] After approval the page shows the board and the switch works. That is still so after a restart of the hub.
-- [ ] Unplug the board for more than three scans: it stays in the list as offline, and comes back.
+- [ ] Nothing that is not one of these devices is there: ______
+- [ ] "Add" with a name moves it to the devices, with the right address, chip, board and version, and "Online".
+- [ ] The page of the board opens from there and the switch works. That is still so after a restart of the hub.
+- [ ] Unplug the board for more than three scans: it stays in the list as "Not responding" with when it was last seen, and
+      comes back.
+- [ ] "Forget" asks first. After it the board is under "Found on the network" again, and an open page of the board says that the hub
+      does not have it.
+- [ ] The same on a phone: ______
 - [ ] The console of the board never shows "too many attempts from one address".
 - [ ] Hub in Docker with its normal network: the board is found.
 - [ ] Hub in Kubernetes without host networking: the board is found. Which network plugin, and whether a `NetworkPolicy` was
@@ -570,6 +569,7 @@ their versions are in order (`git describe --tags` tells):
 |---|---|
 | A | The code as it is, with the key and with `url` set to `http://<computer>:8000/fw.ota.bin` |
 | B | The same, one commit later |
+| Other | B for a board that the device does not have: `-DLANOT_BOARD=lanot-pcb-rev-c`, or `nodemcu-esp12e` if it has that one |
 | C | `abort();` right after `prometheus::ota::start_trial();` in `src/firmware/esp8266/main/app_main.cpp` |
 | D | Without the abort, but with `return;` as the first line of `start_network()` in the same file, so it never gets a network |
 
@@ -586,6 +586,12 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
       `signed with an unknown key`, `wrong checksum`. After each, the device runs A, and after the last its servers come
       back by themselves within 10 seconds. A minute has to pass between two attempts.
 - [ ] After the changed one: `reset`. It starts A.
+- [ ] Publish Other, signed with the right key. `oe` says `the image is for another board: lanot-pcb-rev-c, not
+      nodemcu-esp12e`, or the other way round, and `ov` the version of B.
+- [ ] After that: `stats` shows the same tasks and about the same free memory as before `ota`, `lanot_server` still runs, and
+      the servers answered all the time. The log has no line about stopping the servers.
+- [ ] A with `url = http://<computer>:8000/lanot-nodetest-{target}-{board}.ota.bin`: the log of the web server shows a
+      request with `esp8266` and the name of the board in it.
 
 **The update to B.** On the serial console:
 
@@ -598,7 +604,7 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
 | After the restart, on trial | | | |
 | Two minutes later, confirmed | | | |
 
-- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,500 free is
+- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,400 free is
       expected, and less while a request is answered. Lowest: ______ Under 3 kB, try again without `[LocalEvents events]`: ______
 - [ ] The display goes on showing values during the download, and is right after a failed update too.
 - [ ] The log line `update: ... bytes of stack never used`: ______ and lowest memory: ______ **Under 500 bytes of stack or 3 kB of
@@ -653,6 +659,8 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
 - [ ] `sysinfo` during a download: free memory ______ (the emulator had 145 kB,
       without real WiFi).
 - [ ] The log shows no watchdog messages during any of this.
+- [ ] An image built with a copy of the board profile under another name, `board =` in it changed too, at the address: `oe`
+      says `the image is for another board: ...` with both names, and after `reset` it runs the image from before.
 - [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
 
 Without a key on the device, start these with `ota` on the serial console.

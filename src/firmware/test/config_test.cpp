@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
   CHECK(!boards.empty());
   for (const ConfFile& file : boards) {
     BoardProfile board;
-    // The build picks a profile by its file name, and uname shows the name inside
+    // The build picks a profile by its file name, which is also what updates are checked against. uname shows the name inside
     if (parse(file, board)) CHECK_STR(board.name(), file.path.stem().string());
   }
 

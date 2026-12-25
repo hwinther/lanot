@@ -67,7 +67,8 @@ ImageError read_parts(ImageReader& file, size_t file_length, uint8_t format, Tra
     return ImageError::kFormat;
   }
   if (format == kNamedTrailerVersion && (!read_name(header + kTrailerHeaderSize, trailer.project) ||
-                                         !read_name(header + kTrailerHeaderSize + kTrailerNameSize, trailer.version))) {
+                                         !read_name(header + kTrailerHeaderSize + kTrailerNameSize, trailer.version) ||
+                                         !read_name(header + kTrailerHeaderSize + 2 * kTrailerNameSize, trailer.board))) {
     return ImageError::kFormat;
   }
   return ImageError::kNone;
