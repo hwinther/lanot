@@ -12,6 +12,7 @@ set(prometheus_core_sources
     src/json_api.cpp
     src/modules.cpp
     src/node.cpp
+    src/qr.cpp
     src/reply.cpp
     src/schema.cpp
     src/stats.cpp

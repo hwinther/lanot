@@ -30,8 +30,8 @@ Nothing answers from NeoPixel and MAX7219, so they always start, and are off in 
 
 ## Used by the firmware itself
 
-`lanot/lanot_drivers.h` also has functions for [prometheus_local_events](../prometheus_local_events/README.md): several
-texts on the SSD1306 at once, and reading a DS18x20 in two halves, so that nobody has to wait while it measures.
+`lanot/lanot_drivers.h` also has functions for [prometheus_local_events](../prometheus_local_events/README.md): a picture
+and several texts on the SSD1306 at once, and reading a DS18x20 in two halves, so that nobody has to wait while it measures.
 
 An SSD1306 that did not answer is set up again the next time something is written to it.
 

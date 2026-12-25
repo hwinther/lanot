@@ -9,6 +9,7 @@
 #include "lanot/lanot_drivers.h"
 #include "prometheus/node.hpp"
 #include "prometheus/platform.hpp"
+#include "prometheus/qr.hpp"
 
 namespace prometheus {
 
@@ -29,6 +30,10 @@ struct SetupNetwork {
 };
 // Fills it in and returns true while the setup network is open. Called with the core lock, so it must not take that.
 using SetupSource = bool (*)(SetupNetwork* out);
+
+// The text of a QR code that makes a phone join the network. Returns its length, or 0 when it does not fit in `size`. With
+// 128 bytes it always does.
+size_t setup_network_text(const SetupNetwork& network, char* out, size_t size);
 
 // The work, cut into steps that take the core lock for one device at a time. Commands from clients run between them.
 class LocalEvents {
@@ -58,6 +63,9 @@ class LocalEvents {
 
   uint32_t wait();
   bool show_setup(Node& display, uint32_t now);
+  void encode_setup(const SetupNetwork& network);
+  bool draw_setup_code(Node& display, const SetupNetwork& network);
+  void draw_setup_text(Node& display, const SetupNetwork& network);
   uint32_t start_thermometer();
   uint32_t gas();
   uint32_t pressure();
@@ -72,7 +80,7 @@ class LocalEvents {
   Result ask(const char* class_name, const char* method);
   void add(int x, int y, const char* label, const char* value, size_t length);
   lanot_err_t draw(Node& display);
-  lanot_err_t draw(Node& display, const lanot_text_t* texts, size_t count);
+  lanot_err_t draw(Node& display, const lanot_picture_t* picture, const lanot_text_t* texts, size_t count);
 
   Platform& platform_;
   Node& root_;
@@ -86,6 +94,8 @@ class LocalEvents {
   bool has_altitude_ = false;
   bool display_failed_ = false;
   bool setup_shown_ = false;  // the display has, or may have, the password of the setup network
+  bool setup_code_ = false;   // the QR code was drawn last, so the text is next
+  QrCode code_;               // how to join the setup network, made each time that opens
   uint32_t started_ = 0;     // when the last update began
   uint32_t pause_ = 0;       // from then to the next one
   uint32_t converted_ = 0;   // when the thermometers began to measure

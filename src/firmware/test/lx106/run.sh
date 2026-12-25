@@ -41,6 +41,7 @@ run() {  # <name> <arguments> <source>...
 }
 
 run unit '' test/unit_test.cpp test/c_module.c
+run qr '"test/golden/qr.txt"' test/qr_test.cpp
 run bus '' test/bus_test.cpp
 run drivers '' test/drivers_test.cpp
 run local_events '' test/local_events_test.cpp components/prometheus_local_events/src/local_events.cpp
