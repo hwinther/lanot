@@ -52,7 +52,7 @@ func start(t *testing.T, cfg config, address string) http.Handler {
 	if err := os.WriteFile(filepath.Join(cfg.UI, "index.html"), []byte("the page"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	handler, closeFiles, err := newHub(cfg, staticDevices{{ID: "a", Name: "Device A", Address: address}})
+	handler, closeFiles, err := newHub(cfg, newDeviceClient(), staticDevices{{ID: "a", Name: "Device A", Address: address, Source: "config"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,13 +96,13 @@ func TestPageAndHealth(t *testing.T) {
 func TestList(t *testing.T) {
 	h := start(t, config{}, "192.0.2.1:8080")
 	rec := do(h, "GET", "/hub/v1/devices", "")
-	if got := rec.Body.String(); got != `{"devices":[{"id":"a","name":"Device A"}]}` {
+	if got := rec.Body.String(); got != `{"devices":[{"id":"a","name":"Device A","source":"config"}]}` {
 		t.Error(got)
 	}
 }
 
 func TestListWithoutDevices(t *testing.T) {
-	h, closeFiles, err := newHub(config{UI: t.TempDir()}, staticDevices(nil))
+	h, closeFiles, err := newHub(config{UI: t.TempDir()}, newDeviceClient(), staticDevices(nil), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +174,7 @@ func TestRefused(t *testing.T) {
 		{"POST", base + "api/led%2Fon%3Fx=1", "{}", 404, nil},
 		{"POST", base + "api/", "{}", 404, nil},
 		{"DELETE", base + "api/led/on", "", 404, nil},
+		{"POST", "/hub/v1/discovery/d-192-0-2-1/approve", "{}", 404, nil}, // discovery is off
 		{"POST", base + "api/led/on", "", 400, nil},
 		{"POST", base + "api/led/on", `{"a": 1}`, 400, nil},
 		{"POST", base + "api/led/on", `{} {}`, 400, nil},
