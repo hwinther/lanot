@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Device, hubDevices } from "../src/api.js";
 import { buildModel } from "../src/model.js";
-import { findSetup, joinNetwork } from "../src/wifi.js";
+import { findNetworks, findSetup, joinNetwork } from "../src/wifi.js";
 
 const options = { skip: process.env.DEVICE_SIM ? false : "DEVICE_SIM is not set" };
 const base = "http://127.0.0.1:8080/";
@@ -85,6 +85,8 @@ test("the device forgets its network only while the setup network is open", opti
   const { wifi } = buildModel(await device.schema());
   assert.equal(await device.call(wifi.setup_open), false);
   assert.equal(await device.call(wifi.forget), "Only available in setup mode");
+  assert.equal(await device.call(wifi.scan), "Only available in setup mode");
+  assert.equal(await device.call(wifi.networks), "Only available in setup mode");
   assert.notEqual(await device.call(wifi.ssid), "");
   await stop();
   await start("--open");
@@ -107,12 +109,26 @@ test("WiFi setup: a wrong password, then the right one", options, async () => {
   const wifi = await findSetup(device);
   assert.ok(wifi);
 
+  // Not in the list: a hidden network, a name that is not UTF-8 and one with a line break
+  const inRange = ["Home", 'Blåbær & co = "best"', "Guest", "Cafe upstairs 2.4 GHz only 32 b."];
+  assert.equal(await device.call(wifi.networks), null);
+  assert.deepEqual(await findNetworks(device, wifi), inRange);
+  assert.deepEqual(await findNetworks(device, wifi, { delay: () => assert.fail("scanned again") }), inRange);
+  // The request to connect ends a scan, and there is no other one until it is over
+  assert.equal(await device.call(wifi.scan), "ok");
+  assert.equal(await device.call(wifi.networks), null);
+
   const errors = [];
-  const tell = ({ error }) => errors.push(error);
+  const refusals = [];
+  const tell = ({ error }) => {
+    errors.push(error);
+    device.call(wifi.scan).then((answer) => refusals.push(answer), refusals.push);
+  };
   const wrong = await joinNetwork(device, wifi, { ssid: "Blåbær & co", password: "wrong pass" }, { tell });
   assert.deepEqual(wrong, { state: "failed", error: "wrong password" });
   assert.deepEqual([...new Set(errors)], ["none", "wrong password"]);
   assert.ok(await findSetup(device)); // still open
+  assert.deepEqual([...new Set(refusals)], ["Busy, try again"]);
 
   const password = "blå+bær%20&=#";
   const right = await joinNetwork(device, wifi, { ssid: "Blåbær & co", password }, { tell });

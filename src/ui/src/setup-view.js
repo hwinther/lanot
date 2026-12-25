@@ -1,6 +1,6 @@
 // The page of a device in setup mode, mostly seen on a phone that has joined the setup network.
 import { h, revealable, style } from "./dom.js";
-import { credentialsProblem, joinNetwork } from "./wifi.js";
+import { credentialsProblem, findNetworks, joinNetwork } from "./wifi.js";
 
 const REASONS = {
   "wrong password": "The network did not accept the password",
@@ -24,11 +24,13 @@ export function setupView(device, wifi, leave) {
   const ssid = input({ type: "text" });
   const password = input({ type: "password" });
   const reveal = revealable(password);
+  const scan = wifi.scan && wifi.networks ? networkPicker(device, wifi, ssid) : null;
   const field = (label, element) =>
     h("label", { class: "block text-sm" }, h("span", { class: "mb-1 block font-medium" }, label), element);
   const fields = h(
     "fieldset",
-    { class: "space-y-4 disabled:opacity-60" },
+    { class: "min-w-0 space-y-4 disabled:opacity-60" },
+    scan && scan.element,
     field("Network name", ssid),
     field("Password, empty for an open network", reveal.element),
     h("button", { class: style.primary }, "Connect"),
@@ -65,6 +67,7 @@ export function setupView(device, wifi, leave) {
     const mistake = credentialsProblem(credentials.ssid, credentials.password);
     showProblem(...(mistake ? [mistake] : []));
     if (mistake) return;
+    scan?.stop(); // the device ends it too
     password.value = ""; // the device has it from here on
     reveal.hide();
     fields.disabled = true;
@@ -97,7 +100,75 @@ export function setupView(device, wifi, leave) {
     (result.error === "wrong password" ? password : ssid).focus();
   }
 
-  return { element, title, close: () => (closed = true) };
+  return {
+    element,
+    title,
+    close() {
+      closed = true;
+      scan?.stop();
+    },
+  };
+}
+
+// A list of the networks in range that fills in `ssid`, where any other name can be typed. It looks for them at once.
+// Whatever goes wrong here only shows as a line of text.
+function networkPicker(device, wifi, ssid) {
+  let round = 0; // to know an answer that comes too late
+  let searching = false;
+  const note = h("p", { class: style.muted, role: "status" });
+  const list = h(
+    "select",
+    { class: `${style.input} min-w-0`, disabled: true, onchange: pick },
+    option("", "Choose one"),
+  );
+  const again = h("button", { type: "button", class: `${style.plain} shrink-0`, onclick: () => search(true) }, "Scan");
+  const element = h(
+    "div",
+    { class: "space-y-1 text-sm" },
+    h("label", { class: "block" }, h("span", { class: "mb-1 block font-medium" }, "Networks in range"), list),
+    h("div", { class: "flex items-center justify-between gap-2" }, note, again),
+  );
+  ssid.addEventListener("input", follow);
+
+  function option(value, text) {
+    return h("option", { value }, text);
+  }
+  function pick() {
+    if (list.value !== "") ssid.value = list.value;
+  }
+  // The list shows what is in the field, or nothing.
+  function follow() {
+    list.value = ssid.value;
+    if (list.selectedIndex < 0) list.value = "";
+  }
+
+  async function search(repeat) {
+    if (searching) return; // not disabled, because the button would lose the focus
+    searching = true;
+    const mine = ++round;
+    note.textContent = "Looking for networks …";
+    const names = await findNetworks(device, wifi, { again: repeat, stopped: () => mine !== round });
+    if (mine !== round) return;
+    searching = false;
+    if (!names?.length) {
+      note.textContent = `${names ? "No networks found" : "The scan failed"}. Scan again, or type the name.`;
+      return; // with what was in the list before
+    }
+    note.textContent = "Not in the list? Type the name.";
+    list.replaceChildren(option("", "Choose one"), ...names.map((name) => option(name, name)));
+    list.disabled = false;
+    follow();
+  }
+  search(false);
+
+  return {
+    element,
+    stop() {
+      ++round;
+      if (searching) note.textContent = "";
+      searching = false;
+    },
+  };
 }
 
 function silence() {

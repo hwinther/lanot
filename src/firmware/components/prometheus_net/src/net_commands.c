@@ -219,6 +219,63 @@ static lanot_err_t network_forget(lanot_node_t *node, const lanot_args_t *args, 
     return LANOT_OK;
 }
 
+/* --- Networks in range --- */
+
+/* What the names may take in JSON, so that the answer fits on every chip: the ESP8266 has the smallest buffer for answers,
+ * 1088 bytes, of which HTTP needs up to 304 for the rest. */
+#define NETWORKS_SIZE 720
+
+static size_t json_length(const char *text) {
+    size_t length = 0;
+    for (; *text != '\0'; ++text) {
+        const unsigned char c = (unsigned char)*text;
+        /* \u00e6 for two bytes, and at most as much for longer characters */
+        length += c >= 0x80 ? 3 : c == '"' || c == '\\' ? 2 : 1;
+    }
+    return length;
+}
+
+static lanot_err_t network_scan(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    if (!setup_open()) {
+        lanot_reply_str(reply, SETUP_ONLY);
+        return LANOT_OK;
+    }
+    answer_request(lanot_net_scan(), reply);
+    return LANOT_OK;
+}
+
+/* None until the scan is over. Then the names with a tab between them, which no name has in it. */
+static lanot_err_t network_networks(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    if (!setup_open()) {
+        lanot_reply_str(reply, SETUP_ONLY);
+        return LANOT_OK;
+    }
+    char name[LANOT_NET_SSID_SIZE];
+    lanot_err_t err = lanot_net_network(0, &name);
+    if (err == LANOT_ERR_INVALID_STATE) {
+        lanot_reply_none(reply);
+        return LANOT_OK;
+    }
+    size_t used = 0;
+    lanot_reply_begin(reply);
+    for (size_t i = 0; err == LANOT_OK; err = lanot_net_network(++i, &name)) {
+        used += json_length(name) + 2;
+        if (used > NETWORKS_SIZE) {
+            break;
+        }
+        if (i > 0) {
+            lanot_reply_write(reply, "\t", 1);
+        }
+        lanot_reply_write(reply, name, strlen(name));
+    }
+    lanot_reply_end(reply);
+    return LANOT_OK;
+}
+
 static const lanot_arg_t connect_args[] = {
     {"ssid", LANOT_TYPE_STRING, true, NULL},
     {"password", LANOT_TYPE_STRING, false, NULL},
@@ -233,6 +290,8 @@ static const lanot_command_t network_commands[] = {
     {"rssi", "r", true, network_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
     {"setup_open", "o", true, network_setup_open, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
     {"connect", "c", true, network_connect, LANOT_ACTION, LANOT_TYPE_STRING, NULL, connect_args},
+    {"scan", "a", true, network_scan, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
+    {"networks", "n", true, network_networks, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"forget", "f", true, network_forget, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };

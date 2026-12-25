@@ -92,7 +92,7 @@ These work on the console only, at any time:
 | `forget` | Erases the stored network and opens the setup network |
 | `setup` | Opens the setup network for 5 minutes |
 
-Over the network, `connect` and the `Network` commands `wc` and `wf` only work while the setup network is open.
+Over the network, `connect` and the `Network` commands `wc`, `wf`, `wa` and `wn` only work while the setup network is open.
 
 ## First flash
 

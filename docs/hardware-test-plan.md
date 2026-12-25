@@ -336,6 +336,19 @@ each time with `forget` on the console, and leave the console open.
       switch back to mobile data? ______
 - [ ] Type `http://192.168.4.1:8080/`. The setup page opens, with "WiFi setup" at the top. If it does not load, turn mobile
       data off and try again: ______
+- [ ] **Does the phone stay on the setup network during a scan?** The page starts one when it opens, and "Scan" starts another.
+      Press it five times, each time after the last one has finished, and look at the WiFi symbol and at the console, which
+      logs a station that leaves: ______ If the phone falls off, does it come back by itself, and does the page then show
+      the list? ______
+- [ ] "Networks in range" has your network, at 2.4 GHz, once, with near ones first. Seconds from "Scan" to the list: ______
+      Networks in the list: ______ (at most 20)
+- [ ] Picking a network fills in its name, on Android and on iPhone. Another name can be typed over it.
+- [ ] `wa` on the console, then `wn` a few times: `None`, then the names. `stats` before the first scan and after it: ______
+      The lowest free memory during it: ______
+- [ ] Press "Scan" and then "Connect" at once, with the right password: it connects as without the scan.
+- [ ] After "Connected", and on your own network later, `wa` and `wn` answer `Only available in setup mode`.
+- [ ] `setup` on the console while the board is on your network, then `wa` and `wn`: the list comes, and the board stays
+      connected.
 - [ ] "Device functions" shows the board, with "Set up WiFi" at the top to go back. The LED switch works.
 - [ ] A name that does not exist: after about ______ seconds the page says that there is no such network. Could the phone
       stay on the setup network meanwhile? ______
@@ -435,6 +448,10 @@ it at 74880: the ROM prints why it restarted, and a line `rst cause` that repeat
 ### 6.3 Network and servers
 
 - [ ] The console shows the setup network and its password, and a phone can join it. It is WPA2 only on this chip.
+- [ ] **The scan, with a phone on the setup network:** `stats`, `wa`, then `wn` until it is no longer `None`, and `stats` again.
+      Seconds it took: ______ Networks: ______ Free before, lowest, and free after: ______ Did the phone stay on the setup
+      network? ______ Do it five times: free memory comes back to where it was, give or take the 700 bytes of the list.
+- [ ] The same from the setup page: the list comes, and "Scan" and then "Connect" at once still connects.
 - [ ] `connect <ssid>:<wrong password>`: `we` says `wrong password`, and the setup network is still there.
 - [ ] `connect <ssid>:<password>`: `wm` says `connected`, `wi` the address, and the router shows the name of the device.
 - [ ] After `reset` it connects by itself.

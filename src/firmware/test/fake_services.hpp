@@ -14,6 +14,8 @@ lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
 lanot_err_t lanot_net_set_credentials(const char*, const char*) { return LANOT_OK; }
 lanot_err_t lanot_net_forget(void) { return LANOT_OK; }
 lanot_err_t lanot_net_open_setup(void) { return LANOT_OK; }
+lanot_err_t lanot_net_scan(void) { return LANOT_OK; }
+lanot_err_t lanot_net_network(size_t, char (*)[LANOT_NET_SSID_SIZE]) { return LANOT_ERR_INVALID_STATE; }
 // Nor behind the module "Ota", except the check of the URL.
 lanot_err_t lanot_ota_set_source(const char* url) {
   char out[prometheus::ota::kMaxSourceUrl];
