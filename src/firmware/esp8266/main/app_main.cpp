@@ -8,6 +8,7 @@
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "lanot/lanot_net.h"
+#include "lanot/lanot_ota.h"
 #include "nvs_flash.h"
 #include "prometheus/config.hpp"
 #include "prometheus/dispatcher.hpp"
@@ -20,6 +21,8 @@
 #include "prometheus_esp8266/platform.hpp"
 #include "prometheus_idf/console.hpp"
 #include "prometheus_idf/stats.hpp"
+#include "prometheus_ota/confirm.hpp"
+#include "prometheus_ota/update_esp8266.hpp"
 #include "sdkconfig.h"
 
 // Built into the image by CMakeLists.txt, zero terminated.
@@ -65,6 +68,7 @@ void start_core(Device& device) {
   prometheus::core_init(&device.platform, &device.hal);
   ESP_ERROR_CHECK(lanot_register_builtin_modules());
   ESP_ERROR_CHECK(lanot_net_register());
+  ESP_ERROR_CHECK(lanot_ota_register());
   ESP_ERROR_CHECK(prometheus::register_stats_command());
 
   prometheus::ConfigError error = {};
@@ -92,15 +96,34 @@ esp_err_t start_storage() {
   return error == ESP_OK ? nvs_flash_init() : error;
 }
 
+esp_err_t start_servers(Device& device) {
+  if (prometheus::server_task_running()) return ESP_OK;
+  prometheus::ServerTaskConfig config;
+  config.stack_size = kServerStack;
+  return prometheus::start_server_task(device.server, config);
+}
+
+// For an update, which stops the servers while it runs and starts them again if it does not end with a restart. Servers
+// that `die` has stopped stay that way.
+prometheus::ota::Servers servers_for_update(Device& device) {
+  prometheus::ota::Servers servers = {};
+  servers.stop = [](void* ctx) { static_cast<Device*>(ctx)->server.request_stop(); };
+  servers.stopped = [](void*) { return !prometheus::server_task_running(); };
+  servers.start = [](void* ctx) {
+    Device& device = *static_cast<Device*>(ctx);
+    return device.platform.stop_requested() || start_servers(device) == ESP_OK;
+  };
+  servers.ctx = &device;
+  return servers;
+}
+
 // Runs in the network task. The servers listen on every address and keep their ports when the connection goes away, so
 // they are started once.
 void on_network(void* ctx, lanot_net_event_t event) {
   Device& device = *static_cast<Device*>(ctx);
   if (event != LANOT_NET_EVENT_UP && event != LANOT_NET_EVENT_SETUP_OPENED) return;
   if (!device.server_started && !device.platform.stop_requested()) {
-    prometheus::ServerTaskConfig config;
-    config.stack_size = kServerStack;
-    const esp_err_t error = prometheus::start_server_task(device.server, config);
+    const esp_err_t error = start_servers(device);
     device.server_started = error == ESP_OK;
     if (error != ESP_OK) ESP_LOGE(kTag, "no servers: %s", esp_err_to_name(error));
   }
@@ -111,8 +134,8 @@ void on_network(void* ctx, lanot_net_event_t event) {
 void stop_server(void* server) { static_cast<prometheus::NetworkServer*>(server)->request_stop(); }
 
 // Without a network the serial console still works, so nothing here is fatal.
-void start_network(Device& device) {
-  esp_err_t error = start_storage();
+void start_network(Device& device, esp_err_t storage) {
+  esp_err_t error = storage;
   if (error == ESP_OK) {
     const char* name = device.config.get("device");
     lanot_net_config_t config = {};
@@ -133,8 +156,13 @@ extern "C" void app_main(void) {
   ESP_LOGI(kTag, "partition %s at 0x%x, reset reason %d", running->label, running->address, esp_reset_reason());
   log_memory("start");
 
+  // Before anything that a bad update could break
+  const esp_err_t storage = start_storage();
+  prometheus::ota::start_trial();
+
   static Device device;  // kilobytes, too large for a stack
   device.platform.set_stop_handler(stop_server, &device.server);
+  prometheus::ota::set_servers(servers_for_update(device));
   start_core(device);
 
   // Before the network, so that it can be used when the network does not start.
@@ -145,5 +173,7 @@ extern "C" void app_main(void) {
   const esp_err_t console_error = console.start();
   if (console_error != ESP_OK) ESP_LOGE(kTag, "no serial console: %s", esp_err_to_name(console_error));
 
-  start_network(device);
+  start_network(device, storage);
+
+  if (prometheus::ota::image_is_new()) prometheus::ota::confirm_when_working(device.server);
 }

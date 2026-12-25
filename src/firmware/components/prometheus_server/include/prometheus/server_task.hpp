@@ -19,4 +19,8 @@ struct ServerTaskConfig {
 // watchdog resets the chip when a single command takes longer than CONFIG_ESP_TASK_WDT_TIMEOUT_S, except on ESP8266.
 esp_err_t start_server_task(NetworkServer& server, const ServerTaskConfig& config = ServerTaskConfig());
 
+// Whether the task of start_server_task() is still there; for a device with one server. NetworkServer::started() can be false while it waits to try
+// again. Its memory is free a moment after this turns false.
+bool server_task_running();
+
 }  // namespace prometheus

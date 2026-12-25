@@ -463,8 +463,8 @@ it at 74880: the ROM prints why it restarted, and a line `rst cause` that repeat
 
 ### 6.4 Memory
 
-These numbers decide whether OTA with TLS is possible, and how many drivers fit. `stats` on the console prints them all. The
-estimate for free data memory with WiFi up is about 35 kB; TLS needs about 17 kB of it in one piece, plus the handshake.
+These numbers decide how many drivers fit. `stats` on the console prints them all. On a NodeMCU on 2026-12-25 it was about
+22 kB with WiFi up, and 29 kB after `die`.
 
 | When | Free | Lowest |
 |---|---|---|
@@ -478,9 +478,79 @@ estimate for free data memory with WiFi up is about 35 kB; TLS needs about 17 kB
 - [ ] While a TCP connection is open: `curl http://$ip:8080/schema/v2` in two terminals at once, repeatedly.
 - [ ] `stats` after all that: the unused stack of `console`, `net` and the server task. Under 500 bytes is too little.
 
-A TLS download cannot be measured yet; that is the next step after this.
+### 6.5 Updates over the network
 
-## Part 7: updates over the network
+None of this has run on a chip. Keep the USB cable connected: the serial console is the only thing that answers during an
+update, and the way back if something fails. The commands for the key, the build and the signature are in the
+[README](../src/firmware/esp8266/README.md#what-the-owner-does).
+
+Preparation. A is the image to start from. B, C and D are updates, each with one more commit than the one before, so that
+their versions are in order (`git describe --tags` tells):
+
+| Image | What is in it |
+|---|---|
+| A | The code as it is, with the key and with `url` set to `http://<computer>:8000/fw.ota.bin` |
+| B | The same, one commit later |
+| C | `abort();` right after `prometheus::ota::start_trial();` in `src/firmware/esp8266/main/app_main.cpp` |
+| D | Without the abort, but with `return;` as the first line of `start_network()` in the same file, so it never gets a network |
+
+Serve the folder with `python3 -m http.server 8000`, which cannot send a part of a file, and once with a server that can, nginx
+for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, or C and D, to the repository.
+
+- [ ] **Without a key**, with the image from CI: the log says `updates over the network are off: this image has no public
+      key`, `ota` answers `Updates are off, this image has no public key`, and `oe` says so too.
+- [ ] Flash A over USB. The log says `updates over the network have to be signed, 1 key(s)`. `ota` with nothing at the address:
+      `oe` says `the server answered with status 404`, and the servers answered all the time.
+- [ ] Publish A: `oe` says `already installed`, and `ov` its version. Seconds from `ota` to `idle`: ______
+- [ ] Publish B unsigned (`ota_image.py pack`), then B signed with another key, then B with one byte changed in the middle.
+      `oe` says `not signed`,
+      `signed with an unknown key`, `wrong checksum`. After each, the device runs A, and after the last its servers come
+      back by themselves within 10 seconds. A minute has to pass between two attempts.
+- [ ] After the changed one: `reset`. It starts A.
+
+**The update to B.** On the serial console:
+
+| `stats` | Free | Lowest | Notes |
+|---|---|---|---|
+| Before `ota` | | | |
+| `om` says `connecting` | | | Unused stack of `ota`: |
+| `om` says `downloading`, `op` around 50 | | | `lanot_server` is gone. Unused stack of `ota`: |
+| `om` says `verifying`, if you are quick enough | | | Unused stack of `ota`: |
+| After the restart, on trial | | | |
+| Two minutes later, confirmed | | | |
+
+- [ ] The log line `update: ... bytes of stack never used`: ______ and lowest memory: ______ **Under 500 bytes of stack or 3 kB of
+      memory is too little.**
+- [ ] No watchdog reset and no `rst cause` during the download. Seconds it took: ______ and `verifying`: ______
+- [ ] After the restart: `partition ota_1`, `new image on trial, start 1 of 3`, and a minute after it has its address
+      `new image confirmed: it is on the network`. `version` says B. The WiFi credentials are still there.
+- [ ] `ota` within that first minute is refused with `The running image is still on trial`.
+- [ ] `reset` after that: no line about a trial.
+- [ ] Publish A again: `the image is older than the running one`, and the servers keep answering.
+- [ ] The same update once more with the other kind of server, from A flashed over USB. The first step is shorter.
+
+**Failures during the download**, from A, with B published:
+
+- [ ] Power off at about half: it starts A, `oe` says `none`, and `ota` works again.
+- [ ] Stop the web server at about half: `oe` says that the connection was lost or the download cut off, and the servers
+      come back. `stats` before and after: free memory is the same, give or take 200 bytes. Do it five times.
+- [ ] Router off at about half, for a minute: the same, and it reconnects.
+
+**Going back:**
+
+- [ ] Publish C and send `ota`. The log shows `start 1 of 3`, a crash, `start 2 of 3`, a crash, `start 3 of 3`, a crash, then
+      `going back to the previous image`, and the image from before. `oe` says `the last update did not work and was undone`,
+      and `ov` the version of C.
+- [ ] `reset`: `oe` still says so, and it is not on trial.
+- [ ] The same with C, but pull the power for some seconds after the first crash. The count goes on.
+- [ ] Publish D. It says `start 1 of 3`, and `the new image does not get anywhere, restarting` after 15 minutes. Leave it
+      alone: the previous image is back after about 45 minutes. Or type `reset` three times to have it at once.
+- [ ] Publish B, and switch the router off when the device restarts. After about 11 minutes it is confirmed with `the
+      network is not there, and the setup network worked`.
+- [ ] While an image is on trial, flash A over USB without `erase-flash`: it runs A and is not
+      on trial. `oe` says that the update was undone, which it was.
+
+## Part 7: updates over the network on the ESP32 chips
 
 Needs a web server with HTTPS and a publicly issued certificate, and `url` under
 `[Ota ota]` in `src/firmware/devices/nodetest/nodetest.conf` pointing at it, so
@@ -506,7 +576,7 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
 ## What to report back
 
 - Which boxes failed, with the console output around the failure.
-- The memory numbers from 1.1, 1.5, part 3 and 6.4, with the output of `stats`
-  from 1.5, 1.9 and 6.4.
+- The memory numbers from 1.1, 1.5, part 3, 6.4 and 6.5, with the output of `stats`
+  from 1.5, 1.9, 6.4 and 6.5.
 - The whole boot log of the first boot in part 1, with the setup password
   removed.

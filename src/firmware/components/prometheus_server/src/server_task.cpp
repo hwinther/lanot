@@ -1,5 +1,7 @@
 #include "prometheus/server_task.hpp"
 
+#include <atomic>
+
 #include "esp_log.h"
 #include "sdkconfig.h"
 #ifndef CONFIG_IDF_TARGET_ESP8266
@@ -9,6 +11,8 @@
 namespace prometheus {
 
 namespace {
+
+std::atomic<bool> g_running{false};  // set and read only: ESP8266 has no instruction for more
 
 #ifdef CONFIG_IDF_TARGET_ESP8266
 // The watchdog of its SDK only looks at the idle task, and cannot watch another one.
@@ -49,15 +53,20 @@ void server_task(void* argument) {
     if (server.stop_requested()) break;  // start() would forget it
   }
   if (watched) unwatch_this_task();
+  g_running = false;
   vTaskDelete(nullptr);
 }
 
 }  // namespace
 
 esp_err_t start_server_task(NetworkServer& server, const ServerTaskConfig& config) {
+  g_running = true;
   const BaseType_t created =
       xTaskCreate(server_task, "lanot_server", config.stack_size, &server, config.priority, nullptr);
+  if (created != pdPASS) g_running = false;
   return created == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
+
+bool server_task_running() { return g_running; }
 
 }  // namespace prometheus

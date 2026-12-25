@@ -57,6 +57,55 @@ void test_source() {
   CHECK_STR(source((prefix + std::string(kMaxSourceUrl - 7 - prefix.size(), 'a') + "{target}").c_str()), "");
 }
 
+void test_http_source() {
+  char out[kMaxSourceUrl];
+  CHECK(make_source_url("http://192.0.2.1/fw-{target}.bin", "esp8266", out, Scheme::kHttp));
+  CHECK_STR(out, "http://192.0.2.1/fw-esp8266.bin");
+  for (const char* bad : {"https://192.0.2.1/x", "http://", "http:///x", "http://user@192.0.2.1/", "http://a/b c"}) {
+    CHECK(!make_source_url(bad, "esp8266", out, Scheme::kHttp));
+  }
+  HttpUrl url;
+  CHECK(split_http_url("http://example.com:8000/a/b?c", url));
+  CHECK_STR(url.host, "example.com");
+  CHECK_EQ(url.port, uint16_t{8000});
+  CHECK_STR(url.path, "/a/b?c");
+  CHECK(split_http_url("http://192.0.2.1", url));
+  CHECK_EQ(url.port, uint16_t{80});
+  CHECK_STR(url.path, "");
+  CHECK(split_http_url("http://192.0.2.1?a", url));
+  CHECK_STR(url.path, "?a");
+  for (const char* bad : {"https://a/", "http://", "http://:80/", "http://a:/", "http://a:0/", "http://a:65536/",
+                          "http://a:8x/", "http://a:9999999999/", "http://[2001:db8::1]/"}) {
+    CHECK(!split_http_url(bad, url));
+  }
+  CHECK(split_http_url(("http://" + std::string(63, 'a') + "/").c_str(), url));
+  CHECK(!split_http_url(("http://" + std::string(64, 'a') + "/").c_str(), url));
+}
+
+void test_releases() {
+  // from old to new
+  const char* const order[] = {"v0.2.5", "v0.2.5-1-g17f5219", "0.2.5-9-g17f5219-dirty", "v0.2.5-10-g1", "v0.2.10",
+                               "v0.3.0", "v1.0.0-dirty", "v1.0.0-3-gabc", "v10.0.0"};
+  const size_t count = sizeof order / sizeof order[0];
+  for (size_t running = 0; running < count; ++running) {
+    for (size_t offered = 0; offered < count; ++offered) {
+      CHECK_EQ(reject_release("p", order[running], "p", order[offered]) == nullptr, offered > running);
+    }
+  }
+  // the same place in another branch, or with changes that were not committed
+  CHECK(reject_release("p", "v1.0.0-3-gabc", "p", "v1.0.0-3-gdef") != nullptr);
+  CHECK(reject_release("p", "v1.0.0-3-gabc", "p", "v1.0.0-3-gabc-dirty") != nullptr);
+  CHECK(reject_release("p", "v1.0.0", "q", "v2.0.0") != nullptr);
+  for (const char* bad : {"", "v", "17f5219", "v1", "v1.2", "v1.2.", "v1.2.3.4", "v1.2.3-", "v1.2.3-4", "v1.2.3-4-", "v1.2.3-4-g",
+                          "v1.2.3-4-gxyz", "v1.2.3-rc1", "v0.2.4-mpy1.20-fix-3-g17f5219", "v1.2.3 ", "V1.2.3",
+                          "v9999999999.0.0", "v1.2.3-dirty-dirty"}) {
+    Release release;
+    CHECK(!parse_release(bad, release));
+    CHECK(reject_release("p", bad, "p", "v99.0.0") != nullptr);
+    CHECK(reject_release("p", "v0.0.1", "p", bad) != nullptr);
+  }
+}
+
 void test_rules() {
   char project[32] = "lanot-nodetest";
   char full[32];
@@ -103,7 +152,7 @@ void test_commands() {
   CHECK_EQ(g_starts, 4);
   CHECK_STR(g_source, "https://example.com/esp32");
   for (const lanot_ota_start_t result : {LANOT_OTA_NO_SOURCE, LANOT_OTA_BUSY, LANOT_OTA_ON_TRIAL, LANOT_OTA_TOO_SOON,
-                                         LANOT_OTA_FAILED}) {
+                                         LANOT_OTA_FAILED, LANOT_OTA_NO_KEY}) {
     g_result = result;
     const std::string answer = run("ota\r\n");
     CHECK(answer.size() > 2 && answer != "Update started\r\n");
@@ -121,6 +170,8 @@ void test_commands() {
 
 int main() {
   test_source();
+  test_http_source();
+  test_releases();
   test_rules();
   test_commands();
   return check::report();

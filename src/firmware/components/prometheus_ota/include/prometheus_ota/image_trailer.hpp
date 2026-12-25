@@ -13,6 +13,11 @@ constexpr size_t kTrailerHeaderSize = 64;
 constexpr size_t kTrailerFooterSize = 16;
 constexpr size_t kMinTrailerSize = kTrailerHeaderSize + kTrailerFooterSize;
 constexpr uint8_t kTrailerVersion = 1;
+// Version 2 also names the device and the version of the image, in the part that is signed. For chips where those are not
+// at the start of the image, so that they can be checked before the image is fetched.
+constexpr uint8_t kNamedTrailerVersion = 2;
+constexpr size_t kTrailerNameSize = 32;
+constexpr size_t kMaxTrailerHeaderSize = kTrailerHeaderSize + 2 * kTrailerNameSize;
 
 enum class PayloadType : uint8_t { kApp = 1, kModule = 2 };
 
@@ -22,6 +27,8 @@ enum class Algorithm : uint8_t {
 };
 constexpr size_t kP256SignatureSize = 64;
 constexpr size_t kP256KeySize = 65;  // 0x04, x, y
+// A file for a device that asks for version 2 and a signature always ends with a trailer of this size.
+constexpr size_t kNamedTrailerSize = kMaxTrailerHeaderSize + kP256SignatureSize + kTrailerFooterSize;
 
 struct Trailer {
   PayloadType payload_type;
@@ -30,9 +37,12 @@ struct Trailer {
   uint8_t payload_digest[kDigestSize];
   uint8_t key_id[kKeyIdSize];
   uint16_t signature_length;
+  char project[kTrailerNameSize];  // both end with a zero, and are empty in version 1
+  char version[kTrailerNameSize];
 };
 
-// The public keys that updates have to be signed with, from CONFIG_LANOT_OTA_PUBLIC_KEYS: up to kMax keys of 130
+// The public keys that updates have to be signed with, from CONFIG_LANOT_OTA_PUBLIC_KEYS or, on ESP8266,
+// LANOT_OTA_PUBLIC_KEY: up to kMax keys of 130
 // hexadecimal digits, separated by commas. None means that signatures are not required.
 class PublicKeys {
  public:
@@ -119,12 +129,19 @@ enum class ImageError {
 };
 const char* describe(ImageError error);
 
+// `format` in the functions below is the one version of the trailer that is accepted.
+
 // Reads the trailer at the end of a file of `file_length` bytes, without checking hash and signature.
-ImageError read_trailer(ImageReader& file, size_t file_length, Trailer& trailer);
+ImageError read_trailer(ImageReader& file, size_t file_length, Trailer& trailer, uint8_t format = kTrailerVersion);
+
+// Trailer, type and signature, which is required here: without keys nothing is accepted. Only reads the trailer, so it
+// tells whether a file is worth fetching. It does not tell whether the payload belongs to it; verify_image() does.
+ImageError verify_trailer(ImageReader& file, size_t file_length, PayloadType expected, const PublicKeys& keys,
+                          Crypto& crypto, uint8_t format, Trailer& trailer);
 
 // Everything: trailer, type, hash, and if there are any `keys`, the signature. Without keys a signature is ignored, so
 // that releases can be signed before all devices ask for it.
 ImageError verify_image(ImageReader& file, size_t file_length, PayloadType expected, const PublicKeys& keys,
-                        Crypto& crypto);
+                        Crypto& crypto, uint8_t format = kTrailerVersion);
 
 }  // namespace prometheus::ota

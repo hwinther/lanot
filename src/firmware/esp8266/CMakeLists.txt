@@ -7,6 +7,7 @@ set(lanot_components "${CMAKE_CURRENT_LIST_DIR}/../components")
 set(EXTRA_COMPONENT_DIRS
     "${lanot_components}/prometheus_core"
     "${lanot_components}/prometheus_net"
+    "${lanot_components}/prometheus_ota"
     "${lanot_components}/prometheus_server")
 # Only what is needed. The SDK builds all of its own components otherwise.
 set(COMPONENTS main bootloader esptool_py partition_table pthread)

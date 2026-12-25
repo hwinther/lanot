@@ -43,10 +43,11 @@ typedef enum {
     LANOT_OTA_ON_TRIAL = 3,  /* the running image is not confirmed, and may still have to go back to the other one */
     LANOT_OTA_TOO_SOON = 4,  /* less than LANOT_OTA_PAUSE_S since the last attempt */
     LANOT_OTA_FAILED = 5,    /* out of memory */
+    LANOT_OTA_NO_KEY = 6,    /* ESP8266: built without a public key, so there is nothing to check an image with */
 } lanot_ota_start_t;
 
-/* Where updates come from. Only the configuration may decide this, never a command. https:// only; `{target}`
- * becomes the name of the chip. LANOT_ERR_INVALID_ARG if the URL cannot be used, LANOT_ERR_INVALID_STATE if there
+/* Where updates come from. Only the configuration may decide this, never a command. https:// only, or http:// only on
+ * ESP8266, which has no TLS and always asks for a signature; `{target}` becomes the name of the chip. LANOT_ERR_INVALID_ARG if the URL cannot be used, LANOT_ERR_INVALID_STATE if there
  * is a source already. Call it at startup. */
 lanot_err_t lanot_ota_set_source(const char *url);
 

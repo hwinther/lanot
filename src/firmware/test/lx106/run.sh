@@ -49,4 +49,25 @@ run golden_drivers '"test/golden/drivers.txt"' test/golden_drivers_test.cpp
 for tree in localtest nodetest quirks values; do
   run "golden_$tree" "\"$tree\", \"test/golden/$tree.txt\"" test/golden_test.cpp
 done
+
+# Updates, with the mbedTLS of the SDK, configured as for the firmware. The other cryptography in it is not needed
+sdk_mbedtls="$IDF_PATH/components/mbedtls/mbedtls_v2"
+ota=components/prometheus_ota
+cflags+=(-DLANOT_TEST_LX106 -DLANOT_OTA_VERIFY_CHUNK=512 -DLANOT_OTA_MAX_URL=192 -DMBEDTLS_CONFIG_FILE='"mbedtls/esp_config.h"'
+         "-I$ota/include" -Icomponents/prometheus_net/include -I"${SDKCONFIG_DIR:?}"
+         -isystem "$sdk_mbedtls/port/include" -isystem "$sdk_mbedtls/port/include/esp8266" -isystem "$sdk_mbedtls/mbedtls/include"
+         -isystem "$IDF_PATH/components/esp8266/include" -isystem "$IDF_PATH/components/esp_common/include"
+         -isystem "$IDF_PATH/components/util/include" -isystem "$IDF_PATH/components/log/include"
+         -isystem "$IDF_PATH/components/heap/include" -isystem "$IDF_PATH/components/heap/port/esp8266/include")
+cxxflags+=("${cflags[@]:${#flags[@]}+1}")
+crypto=()
+for name in bignum ecp ecp_curves ecdsa platform platform_util; do
+  crypto+=("$sdk_mbedtls/mbedtls/library/$name.c")
+done
+crypto+=("$sdk_mbedtls"/port/{esp_sha256,esp8266/sha256}.c)
+cflags+=(-w)  # not our code
+bash test/update_files.sh "$PWD/tools/ota_image.py" "$out/update_files"
+run trial '' test/trial_test.cpp $ota/src/{trial,image_check}.cpp
+run signed_update "\"$out/update_files\"" test/signed_update_test.cpp test/lx106/heap.c \
+  $ota/src/{http_head,image_trailer,signed_update,update_rules}.cpp "${crypto[@]}"
 exit "$failed"

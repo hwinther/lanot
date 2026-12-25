@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS app_main.cpp
     PRIV_REQUIRES app_update esp8266 heap log nvs_flash spi_flash
-                  prometheus_core prometheus_net prometheus_platform_esp8266 prometheus_server
+                  prometheus_core prometheus_net prometheus_ota prometheus_platform_esp8266 prometheus_server
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
 

@@ -170,6 +170,11 @@ board. 8 kB is more than needed.
 
 ## TLS for OTA
 
+**Decided on 2026-12-25: no TLS on this chip. Updates are signed images over plain HTTP.** With 22 kB free in normal use and
+29 kB with the servers stopped, as measured above, the 17 kB in one piece and the handshake are too tight. How it works and what it
+protects against is in the [README of the project](../src/firmware/esp8266/README.md#updates-over-the-network). The rest
+of this section is what was found before that.
+
 - TLS 1.2 with ECDHE and AES-GCM builds and links with mbedTLS 3.6.3.
 - A TLS record can be 16 kB, and servers like GitHub's decide the size. With `MBEDTLS_DYNAMIC_BUFFER` the buffers only
   exist while they are needed. It still takes about 17 kB in one piece, plus the handshake. That should fit in 39 kB
@@ -180,6 +185,26 @@ board. 8 kB is more than needed.
   has to pin one or a few root certificates in the image. If the server changes to another root, devices with
   only the old one can no longer update over the air. A hub with a stable root avoids that.
 - There is no hardware for AES or SHA of the kind ESP32 has. Expect a handshake of seconds.
+
+## Signed OTA
+
+Found while building it, 2026-12-25. None of it has run on a chip.
+
+- **`esp_ota_get_partition_description()` does not work for ESP8266.** It reads the description at the start of the image, where
+  ESP32 has it. Here it is at the start of the constants, some 430 kB into the image. The trailer therefore has the name and
+  version of its own.
+- **`app_elf_sha256` in that description is always zero**, because the SDK does not have esptool fill it in. Two images
+  cannot be told apart by it.
+- **The bootloader starts the other slot by itself** when the chosen one is damaged, and only looks at a checksum of one
+  byte. A refused image has to be made unbootable, not just left alone.
+- `esp_ota_begin()` erases everything at once. Sector by sector, as the data comes, needs no `esp_ota_*` call but
+  `esp_ota_set_boot_partition()`.
+- The CPU has no atomic read-modify-write instructions, and the SDK no replacement: `std::atomic` works for loading and
+  storing, and `exchange()` or `++` do not link.
+- mbedTLS 2.16 has all that ECDSA needs, and it was in the image already for WPA3. Checking a signature takes 1.9 kB of
+  stack and 4.6 kB of heap, and the whole update 3.4 kB of stack, measured on the emulated CPU with the settings of the
+  firmware. Nothing that came into the image with this uses `pthread_once()`; the cross reference in the link map lists no
+  user of it.
 
 ## What the port consists of
 
@@ -290,7 +315,8 @@ qemu-system-xtensa -M sim -cpu lx106 -m 8M -nographic -monitor none -semihosting
 
 - Anything on hardware: boot, WiFi, free heap, throughput, stability.
 - The servers on ESP8266's lwIP. They compile and link; their tests only ran on Linux.
-- A TLS connection: memory, time, and whether it works with the servers we would use.
+- A TLS connection. No longer needed, see above.
+- An update over the network: the download, writing to flash, changing slots, and going back.
 - Task stack sizes on the device, and how much the IRAM heap helps.
 - Drivers and their timing with WiFi on.
 - Which of the boards in use have 1 MB of flash. That decides how many can move at all.
