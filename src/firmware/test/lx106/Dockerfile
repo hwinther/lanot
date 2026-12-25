@@ -22,8 +22,9 @@ COPY src/firmware/boards boards
 COPY src/firmware/devices devices
 COPY src/firmware/tools tools
 COPY src/firmware/esp8266 esp8266
-# For sdkconfig.h, so that the SDK's cryptography is tested with the settings of the firmware
-RUN cd esp8266 && idf.py -DPROJECT_VER=v0.0.0 reconfigure
+# For sdkconfig.h, so that the SDK's cryptography is tested with the settings of the firmware. A build in the checkout is
+# copied along, and is for another path
+RUN cd esp8266 && rm -rf sdkconfig build* && idf.py -DPROJECT_VER=v0.0.0 reconfigure
 ENV SDKCONFIG_DIR=/firmware/esp8266/build/config
 COPY src/firmware/test test
 RUN bash test/lx106/run.sh
