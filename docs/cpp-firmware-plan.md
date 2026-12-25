@@ -366,8 +366,9 @@ enough. Anything central is built on top and is optional.
 
 **Discovery (hub)**
 - Done: manual add in the configuration, and a scan of given address ranges, off
-  by default, where each device waits for approval. See `src/hub/README.md`. Not
-  tried with real devices.
+  by default, where each device waits for approval. The page of the hub shows
+  what it found, with "Add" and "Forget". See `src/hub/README.md`. Not tried
+  with real devices.
 - Not done: optional self-registration from the device (hub address in device
   configuration), and broadcast/mDNS when the hub runs with host networking.
   The scan covers the same devices and also works from a container.
@@ -378,6 +379,8 @@ enough. Anything central is built on top and is optional.
   `version` and `uname`, and tells the device to fetch the right image.
 - The device fetches over TLS from GitHub or from a hub with a publicly issued
   certificate, using the ESP-IDF certificate bundle. No private CA needed.
+- Not built. `src/hub/README.md` has a proposal, with what differs for ESP8266
+  and what it needs from command authentication. To be decided.
 
 **USB page (no hub needed)**
 - Flash over USB from the browser with Web Serial, WiFi setup over USB, a

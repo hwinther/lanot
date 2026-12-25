@@ -76,8 +76,16 @@ async function request(url, options, viaHub, timeout = TIMEOUT_MS) {
   if (response.ok) throw new ApiError("failed", "The answer is not JSON");
   const message = typeof body?.message === "string" ? body.message : `The answer was status ${response.status}`;
   if (body?.error === "device_offline") throw new ApiError("offline", message);
-  throw new ApiError(response.status === 404 ? "missing" : "failed", message);
+  // The hub no longer passes anything on to the device. That is not a device that lacks something.
+  const missing = response.status === 404 && body?.error !== "unknown_device";
+  throw new ApiError(missing ? "missing" : "failed", message);
 }
+
+const post = (body) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 
 export class Device {
   #queue = new Queue();
@@ -105,23 +113,33 @@ export class Device {
     if (!isCommandUrl(url)) throw new ApiError("failed", "The device described a command with an invalid address");
     const query = encodeArgs(args); // checked here for the hub too, which encodes for itself
     if (this.viaHub) {
-      const options = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) };
-      return (await this.#queue.run(() => request(this.base + url, options, true, timeout), urgent)).value;
+      return (await this.#queue.run(() => request(this.base + url, post(args), true, timeout), urgent)).value;
     }
     return (await this.#get(url + (query === "" ? "" : `?${query}`), { urgent, timeout })).value;
   }
 }
 
-// The devices of the hub this page came from, or null when it came from a device, which answers 404.
+// The list of the hub this page came from, or null when it came from a device, which answers 404. `devices` are the added
+// ones, where `about` is what the hub tells of each. `found` are the ones that wait, or null without discovery.
 export async function hubDevices() {
   try {
-    const { devices } = await request("hub/v1/devices", {}, true);
+    const { devices, found = null } = await request("hub/v1/devices", {}, true);
     if (!Array.isArray(devices)) throw new ApiError("failed", "The hub sent a list this page does not understand");
-    return devices.map(({ id, name }) => {
-      return new Device({ id, name: name || id, base: `hub/v1/devices/${encodeURIComponent(id)}/`, viaHub: true });
-    });
+    return {
+      found,
+      devices: devices.map((about) => {
+        const { id, name } = about;
+        const base = `hub/v1/devices/${encodeURIComponent(id)}/`;
+        return Object.assign(new Device({ id, name: name || id, base, viaHub: true }), { about });
+      }),
+    };
   } catch (error) {
     if (error.kind === "missing") return null;
     throw error;
   }
+}
+
+// Changes something in the hub itself. `body` is an object with strings.
+export function hubPost(path, body) {
+  return request(`hub/v1/${path}`, post(body), true);
 }

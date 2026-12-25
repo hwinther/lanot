@@ -4,7 +4,9 @@
 //   node dev/server.mjs --setup                 the same in setup mode. The network "missing" is not there, passwords
 //                                               that start with "wrong" are refused, and anything else connects
 //   node dev/server.mjs --setup --no-scan       the same with firmware that cannot look for networks
-//   node dev/server.mjs --hub                   a hub with three devices: one has its setup network open, one is offline
+//   node dev/server.mjs --hub                   a hub with three devices: one has its setup network open, one is offline.
+//                                               Three more have been found, and can be added and forgotten
+//   node dev/server.mjs --hub --empty           a hub without devices and without discovery
 //   node dev/server.mjs --device http://host:8080   a real device or the simulator, read and controlled for real
 //
 // Listens on 127.0.0.1:5173 only; PORT changes the port.
@@ -112,11 +114,71 @@ class FakeDevice {
   }
 }
 
-const devices = new Map([
-  ["living-room", { name: "Living room", device: new FakeDevice("0.4.0/0.4.0") }],
-  ["greenhouse", { name: "Greenhouse", device: new FakeDevice("0.3.1/0.3.1", "opened") }],
-  ["garage", { name: "Garage", device: null }],
-]);
+// As the hub: `uname` is what a device says about itself, `approved` what someone added, null for one that waits.
+// Devices from the configuration have `source`.
+const ESP32 = "esp32 NodeTest v0.4.0 v6.1.1 nodemcu-32s ESP-IDF";
+const devices = new Map(
+  target === "--empty"
+    ? []
+    : [
+        ["living-room", { name: "Living room", source: "config", address: "192.0.2.10:8080", uname: ESP32 }],
+        [
+          "greenhouse",
+          { name: "Greenhouse", source: "config", address: "192.0.2.11:8080", uname: ESP32, setup: "opened" },
+        ],
+        ["garage", { name: "Garage", source: "config", address: "192.0.2.12:8080", uname: "", offline: true }],
+        ["d-192-0-2-20", { address: "192.0.2.20", uname: ESP32, approved: null }],
+        [
+          "d-192-0-2-21",
+          { address: "192.0.2.21", uname: ESP32.replace("nodemcu-32s", "<b>board</b>"), approved: null },
+        ],
+        [
+          "d-192-0-2-22",
+          {
+            address: "192.0.2.22",
+            uname: "esp8266 Greenhouse01 v0.4.0 v3.4 lolin-d1-mini ESP8266_RTOS_SDK",
+            approved: { device: "NodeTest", name: "Hallway" },
+          },
+        ],
+      ],
+);
+for (const entry of devices.values()) entry.device = entry.offline ? null : new FakeDevice("0.4.0/0.4.0", entry.setup);
+const kindOf = ({ uname }) => uname.split(" ")[1];
+const isAdded = (entry) => entry.source === "config" || entry.approved?.device === kindOf(entry);
+
+function hubList() {
+  const list = { devices: [], ...(target === "--empty" ? {} : { found: [] }) };
+  for (const [id, entry] of devices) {
+    const { source = "discovered", address, uname, approved, offline } = entry;
+    const [chip, device, version, , board] = uname.split(" ");
+    if (isAdded(entry)) {
+      const status = offline ? { status: "offline" } : { status: "online", lastSeen: new Date().toISOString() };
+      const name = entry.name ?? approved.name;
+      list.devices.push({ id, name, source, address, ...status, device, chip, board, version });
+    } else {
+      list.found.push({
+        id,
+        device,
+        address,
+        uname,
+        state: approved ? "changed" : "new",
+        approved: approved ?? undefined,
+      });
+    }
+  }
+  return list;
+}
+
+function changeHub(response, id, action, { device, name }) {
+  const entry = devices.get(id);
+  if (!entry || entry.source) return fail(response, 404, "not_found", "The hub has not found such a device");
+  if (action === "approve" && device !== kindOf(entry)) {
+    return fail(response, 409, "changed", "Another kind of device answers at this address now; look at the list again");
+  }
+  entry.approved = action === "approve" ? { device, name: name?.trim() || `${device} ${entry.address}` } : null;
+  send(response, 200, "{}");
+}
+
 const single = new FakeDevice("0.4.0/0.4.0", mode === "--setup" ? "new" : "");
 
 function send(response, status, body, type = "application/json") {
@@ -126,12 +188,16 @@ function send(response, status, body, type = "application/json") {
 const fail = (response, status, error, message) => send(response, status, JSON.stringify({ error, message }));
 
 async function hub(request, response, path) {
-  if (path === "hub/v1/devices") {
-    const list = [...devices].map(([id, { name }]) => ({ id, name }));
-    return send(response, 200, JSON.stringify({ devices: list }));
-  }
+  if (path === "hub/v1/devices") return send(response, 200, JSON.stringify(hubList()));
+  let text = "";
+  for await (const chunk of request) text += chunk;
+  const args = JSON.parse(text || "{}");
+  const [, found, action] = /^hub\/v1\/discovery\/([^/]+)\/(approve|forget)$/.exec(path) ?? [];
+  if (found && request.method === "POST") return changeHub(response, found, action, args);
   const [, id, rest] = /^hub\/v1\/devices\/([^/]+)\/(.+)$/.exec(path) ?? [];
-  if (!devices.has(id)) return fail(response, 404, "not_found", "No such device or path");
+  if (!devices.has(id) || !isAdded(devices.get(id))) {
+    return fail(response, 404, "unknown_device", "The hub does not have this device");
+  }
   const { device } = devices.get(id);
   if (device === null) {
     await new Promise((resolve) => setTimeout(resolve, 400));
@@ -139,9 +205,7 @@ async function hub(request, response, path) {
   }
   const command = rest.startsWith("api/");
   if (request.method !== (command ? "POST" : "GET")) return fail(response, 405, "method_not_allowed", "Wrong method");
-  let text = "";
-  for await (const chunk of request) text += chunk;
-  const body = device.answer(rest, new Map(Object.entries(JSON.parse(text || "{}"))));
+  const body = device.answer(rest, new Map(Object.entries(args)));
   if (body === null) return fail(response, 404, "not_found", "The device does not know this command");
   send(response, 200, body);
 }
