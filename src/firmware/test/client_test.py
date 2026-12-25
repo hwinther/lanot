@@ -29,6 +29,8 @@ warnings.simplefilter('ignore', SyntaxWarning)
 
 import client_proxy_generator  # noqa: E402
 from deploy.clients import localtestclient, nodetestclient  # noqa: E402
+from prometheus.misc import CommandRefused  # noqa: E402
+from prometheus.signing import sign_command  # noqa: E402
 
 DEVICE = '127.0.0.2'  # another address than the client, because both sides of UDP use port 9195
 VERSION = b'v1.20.0-12-gabcdef0/v1.20.0-12-gabcdef0'
@@ -250,8 +252,35 @@ def test_signed(program):
         check('with arguments', send(key, 'dsv', 'value=2024-01-02T03:04:05Z'), (0, '2024-1-2T03:04:05Z'))
         check('characters', send(key, 'sst', 'text=a & b=\u00e6%20+'), (0, 'a & b=\u00e6%20+'))
         check('reset', device.lines().count('reset'), 2)
+
+        # The generated clients
+        clients = (('udp', udp_client), ('tcp', tcp_client),
+                   ('http', lambda: localtestclient.LocalTestJsonRestClient(DEVICE)))
+        for kind, make_client in clients:
+            with quiet():
+                client = make_client()
+            client.set_device_key(key.read_text())
+            check(kind + ' reset', call(client, 'reset', {}), b'ok')
+            check(kind + ' clock', client.signed(b'dsv', value='2024-01-02T03:04:05Z'), b'2024-1-2T03:04:05Z')
+            client.set_device_key(wrong.read_text())
+            try:
+                check(kind + ' wrong key', call(client, 'reset', {}), 'CommandRefused')
+            except CommandRefused as error:
+                check(kind + ' wrong key', str(error), 'Refused: wrong signature')
+            client.socket.close()
+        check('reset by clients', device.lines().count('reset'), 5)
         check('die', send(key, 'die'), (0, 'ok'))
         check('exit code after die', device.process.wait(10), 0)
+
+
+def test_signing():
+    """The vectors in auth_test.cpp"""
+    def mac(command, number, **arguments):
+        return sign_command(bytes(range(32)), b'a0b1c2d3e4f5', command, arguments, number)['_mac']
+    check('reset', mac(b'reset', 1), '6288733fbbb9463ac1eb767958b9295643e7460cb6e1d390aed1f55e26c13b83')
+    check('os', mac('os', 2), '45b09574ffd948eb6a291b348f5958c65f8eb6c9f279f81bf2c12715d8c5844e')
+    check('wc', mac(b'wc', 3, ssid='My net & more', password='p\u00e4=ss'.encode()),
+          '482928e665ca373b7e39009f45565133fc5d74b0a649d1206fcbf0b1bac4fcd5')
 
 
 def test_optional(program):
@@ -366,6 +395,7 @@ if __name__ == '__main__':
     test_micropython()
     test_shipped(sys.argv[1])
     test_optional(sys.argv[1])
+    test_signing()
     test_signed(sys.argv[1])
     print('%d checks passed, %d failed' % (checks - failures, failures))
     sys.exit(1 if failures else 0)
