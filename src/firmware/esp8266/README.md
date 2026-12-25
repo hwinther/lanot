@@ -30,6 +30,9 @@ docker run --rm -v "$PWD:/lanot" -w /lanot/src/firmware/esp8266 \
 `idf.py -DLANOT_BOARD=lolin-d1-mini build` selects the other board profile. The two have the same pins, so either image works
 on both boards; only the name in `uname` differs. After changing `sdkconfig.defaults`, delete `sdkconfig` and `build`.
 
+The web UI is included when it has been built first, as [for the other chips](../README.md#the-web-ui). It adds
+about 1% of a slot and no RAM beyond some 100 bytes: it is sent from flash in pieces of 1 kB.
+
 ## Flashing
 
 `nodetest-esp8266.bin` is one file for offset 0. The flash mode (DIO, 40 MHz, 4 MB) is in the image, and `esptool`

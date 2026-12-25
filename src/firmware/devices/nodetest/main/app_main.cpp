@@ -12,6 +12,7 @@
 #include "nvs_flash.h"
 #include "prometheus/config.hpp"
 #include "prometheus/dispatcher.hpp"
+#include "prometheus/embedded_page.hpp"
 #include "prometheus/local_events.hpp"
 #include "prometheus/local_events_task.hpp"
 #include "prometheus/modules.hpp"
@@ -42,6 +43,13 @@ static void log_config_error(const char *what, const prometheus::ConfigError &er
     ESP_LOGE(TAG, "%s, line %u: %s", what, static_cast<unsigned>(error.line), error.message);
 }
 
+static prometheus::ServerOptions server_options()
+{
+    prometheus::ServerOptions options;
+    options.page = prometheus::embedded_page();
+    return options;
+}
+
 /* Tens of kilobytes, so there is one static instance. */
 struct Device {
     prometheus::IdfPlatform platform;
@@ -51,7 +59,7 @@ struct Device {
     prometheus::Node root{"NodeTest"}; /* the class name, which clients see in uname */
     prometheus::ModuleManager modules{root};
     prometheus::Dispatcher dispatcher{root, platform}; /* one for all servers and the console */
-    prometheus::NetworkServer server{dispatcher, root};
+    prometheus::NetworkServer server{dispatcher, root, server_options()};
     bool server_started = false; /* network task only */
 };
 

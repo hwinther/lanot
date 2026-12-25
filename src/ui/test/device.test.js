@@ -2,16 +2,18 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { Device } from "../src/api.js";
+import { Device, hubDevices } from "../src/api.js";
 
 const options = { skip: process.env.DEVICE_SIM ? false : "DEVICE_SIM is not set" };
 const base = "http://127.0.0.1:8080/";
+const dist = new URL("../dist", import.meta.url).pathname;
 let simulator;
 
 before(async () => {
   if (options.skip) return;
-  simulator = spawn(process.env.DEVICE_SIM, { stdio: "inherit" });
+  simulator = spawn(process.env.DEVICE_SIM, ["--page", `${dist}/index.html.gz`], { stdio: "inherit" });
   for (let attempt = 1; ; ++attempt) {
     try {
       return await new Device({ base }).info("version");
@@ -27,6 +29,24 @@ after(async () => {
   const exit = once(simulator, "exit");
   simulator.kill();
   await exit;
+});
+
+test("the device serves the page, once for each version of it", options, async () => {
+  const response = await fetch(base);
+  assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(await response.text(), readFileSync(`${dist}/index.html`, "utf8"));
+  const again = await fetch(base, { headers: { "If-None-Match": response.headers.get("etag") } });
+  assert.equal(again.status, 304);
+});
+
+test("a page from a device finds no hub", options, async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => realFetch(new URL(url, base), init); // as a browser does
+  try {
+    assert.equal(await hubDevices(), null);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test("text arrives at the device as it was written", options, async () => {
