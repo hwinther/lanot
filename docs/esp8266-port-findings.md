@@ -63,6 +63,11 @@ Settings the ESP8266 project needs:
 - **`CONFIG_NEWLIB_NANO_FORMAT=n`.** See below; the default gives wrong answers without any error.
 - `-u pthread_cond_init` when linking. The SDK's `pthread` component forces a misspelt symbol, and its own
   `nvs_flash` then fails to link.
+- **Our own guards for function-local statics**, `static_guards.cpp` in the platform component. `pthread_once()` in this
+  SDK never calls the function it is given, and libstdc++ makes the lock for `static Device device;` in a function with
+  it. Found on the first boot on a board: the image called `abort()` right after its first log lines, in a loop. The
+  build and the emulated CPU cannot show this, because neither runs the SDK's start-up. Nothing else in the image calls
+  `pthread_once()`; code that does, `std::call_once` for one, will fail in the same way.
 
 ### The default printf breaks the protocol
 
