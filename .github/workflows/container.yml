@@ -2,7 +2,8 @@ name: Publish hub
 
 # Releases lanot-hub (src/hub) when its own tag is pushed, `hub-v<version>`: the image ghcr.io/hwinther/lanot/hub, and then
 # src/hub/deploy rendered with that image as a signed OCI artifact, ghcr.io/hwinther/lanot/manifests, which Flux in
-# hwinther/proxmox pulls. How to release is in src/hub/deploy/README.md.
+# hwinther/proxmox pulls. When both are out, hub-release.yml creates the GitHub Release. How to release is in
+# src/hub/deploy/README.md.
 #
 # The firmware has the plain tags, v<version>, and release.yml. Neither kind of tag starts the other workflow.
 #
@@ -74,6 +75,8 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - name: Check the version of the image
         env:
@@ -90,6 +93,7 @@ jobs:
           persist-credentials: false
 
       - name: Render, validate, push and sign
+        id: push
         uses: hwinther/reusable-workflows/.github/actions/manifests@a06a4e2c50c67c1c7e8cef8985971b07d5b3479e # v2.54.0
         with:
           mode: push
@@ -97,3 +101,15 @@ jobs:
           tag: ${{ needs.version.outputs.version }}
           images: ghcr.io/hwinther/lanot/hub:${{ needs.version.outputs.version }}@${{ needs.container.outputs.image_digest }}
           renders_file: .github/manifest-renders.txt
+
+  # Last, so that a release never points to something that is not there. If only this fails, run the failed job again:
+  # nothing is published anew.
+  release:
+    needs: [container, manifests]
+    permissions:
+      contents: write
+    uses: $/.github/workflows/hub-release.yml
+    with:
+      tag: ${{ github.ref_name }}
+      image_digest: ${{ needs.container.outputs.image_digest }}
+      manifests_digest: ${{ needs.manifests.outputs.digest }}
