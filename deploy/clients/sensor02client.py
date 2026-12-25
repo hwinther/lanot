@@ -94,6 +94,8 @@ class Sensor02UdpClient(prometheus.misc.RemoteTemplate):
         self.buffers = dict()
         self.splitChars = b'\n'
         self.endChars = b'\r'
+        self.answer_size = 2050  # a datagram has to be read at once: 2048 is the most that a device answers, and \r\n
+        self.timeout = 2  # seconds. A DS18x20 takes 0.75, and twice that when another client has just asked as well
         
         self.dht11 = Sensor02UdpClientDht11(self.send, self.recv)
         self.register(dht11=self.dht11)
@@ -109,6 +111,7 @@ class Sensor02UdpClient(prometheus.misc.RemoteTemplate):
             args = b''
         else:
             args = prometheus.args_to_bytes(kwargs)
+        self.discard_late_answers()
         self.socket.sendto(data + self.endChars + args + self.splitChars, self.remote_addr)
 
     def try_recv(self, buffersize):
@@ -117,8 +120,15 @@ class Sensor02UdpClient(prometheus.misc.RemoteTemplate):
         except prometheus.psocket.socket_error:
             return None, None
 
-    def recv_once(self, buffersize=10):
-        data, addr = self.try_recv(buffersize)
+    def discard_late_answers(self):
+        """An answer that came after the timeout would be taken for the answer to the next command"""
+        while self.try_recv(self.answer_size)[0] is not None:
+            pass
+        self.buffers = dict()
+
+    def recv_once(self, buffersize=None):
+        """buffersize is not used, the rest of a datagram would be lost"""
+        data, addr = self.try_recv(self.answer_size)
         if data is None:
             return None
         if addr not in self.buffers:
@@ -129,21 +139,25 @@ class Sensor02UdpClient(prometheus.misc.RemoteTemplate):
             return None
         return bufferpacket.packet
 
-    def recv(self, buffersize=20):
-        return self.recv_timeout(buffersize, 0.5)
+    def recv(self, buffersize=None):
+        return self.recv_timeout(buffersize, self.timeout)
 
     def recv_timeout(self, buffersize, timeout):
         """
         :param buffersize: int
         :param timeout: float
-        :return: str
+        :return: bytes
         """
         timestamp = time.time()
-        while (time.time() - timestamp) < timeout:
+        data = None
+        while data is None:
+            remaining = timeout - (time.time() - timestamp)
+            if remaining <= 0:
+                break
+            self.socket.settimeout(remaining)
             data = self.recv_once(buffersize)
-            if data is not None:
-                return data
-        return None
+        self.socket.settimeout(0)
+        return data
 
 
 # endregion

@@ -176,4 +176,13 @@ The first also starts every `devices/*/*.conf` on every `boards/*.conf`, so a mi
 The last runs the tests of the core and the drivers on an emulated ESP8266 CPU.
 
 The first also runs the Python clients in `deploy/clients` and `test/clients` against the real servers with made-up devices,
-see `test/client_test.py`. `--target html5ui` does the same with `src/gui/html5ui` in a browser. It is not part of CI.
+and against the MicroPython servers on CPython, see `test/client_test.py`.
+`--target html5ui` does the same with `src/gui/html5ui` in a browser. It is not part of CI.
+
+The code in the clients that sends and receives comes from the templates in `src/core/client_proxy_generator.py`. After a
+change there, bring the clients up to date:
+
+```sh
+cd src/core
+PYTHONPATH=../../tools/micropython-mockup python3 client_proxy_generator.py refresh ../../deploy/clients/*client*.py
+```

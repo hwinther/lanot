@@ -115,6 +115,8 @@ class LocalTestUdpClient(prometheus.misc.RemoteTemplate):
         self.buffers = dict()
         self.splitChars = b'\n'
         self.endChars = b'\r'
+        self.answer_size = 2050  # a datagram has to be read at once: 2048 is the most that a device answers, and \r\n
+        self.timeout = 2  # seconds. A DS18x20 takes 0.75, and twice that when another client has just asked as well
         
         self.blue_led = LocalTestUdpClientBlueLed(self.send, self.recv)
         self.register(blue_led=self.blue_led)
@@ -132,6 +134,7 @@ class LocalTestUdpClient(prometheus.misc.RemoteTemplate):
             args = b''
         else:
             args = prometheus.args_to_bytes(kwargs)
+        self.discard_late_answers()
         self.socket.sendto(data + self.endChars + args + self.splitChars, self.remote_addr)
 
     def try_recv(self, buffersize):
@@ -140,8 +143,15 @@ class LocalTestUdpClient(prometheus.misc.RemoteTemplate):
         except prometheus.psocket.socket_error:
             return None, None
 
-    def recv_once(self, buffersize=10):
-        data, addr = self.try_recv(buffersize)
+    def discard_late_answers(self):
+        """An answer that came after the timeout would be taken for the answer to the next command"""
+        while self.try_recv(self.answer_size)[0] is not None:
+            pass
+        self.buffers = dict()
+
+    def recv_once(self, buffersize=None):
+        """buffersize is not used, the rest of a datagram would be lost"""
+        data, addr = self.try_recv(self.answer_size)
         if data is None:
             return None
         if addr not in self.buffers:
@@ -152,41 +162,45 @@ class LocalTestUdpClient(prometheus.misc.RemoteTemplate):
             return None
         return bufferpacket.packet
 
-    def recv(self, buffersize=20):
-        return self.recv_timeout(buffersize, 0.5)
+    def recv(self, buffersize=None):
+        return self.recv_timeout(buffersize, self.timeout)
 
     def recv_timeout(self, buffersize, timeout):
         """
         :param buffersize: int
         :param timeout: float
-        :return: str
+        :return: bytes
         """
         timestamp = time.time()
-        while (time.time() - timestamp) < timeout:
+        data = None
+        while data is None:
+            remaining = timeout - (time.time() - timestamp)
+            if remaining <= 0:
+                break
+            self.socket.settimeout(remaining)
             data = self.recv_once(buffersize)
-            if data is not None:
-                return data
-        return None
+        self.socket.settimeout(0)
+        return data
 
     @prometheus.Registry.register('LocalTestUdpClient', '1', str)
     def test1(self, **kwargs):
         self.send(b'1', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestUdpClient', '3', str)
     def test3(self, **kwargs):
         self.send(b'3', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestUdpClient', '2', str)
     def test2(self, **kwargs):
         self.send(b'2', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestUdpClient', '5', str)
     def test5(self, **kwargs):
         self.send(b'5', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestUdpClient', '4')
     def test4(self, **kwargs):
@@ -195,17 +209,17 @@ class LocalTestUdpClient(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('LocalTestUdpClient', '7', str)
     def test7(self, **kwargs):
         self.send(b'7', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestUdpClient', '6', str)
     def test6(self, **kwargs):
         self.send(b'6', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestUdpClient', '8', str)
     def test8(self, **kwargs):
         self.send(b'8', **kwargs)
-        return self.resolve_response(self.recv_timeout(20, 0.5))
+        return self.resolve_response(self.recv())
 
 # endregion
 
@@ -308,7 +322,7 @@ class LocalTestTcpClient(prometheus.misc.RemoteTemplate):
         self.bind_host = bind_host
         self.bind_port = bind_port
         self.remote_addr = (remote_host, remote_port)
-        self.buffers = dict()
+        self.received = b''
         self.split_chars = b'\n'
         self.end_chars = b'\r'
         
@@ -333,6 +347,13 @@ class LocalTestTcpClient(prometheus.misc.RemoteTemplate):
         logging.info('Connecting to %s' % repr(self.remote_addr))
         self.socket.connect(self.remote_addr)
 
+    def close_socket(self):
+        """The next command opens a new connection"""
+        self.received = b''
+        if self.socket is not None:
+            self.socket.close()
+            self.socket = None
+
     def send_once(self, data, args):
         self.socket.send(data + self.end_chars + args + self.split_chars)
 
@@ -346,6 +367,7 @@ class LocalTestTcpClient(prometheus.misc.RemoteTemplate):
         try:
             self.send_once(data, args)
         except prometheus.psocket.socket_error:
+            self.close_socket()
             self.create_socket()
             self.send_once(data, args)
 
@@ -355,37 +377,42 @@ class LocalTestTcpClient(prometheus.misc.RemoteTemplate):
         except prometheus.psocket.socket_error:
             return None, None
 
-    def recv(self, buffersize=10):
-        data, addr = self.try_recv(buffersize)
-        if data is None:
-            return None
-        if addr not in self.buffers:
-            self.buffers[addr] = prometheus.Buffer(split_chars=self.split_chars, end_chars=self.end_chars)
-        self.buffers[addr].parse(data)
-        bufferpacket = self.buffers[addr].pop()
-        if bufferpacket is None:
-            return None
-        return bufferpacket.packet
+    def recv(self, buffersize=None):
+        """
+        Reads to the end of the answer, however many pieces it comes in. buffersize is not used.
+        Without a whole answer the connection is closed, as the rest would be taken for the answer to the next command.
+        """
+        end = self.end_chars + self.split_chars
+        while self.received.find(end) == -1:
+            data = None
+            if self.socket is not None:
+                data, addr = self.try_recv(500)
+            if not data:
+                self.close_socket()
+                return None
+            self.received += data
+        answer, self.received = self.received.split(end, 1)
+        return answer
 
     @prometheus.Registry.register('LocalTestTcpClient', '1', str)
     def test1(self, **kwargs):
         self.send(b'1', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestTcpClient', '3', str)
     def test3(self, **kwargs):
         self.send(b'3', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestTcpClient', '2', str)
     def test2(self, **kwargs):
         self.send(b'2', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestTcpClient', '5', str)
     def test5(self, **kwargs):
         self.send(b'5', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestTcpClient', '4')
     def test4(self, **kwargs):
@@ -394,17 +421,17 @@ class LocalTestTcpClient(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('LocalTestTcpClient', '7', str)
     def test7(self, **kwargs):
         self.send(b'7', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestTcpClient', '6', str)
     def test6(self, **kwargs):
         self.send(b'6', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestTcpClient', '8', str)
     def test8(self, **kwargs):
         self.send(b'8', **kwargs)
-        return self.resolve_response(self.recv(50))
+        return self.resolve_response(self.recv())
 
 # endregion
 
@@ -549,35 +576,46 @@ class LocalTestJsonRestClient(prometheus.misc.RemoteTemplate):
         except prometheus.psocket.socket_error:
             return None, None
 
-    def recv(self, buffersize=200):
-        data, addr = self.try_recv(buffersize)
+    def is_complete(self, response):
+        if response.find(b'\r\n\r\n') == -1:
+            return False
+        head, body = response.split(b'\r\n\r\n', 1)
+        for line in head.lower().split(b'\r\n'):
+            if line.startswith(b'content-length:'):
+                return len(body) >= int(line.split(b':', 1)[1])
+        return False
+
+    def recv(self, buffersize=None):
+        """Reads until the device closes the connection, or has sent Content-Length bytes. buffersize is not used."""
+        response = b''
+        while not self.is_complete(response):
+            data, addr = self.try_recv(500)
+            if not data:
+                break
+            response += data
 
         self.socket.close()
-        if data is None:
+        if response.find(b'\r\n\r\n') == -1:
             return None
 
-        # print('data: %s' % (repr(data)))
-        head, body = data.split(b'\r\n\r\n', 1)
+        head, body = response.split(b'\r\n\r\n', 1)
         json_body = json.loads(body)
-        # print('json_body = %s' % repr(json_body))
         value = json_body['value']
-        # print('value = %s' % repr(value))
-        # print(prometheus.is_py2)
+
         if type(value) is str or (prometheus.is_py2 and type(value) is unicode):
             value = value.encode('utf-8')
-        # print('value = %s' % repr(value))
 
         return value
 
     @prometheus.Registry.register('LocalTestJsonRestClient', 'v', str)
     def value(self, **kwargs):
         self.send(b'api/blue_led/value', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', 'v', str)
     def value(self, **kwargs):
         self.send(b'api/digital0/value', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '1')
     def on(self, **kwargs):
@@ -586,17 +624,17 @@ class LocalTestJsonRestClient(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('LocalTestJsonRestClient', '2', str)
     def test2(self, **kwargs):
         self.send(b'api/test2', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', 'h', str)
     def humidity(self, **kwargs):
         self.send(b'api/dht11/humidity', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '8', str)
     def test8(self, **kwargs):
         self.send(b'api/test8', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', 'm')
     def measure(self, **kwargs):
@@ -605,17 +643,17 @@ class LocalTestJsonRestClient(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('LocalTestJsonRestClient', 't', str)
     def temperature(self, **kwargs):
         self.send(b'api/dht11/temperature', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '6', str)
     def test6(self, **kwargs):
         self.send(b'api/test6', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', 'r', str)
     def read(self, **kwargs):
         self.send(b'api/hygrometer/read', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '4')
     def test4(self, **kwargs):
@@ -624,7 +662,7 @@ class LocalTestJsonRestClient(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('LocalTestJsonRestClient', '5', str)
     def test5(self, **kwargs):
         self.send(b'api/test5', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '0')
     def off(self, **kwargs):
@@ -633,27 +671,27 @@ class LocalTestJsonRestClient(prometheus.misc.RemoteTemplate):
     @prometheus.Registry.register('LocalTestJsonRestClient', '7', str)
     def test7(self, **kwargs):
         self.send(b'api/test7', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '1', str)
     def test1(self, **kwargs):
         self.send(b'api/test1', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', 'v', str)
     def value(self, **kwargs):
         self.send(b'api/dht11/value', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '3', str)
     def test3(self, **kwargs):
         self.send(b'api/test3', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', 'v', str)
     def value(self, **kwargs):
         self.send(b'api/red_led/value', **kwargs)
-        return self.resolve_response(self.recv(200))
+        return self.resolve_response(self.recv())
 
     @prometheus.Registry.register('LocalTestJsonRestClient', '1')
     def on(self, **kwargs):

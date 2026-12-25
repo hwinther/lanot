@@ -174,7 +174,9 @@ after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
 - [ ] `test/clients/nodetest.py` against the board. Commands of devices that
       are not connected are missing from `cap`, so expect those calls to fail.
       The script has a fixed address in it. On simulated devices it works, see
-      `src/firmware/test/client_test.py` for what the clients cannot read.
+      `src/firmware/test/client_test.py`.
+- [ ] `NodeTestUdpClient(...).dsb.value()` with a DS18x20 connected gives the
+      temperature, and not `None` or the answer to another command.
 - [ ] `src/gui/html5ui/index.html` pointed at the board shows the nodes.
 
 ### 1.9 Drivers on a breadboard

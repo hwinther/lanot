@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Runs the existing Python clients, unchanged, against the C++ servers with the configuration of nodetest.
+"""Runs the generated Python clients against the C++ servers with the configuration of nodetest, and the MicroPython ones.
 
     python3 src/firmware/test/client_test.py <nodetest_sim>
 
 Uses test/clients/nodetest.py and both clients in deploy/clients/nodetestclient.py, on CPython with the mocks in
-tools/micropython-mockup. The devices are made up, see nodetest_sim.cpp. What the clients cannot do is written down here
-as well, so that a change shows.
+tools/micropython-mockup. The devices are made up, see nodetest_sim.cpp and micropython_sim.py. Also checks that the files
+in deploy/clients have the sending and receiving code of src/core/client_proxy_generator.py.
 """
 import contextlib
 import io
@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import warnings
 
@@ -25,7 +26,8 @@ for directory in ('src/core', 'tools/micropython-mockup', '.'):
 sys.dont_write_bytecode = True
 warnings.simplefilter('ignore', SyntaxWarning)
 
-from deploy.clients import nodetestclient  # noqa: E402
+import client_proxy_generator  # noqa: E402
+from deploy.clients import localtestclient, nodetestclient  # noqa: E402
 
 DEVICE = '127.0.0.2'  # another address than the client, because both sides of UDP use port 9195
 VERSION = b'v1.20.0-12-gabcdef0/v1.20.0-12-gabcdef0'
@@ -51,10 +53,12 @@ class Device(object):
         self.folder = tempfile.TemporaryDirectory()
         config = pathlib.Path(self.folder.name) / 'nodetest.conf'
         config.write_text(text)
+        self.start([program, address, str(FIRMWARE / 'boards/nodemcu-32s.conf'), str(config)])
+
+    def start(self, command):
         self.log = pathlib.Path(self.folder.name) / 'log'
         with self.log.open('w') as log:
-            self.process = subprocess.Popen(
-                [program, address, str(FIRMWARE / 'boards/nodemcu-32s.conf'), str(config)], stdout=log)
+            self.process = subprocess.Popen(command, stdout=log)
         self.wait_for('listening on')
 
     def lines(self):
@@ -75,6 +79,15 @@ class Device(object):
             self.process.kill()
         self.process.wait()
         self.folder.cleanup()
+
+
+class MicroPythonDevice(Device):
+    """micropython_sim.py"""
+
+    def __init__(self, address):
+        self.folder = tempfile.TemporaryDirectory()
+        self.start([sys.executable, '-u', str(FIRMWARE / 'test/micropython_sim.py'), address])
+        self.wait_for('(http/json)')
 
 
 def udp_client():
@@ -100,7 +113,7 @@ def call(client, path, arguments):
 
 
 def call_once(make_client, path, arguments):
-    """A new client for each call: after an answer that it could not read, a client is one answer behind."""
+    """A new client for each call."""
     with quiet():
         client = make_client()
     try:
@@ -139,16 +152,29 @@ OPTIONAL = [
     ('neopixel.set_pixel', {'pixel': '0', 'r': '20'}, None),
     ('neopixel.write', {}, None),
 ]
-# (command, answer over UDP, answer over TCP). The answers on the wire are those of the Python version, see golden/. The
-# client reads one piece of an answer and gives up when that is not all: 20 bytes over UDP and 10 over TCP, or 100 for
-# `cap`. Over UDP it also waits no longer than half a second.
-LIMITED = [
-    ('ads.read', b'100 200 300 26400', None),
-    ('ds1307.value', b'2018-9-28T18:33:35Z', None),
-    ('nano.infrain', b"b'1' b'23' b'3210'", None),
-    ('cap', None, None),
-    ('dsb.value', None, b'25.0625'),  # last: over UDP the answer comes later, and the next client would get it
+# Longer than what the clients once read in one piece, 20 bytes over UDP and 10 over TCP. The temperature takes 0.75 s. One
+# client for all of them, because the danger is to be one answer behind.
+LONG = [
+    ('ads.read', b'100 200 300 26400'),
+    ('ds1307.value', b'2018-9-28T18:33:35Z'),
+    ('nano.infrain', b"b'1' b'23' b'3210'"),
+    ('cap', None),  # see check_long
+    ('dsb.value', b'25.0625'),
+    ('adc1.read', b'1234'),
 ]
+
+
+def check_long(kind, make_client):
+    with quiet():
+        client = make_client()
+    for path, expected in LONG:
+        answer = call(client, path, {})
+        if path == 'cap':
+            check('%s cap, over 100 bytes with all of %s' % (kind, answer),
+                  len(answer or b'') > 100 and {b'ar', b'b0', b'sst', b'dv', b'sv'} <= set(answer.split()), True)
+        else:
+            check('%s %s' % (kind, path), answer, expected)
+    client.socket.close()
 
 
 def ask(command):
@@ -166,10 +192,12 @@ def test_shipped(program):
             for path, arguments, _expected in OPTIONAL:
                 if not path.startswith('max') or kind == 'udp':  # each takes 5 s over TCP
                     check('%s %s, turned off' % (kind, path), call_once(make_client, path, arguments), None)
-            for path, *expected in LIMITED:
-                check('%s %s' % (kind, path), call_once(make_client, path, {}), expected[kind == 'tcp'])
+            check_long(kind, make_client)
             call_once(make_client, 'reset', {})
-        # All of it is there, for a client that reads a whole line
+        # HTTP has the same commands under /cap and such. The answer comes with a head, so it is over 200 bytes
+        answer = call(localtestclient.LocalTestJsonRestClient(DEVICE), 'cap', {})
+        check('http cap', answer, ask(b'cap'))
+        # The same, for a client that reads a whole line
         check('ads', ask(b'adv'), b'100 200 300 26400')
         check('ds1307', ask(b'dsv'), b'2018-9-28T18:33:35Z')
         check('nano', ask(b'naii'), b"b'1' b'23' b'3210'")
@@ -223,7 +251,86 @@ def test_optional(program):
             'display: |eCO2 ppm 400| |TVOC ppb 7| |temp 25.08| |pres 100656| |alt 55  18:33:35| |23C 40%'), True)
 
 
+def test_micropython():
+    # A new server for each kind: without #34 the TCP server stops when a client disconnects
+    for kind, make_client in (('udp', udp_client), ('tcp', tcp_client)):
+        with MicroPythonDevice(DEVICE):
+            check_long('MicroPython ' + kind, make_client)
+    with MicroPythonDevice(DEVICE):
+        answer = call(localtestclient.LocalTestJsonRestClient(DEVICE), 'cap', {})
+        check('MicroPython http cap', answer is not None and len(answer) > 100, True)
+
+
+def test_pieces():
+    """Answers that TCP delivers in pieces, or not at all, and one over UDP that is late."""
+    def serve(listener, connections):
+        for pieces in connections:
+            connection = listener.accept()[0]
+            for piece in pieces:
+                if piece is None:
+                    connection.recv(100)
+                else:
+                    connection.sendall(piece)
+                    time.sleep(0.05)
+            connection.close()
+
+    def start(port, *connections):
+        listener = socket.create_server((DEVICE, port))
+        thread = threading.Thread(target=serve, args=(listener, connections))
+        thread.start()
+        return listener, thread
+
+    long_answer = b' '.join(b'command%d' % n for n in range(300))
+    listener, thread = start(
+        9195,
+        [None, b'100 200', b' 300 26400\r', b'\n', None, long_answer[:1000], long_answer[1000:] + b'\r\n', None, b'half'],
+        [None, b'1234\r\n'])
+    client = tcp_client()
+    check('in pieces', call(client, 'ads.read', {}), b'100 200 300 26400')
+    check('long and in pieces', call(client, 'cap', {}), long_answer)
+    check('half an answer', call(client, 'ads.read', {}), None)
+    check('after half an answer', call(client, 'adc1.read', {}), b'1234')
+    client.close_socket()
+    thread.join()
+    listener.close()
+
+    listener, thread = start(8080, [None, b'HTTP/1.1 200 OK\r\nContent-Le', b'ngth: 14\r\n\r\n', b'{"value"', b': "a"}'],
+                             [None, b'HTTP/1.1 404 Not found\r\n'])
+    client = localtestclient.LocalTestJsonRestClient(DEVICE)
+    check('http in pieces', call(client, 'version', {}), b'a')
+    check('http without a complete head', call(client, 'version', {}), None)
+    thread.join()
+    listener.close()
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as device:
+        device.bind((DEVICE, 9195))
+        with quiet():
+            client = udp_client()
+        client.timeout = 0.1
+        check('no answer', call(client, 'dsb.value', {}), None)
+        device.sendto(b'25.0625\r\n', ('127.0.0.1', 9195))  # late
+        time.sleep(0.1)
+        device.sendto(b'9999\r\n', ('127.0.0.1', 9195))
+        with quiet():
+            client.send(b'ar')
+        device.sendto(b'1234\r\n', ('127.0.0.1', 9195))
+        check('after a late answer', client.recv(), b'1234')
+        client.socket.close()
+
+
+def test_generated():
+    paths = sorted((REPO / 'deploy/clients').glob('*client*.py'))
+    check('generated clients', len(paths), 13)
+    for path in paths:
+        source = path.read_text()
+        check('%s, after `client_proxy_generator.py refresh`, unchanged' % path.name,
+              client_proxy_generator.refresh_client(source) == source, True)
+
+
 if __name__ == '__main__':
+    test_generated()
+    test_pieces()
+    test_micropython()
     test_shipped(sys.argv[1])
     test_optional(sys.argv[1])
     print('%d checks passed, %d failed' % (checks - failures, failures))
