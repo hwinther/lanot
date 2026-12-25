@@ -1,0 +1,12 @@
+# Partition table for ESP32-C6 with 4 MB flash. It cannot be changed safely over OTA, so changing it means reflashing
+# over USB.
+#
+# Like partitions.csv, but without the modules partition: this chip only gets built-in modules, so the two app slots
+# share the space instead. Everything up to and including the start of ota_0 is the same.
+#
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x11000,  0xC000
+otadata,  data, ota,      0x1D000,  0x2000
+nvs_keys, data, nvs_keys, 0x1F000,  0x1000
+ota_0,    app,  ota_0,    0x20000,  0x1F0000
+ota_1,    app,  ota_1,    0x210000, 0x1F0000

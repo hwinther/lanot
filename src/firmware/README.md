@@ -7,7 +7,7 @@ with 4 MB of flash, which shares the components. The plan and the decisions behi
 | Path | Content |
 |---|---|
 | `components/` | Shared components. ESP-IDF picks up every component placed here. |
-| `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs |
+| `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs. Files with `esp32c6` in the name are for that chip only |
 | `esp8266/` | The project for ESP8266: build, flash, limits and what is missing, see [esp8266/README.md](esp8266/README.md) |
 | `test/` | Host tests, see [Tests](#tests) |
 | `tools/` | `ota_image.py`, which packs and signs images for updates |
@@ -29,6 +29,23 @@ docker run --rm -v "$PWD:/lanot" -w /lanot/src/firmware \
 `-DLANOT_DEVICE=<name>` selects another device than `nodetest`, and `-DLANOT_BOARD=<name>` another board profile than
 the default one of the chip. After changing `sdkconfig.defaults`, delete the build folder: ESP-IDF only applies the
 defaults when `sdkconfig` does not exist yet.
+
+### Flash layout
+
+For 4 MB of flash. The table cannot be changed safely over OTA, only by reflashing over USB.
+
+| Partition | `esp32`, `esp32s31` | `esp32c6` |
+|---|---|---|
+| Partition table | `0x10000` | `0x10000` |
+| `nvs` | `0x11000`, 48 KiB | `0x11000`, 48 KiB |
+| `otadata` | `0x1D000`, 8 KiB | `0x1D000`, 8 KiB |
+| `nvs_keys` | `0x1F000`, 4 KiB | `0x1F000`, 4 KiB |
+| `ota_0` | `0x20000`, 1536 KiB | `0x20000`, 1984 KiB |
+| `ota_1` | `0x1A0000`, 1536 KiB | `0x210000`, 1984 KiB |
+| `modules` | `0x320000`, 896 KiB | none |
+
+`modules` is reserved for modules loaded at runtime, which ESP32-C6 does not get. The boot log tells which slot is running
+and where `modules` is. It has an error line if `modules` is missing, or if an ESP32-C6 has one.
 
 ### The web UI
 

@@ -31,7 +31,7 @@ C/C++ version is at the same level.
 | Protocol | Compatible with today's commands and URLs, minus the unsafe admin commands. |
 | First scope | Core framework plus the `nodetest` device. Other devices follow. |
 | Chip tiers | ESP32-C6 for battery-powered nodes. ESP32-S31 for mains-powered nodes (display, console, module loading). Classic ESP32 (NodeMCU-32S) as a development target for the boards already on hand; no new purchases of it. |
-| Module loading | Built-in modules everywhere. Runtime loading on classic ESP32 and ESP32-S31. ESP32-C6 gets built-in modules and full OTA only, because loading there requires turning off the PMP IDRAM split. |
+| Module loading | Built-in modules everywhere. Runtime loading on classic ESP32 and ESP32-S31. ESP32-C6 gets built-in modules and full OTA only, because loading there requires turning off the PMP IDRAM split. Its partition table has no module partition; the OTA slots share the space. |
 | ESP8266 | A C/C++ port for boards with 4 MB flash has started as a separate track (D); boards with 1 MB stay on MicroPython. See the [findings](esp8266-port-findings.md). |
 | ADC range | 0 to 4095 on every chip. ESP8266 measures 10 bits, which are scaled up: steps of about 4, no extra resolution. MicroPython answers 0 to 1024 there, so clients see larger values after a board is moved over. |
 | MicroPython | The fork is updated to v1.29.0 and its build image to ESP-IDF v5.5.2 (the version that release recommends). It keeps its own build image; released MicroPython does not support ESP-IDF 6 yet. |
@@ -80,7 +80,7 @@ src/firmware/
     prometheus_local_events/  sensor values on the display
     prometheus_ota/      OTA over TLS, image format with signatures, keeping or giving up a new image
   boards/                board profiles (logical pin names to GPIOs)
-  devices/nodetest/      main/, sdkconfig.defaults, partitions.csv
+  devices/nodetest/      main/, sdkconfig.defaults, partitions.csv; ESP32-C6 has its own table
   test/                  host tests of the core, the servers and the configuration files
 ```
 
@@ -145,7 +145,7 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - ESP-IDF project with CI targets `esp32`, `esp32c6` and `esp32s31`.
 - Partition table with two OTA slots, NVS, and a module/data partition. The
   module partition is reserved from the first build because the partition table
-  cannot be changed safely over OTA.
+  cannot be changed safely over OTA. ESP32-C6 has a table without it.
 - Confirmed: `esp32s31` is a full target in v6.1.1. `elf_loader` 2.1.0
   declares all three targets and this ESP-IDF version (not compiled yet).
   `esp-pqc` does not list ESP32-S31.
@@ -437,7 +437,8 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 - When to start signing releases, and with which key.
 - Pin map for the first breadboard setup (needed in phase 6).
 - Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules
-  (LittleFS), 48 KiB NVS, partition table at `0x10000`. To be confirmed
+  (LittleFS), 48 KiB NVS, partition table at `0x10000`. ESP32-C6 has two
+  1984 KiB OTA slots and no modules partition. To be confirmed
   before the first device is flashed, since the table cannot change over OTA.
 - The `nodetest` board profiles for ESP32-C6 and ESP32-S31 are placeholders. On
   ESP32-S31 the ADC input range ends at 2 V, not 3.3 V, which the PCB track has
@@ -469,8 +470,8 @@ Verified on 2026-12-24:
   framework for three node trees (host tests), and builds as an ESP-IDF
   component for `esp32` and `esp32c6`.
 - `nodetest` with WiFi, the servers, the drivers and OTA builds for all three
-  chips and uses 63% (`esp32`), 69% (`esp32s31`) and 74% (`esp32c6`) of an OTA
-  slot. In QEMU, an `esp32` image updates itself over HTTPS, refuses images it
+  chips and uses 64% (`esp32`), 70% (`esp32s31`) and 58% (`esp32c6`, which has
+  larger slots) of an OTA slot. In QEMU, an `esp32` image updates itself over HTTPS, refuses images it
   should not install, and survives a power cut during the download. With
   a stand-in for the WiFi driver, the servers answer over lwIP and the
   bootloader rolls back an image that was not confirmed.
