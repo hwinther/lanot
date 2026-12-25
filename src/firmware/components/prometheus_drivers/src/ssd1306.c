@@ -17,6 +17,7 @@ typedef struct {
     lanot_i2c_t i2c; /* first, for driver_i2c_check */
     int width;
     int height;
+    bool lost; /* the last transfer failed, so the display may have lost its settings with its power */
     /* The control byte and then the pixels, so that they go out in one transfer. One byte is a column of 8 pixels. */
     uint8_t frame[];
 } ssd1306_t;
@@ -49,7 +50,7 @@ static lanot_err_t init_display(const ssd1306_t *display) {
     return lanot_i2c_write(&display->i2c, commands, sizeof commands);
 }
 
-static lanot_err_t show(const ssd1306_t *display) {
+static lanot_err_t transfer(const ssd1306_t *display) {
     /* narrow displays use the columns in the middle */
     const uint8_t first = (uint8_t)((128 - display->width) / 2);
     const uint8_t window[] = {
@@ -61,14 +62,36 @@ static lanot_err_t show(const ssd1306_t *display) {
                : err;
 }
 
+static lanot_err_t show(ssd1306_t *display) {
+    lanot_err_t err = display->lost ? init_display(display) : LANOT_OK;
+    if (err == LANOT_OK) {
+        err = transfer(display);
+    }
+    display->lost = err != LANOT_OK;
+    return err;
+}
+
 static void set_pixel(void *ctx, int x, int y) {
     ssd1306_t *display = (ssd1306_t *)ctx;
     display->frame[1 + y / 8 * display->width + x] |= (uint8_t)(1u << (y % 8));
 }
 
-static lanot_err_t write_text(ssd1306_t *display, const char *text, int32_t x, int32_t y) {
+static void clear(ssd1306_t *display) {
     memset(display->frame + 1, 0, frame_size(display->width, display->height) - 1);
+}
+
+static lanot_err_t write_text(ssd1306_t *display, const char *text, int32_t x, int32_t y) {
+    clear(display);
     driver_draw_text(text, x, y, display->width, display->height, set_pixel, display);
+    return show(display);
+}
+
+lanot_err_t lanot_ssd1306_draw(lanot_node_t *node, const lanot_text_t *texts, size_t count) {
+    ssd1306_t *display = (ssd1306_t *)lanot_node_ctx(node);
+    clear(display);
+    for (size_t i = 0; i < count; ++i) {
+        driver_draw_text(texts[i].text, texts[i].x, texts[i].y, display->width, display->height, set_pixel, display);
+    }
     return show(display);
 }
 

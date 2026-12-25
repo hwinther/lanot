@@ -13,5 +13,6 @@ RUN apt-get update \
 WORKDIR /firmware
 COPY src/firmware/components/prometheus_core components/prometheus_core
 COPY src/firmware/components/prometheus_drivers components/prometheus_drivers
+COPY src/firmware/components/prometheus_local_events components/prometheus_local_events
 COPY src/firmware/test test
 RUN bash test/lx106/run.sh

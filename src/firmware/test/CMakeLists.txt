@@ -13,6 +13,7 @@ endif()
 add_subdirectory(../components/prometheus_core prometheus_core)
 add_subdirectory(../components/prometheus_server prometheus_server)
 add_subdirectory(../components/prometheus_drivers prometheus_drivers)
+add_subdirectory(../components/prometheus_local_events prometheus_local_events)
 find_package(Threads REQUIRED)
 enable_testing()
 
@@ -56,7 +57,7 @@ set(net ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_net)
 set(ota ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_ota)
 add_executable(config_test config_test.cpp ${net}/src/net_commands.c ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
 target_include_directories(config_test PRIVATE ${net}/include ${ota}/include)
-target_link_libraries(config_test PRIVATE prometheus_core prometheus_drivers)
+target_link_libraries(config_test PRIVATE prometheus_core prometheus_drivers prometheus_local_events)
 add_test(NAME config COMMAND config_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 add_executable(image_check_test image_check_test.cpp ${ota}/src/image_check.cpp)
@@ -80,3 +81,12 @@ add_test(NAME image_trailer COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/image_trailer_te
 
 # A loop that hangs should fail, not stop the build
 set_tests_properties(server sockets_localtest sockets_nodetest sockets_quirks sockets_server PROPERTIES TIMEOUT 120)
+
+add_executable(local_events_test local_events_test.cpp)
+target_link_libraries(local_events_test PRIVATE prometheus_local_events)
+add_test(NAME local_events COMMAND local_events_test)
+
+# The clients in deploy/clients against the real servers, see client_test.py
+add_executable(nodetest_sim nodetest_sim.cpp ${net}/src/net_commands.c ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
+target_include_directories(nodetest_sim PRIVATE ${net}/include ${ota}/include)
+target_link_libraries(nodetest_sim PRIVATE prometheus_server prometheus_local_events Threads::Threads)

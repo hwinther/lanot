@@ -1,0 +1,81 @@
+// Shows the sensor values on the display now and then: LocalEvents in the Python version.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "lanot/lanot_core.h"
+#include "prometheus/node.hpp"
+#include "prometheus/platform.hpp"
+
+namespace prometheus {
+
+// Registers the module "LocalEvents". It adds no node, so clients do not see it; it only takes the options of its section
+// in the configuration. Call it before the configuration is loaded.
+lanot_err_t register_local_events();
+// Milliseconds between two updates, from the configuration that was loaded. 0 when it has no such section, or one that
+// is turned off or wrong.
+uint32_t local_events_interval();
+
+// The work, cut into steps that take the core lock for one device at a time. Commands from clients run between them.
+class LocalEvents {
+ public:
+  LocalEvents(Platform& platform, Node& root, uint32_t interval_ms)
+      : platform_(platform), root_(root), interval_ms_(interval_ms) {}
+  LocalEvents(const LocalEvents&) = delete;
+  LocalEvents& operator=(const LocalEvents&) = delete;
+
+  // Does the next step and returns how many milliseconds to wait before the one after it. Never 0, so that a waiting
+  // task gets the lock. Call it without the lock, always from the same task.
+  uint32_t step();
+
+ private:
+  // In this order. A step for a device that is not connected does nothing.
+  enum class Step : uint8_t { kWait, kStartThermometer, kGas, kPressure, kClock, kHumidity, kThermometer, kShow };
+  enum class Result : uint8_t { kMissing, kFailed, kOk };
+
+  static constexpr size_t kMaxLine = 17;  // what fits on a display of 128 pixels, and the terminating zero
+  struct Line {
+    int16_t x;
+    int16_t y;
+    char text[kMaxLine];
+  };
+  static constexpr size_t kMaxLines = 8;
+
+  uint32_t wait();
+  uint32_t start_thermometer();
+  uint32_t gas();
+  uint32_t pressure();
+  uint32_t clock();
+  uint32_t humidity();
+  uint32_t thermometer();
+  uint32_t show();
+
+  uint32_t next(Step step);
+  bool try_again(Result result, uint32_t* pause);
+  Node* find(const lanot_module_t& module) const;
+  Result ask(const char* class_name, const char* method);
+  void add(int x, int y, const char* label, const char* value, size_t length);
+  lanot_err_t draw(Node& display);
+
+  Platform& platform_;
+  Node& root_;
+  const uint32_t interval_ms_;
+
+  Step step_ = Step::kWait;
+  bool greeted_ = false;
+  bool tried_ = false;       // the device of this step has failed once
+  bool converting_ = false;
+  bool has_altitude_ = false;
+  bool display_failed_ = false;
+  uint32_t started_ = 0;     // when the last update began
+  uint32_t pause_ = 0;       // from then to the next one
+  uint32_t converted_ = 0;   // when the thermometers began to measure
+  uint32_t generation_ = 0;  // of the node tree at the last update
+
+  char answer_[64] = {};
+  Line lines_[kMaxLines] = {};
+  size_t count_ = 0;
+};
+
+}  // namespace prometheus

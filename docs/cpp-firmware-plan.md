@@ -77,6 +77,7 @@ src/firmware/
     prometheus_net/      WiFi STA/AP, provisioning, NVS configuration
     prometheus_server/   UDP 9195, TCP 9195, HTTP/JSON 8080
     prometheus_drivers/  one file per driver, written against a small bus interface
+    prometheus_local_events/  sensor values on the display
     prometheus_ota/      OTA over TLS, image format with signatures, keeping or giving up a new image
   boards/                board profiles (logical pin names to GPIOs)
   devices/nodetest/      main/, sdkconfig.defaults, partitions.csv
@@ -226,6 +227,14 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - `LocalEvents` ported as its own task that refreshes the display.
 - Verified against `test/clients/nodetest.py` and `html5ui` with no client
   changes.
+- Status: done on simulated devices, not on hardware. `LocalEvents` is in
+  `components/prometheus_local_events`. The clients run unchanged against the
+  real servers in `src/firmware/test/client_test.py` and `html5ui_test.py`.
+- What the generated Python clients cannot read is what they could not read
+  from the MicroPython version either: answers over 10 bytes on TCP, and a
+  DS18x20 on UDP, which takes longer than they wait. One difference: with
+  everything connected, `cap` is longer than the 100 bytes they read, because
+  of the new commands.
 
 **8. Release**
 - `release.yml` builds and publishes the C/C++ firmware next to the
@@ -449,6 +458,8 @@ Verified on 2026-12-24:
   should not install, and survives a power cut during the download. With
   a stand-in for the WiFi driver, the servers answer over lwIP and the
   bootloader rolls back an image that was not confirmed.
+- In the same QEMU setup, with fake devices, `LocalEvents` updates the display
+  while the servers answer.
 - MicroPython 1.29.0 builds for all boards with ESP-IDF 5.5.2; the ESP32
   build boots in QEMU as far as the radio init.
 - The core and servers build into an ESP8266 image with ESP8266_RTOS_SDK, and the core passes its host tests on an

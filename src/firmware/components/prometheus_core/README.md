@@ -16,6 +16,7 @@ and fixed buffers for everything that comes from the network (sizes in `limits.h
 | `prometheus/schema.hpp` | `schema`, `schemauri` and the extended schema |
 | `prometheus/config.hpp` | Device configuration and board profiles |
 | `prometheus/modules.hpp` | Registered modules, and starting the configured ones |
+| `prometheus/stats.hpp` | The text of `stats`; the platform has the numbers |
 | `prometheus/platform.hpp` | What the platform has to implement |
 
 `src/builtin_nodes.c` (Led, Digital, Adc) is written as a module and is the example to copy.

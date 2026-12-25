@@ -29,5 +29,5 @@ CONFIG_ESP8266_WIFI_ENABLE_WPA3_SAE=y
 # On by default. With a password, never join an open network under the same name
 # CONFIG_ESP8266_WIFI_CONNECT_OPEN_ROUTER_WHEN_PWD_IS_SET is not set
 
-# For `stats` on the console, which shows how much stack the tasks have left
+# For `stats`, which shows how much stack the tasks have left
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y

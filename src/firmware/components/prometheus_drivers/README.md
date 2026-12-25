@@ -28,6 +28,13 @@ A driver that gets no answer from its device returns `LANOT_ERR_NO_RESPONSE`, wh
 looks again. BMP280, HDC1080 and CCS811 are also asked who they are, because other devices use the same addresses.
 Nothing answers from NeoPixel and MAX7219, so they always start, and are off in `nodetest.conf`.
 
+## Used by the firmware itself
+
+`lanot/lanot_drivers.h` also has functions for [prometheus_local_events](../prometheus_local_events/README.md): several
+texts on the SSD1306 at once, and reading a DS18x20 in two halves, so that nobody has to wait while it measures.
+
+An SSD1306 that did not answer is set up again the next time something is written to it.
+
 ## Different from the MicroPython version
 
 - DHT: a wrong checksum counts as `timeout`, and the last good values stay. Python raises an exception, which gives no
