@@ -152,6 +152,29 @@ func TestArgumentsAreEncoded(t *testing.T) {
 	}
 }
 
+// The device checks signatures. The hub passes them on, and what the device says about them.
+func TestSignedCommands(t *testing.T) {
+	d := newDevice(t, answer(200, `{"value": "ok"}`))
+	h := start(t, config{}, d.Listener.Addr().String())
+	expect(t, do(h, "GET", base+"auth", ""), 200, "")
+	expect(t, do(h, "POST", base+"reset", `{"_n": "1", "_mac": "abc"}`), 200, "ok")
+	expect(t, do(h, "POST", base+"api/ota/start", `{"_n": "2", "_mac": "def"}`), 200, "ok")
+	if d.asked() != "GET /auth,GET /reset?_mac=abc&_n=1,GET /api/ota/start?_mac=def&_n=2" {
+		t.Error(d.asked())
+	}
+	for body, want := range map[string]string{
+		`{"value": "Refused: wrong signature"}`: `{"error":"refused","message":"Refused: wrong signature"}`,
+		"":                                      `{"error":"refused","message":"The device refused the command"}`,
+		`{"value": 1}`:                          `{"error":"refused","message":"The device refused the command"}`,
+	} {
+		d := newDevice(t, answer(403, body))
+		rec := do(start(t, config{}, d.Listener.Addr().String()), "POST", base+"reset", "{}")
+		if rec.Code != 403 || rec.Body.String() != want {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+}
+
 // None of these may reach the device.
 func TestRefused(t *testing.T) {
 	d := newDevice(t, answer(200, `{"value": null}`))
@@ -165,6 +188,11 @@ func TestRefused(t *testing.T) {
 		{"GET", base + "reset", "", 404, nil},
 		{"GET", base + "die", "", 404, nil},
 		{"GET", base + "schema", "", 404, nil},
+		{"POST", base + "die", "{}", 404, nil},
+		{"POST", base + "key", `{"value": "x"}`, 404, nil},
+		{"POST", base + "reset", "", 400, nil},
+		{"POST", base + "reset", "{}", 403, []string{"Sec-Fetch-Site", "cross-site"}},
+		{"POST", "/hub/v1/devices/b/reset", "{}", 404, nil},
 		{"GET", base + "api/led/on", "", 405, nil},
 		{"GET", "/hub/v1/devices/b/version", "", 404, nil},
 		{"GET", "/hub/v1/devices/192.0.2.9:80/version", "", 404, nil},

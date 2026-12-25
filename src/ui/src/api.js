@@ -5,8 +5,7 @@ import { keyOf, sign } from "./sign.js";
 
 const TIMEOUT_MS = 12000;
 
-// kind: "offline" (the device does not answer), "hub" (the hub does not), "missing" (404), "refused" (the device wants a
-// signature, or another one), "failed" (anything else)
+// kind: "offline" (the device does not answer), "hub" (the hub does not), "missing" (404), "failed" (anything else)
 export class ApiError extends Error {
   constructor(kind, message) {
     super(message);
@@ -80,9 +79,9 @@ async function request(url, options, viaHub, timeout = TIMEOUT_MS) {
   }
   if (response.ok && body !== null) return body;
   if (response.ok) throw new ApiError("failed", "The answer is not JSON");
-  // A device tells why it refuses a command, and the hub passes that on
-  if (response.status === 403 && typeof body?.value === "string") throw new ApiError("refused", body.value);
-  const message = typeof body?.message === "string" ? body.message : `The answer was status ${response.status}`;
+  // The hub has a message, and a device that refuses a command says why as its value
+  const text = body?.message ?? body?.value;
+  const message = typeof text === "string" ? text : `The answer was status ${response.status}`;
   if (body?.error === "device_offline") throw new ApiError("offline", message);
   // The hub no longer passes anything on to the device. That is not a device that lacks something.
   const missing = response.status === 404 && body?.error !== "unknown_device";

@@ -9,31 +9,27 @@ export function accessCard(device, monitor) {
   let auth = null;
   const about = h("p", { class: style.muted }, "…");
   const note = h("p", { role: "status", class: `${style.muted} empty:hidden` });
+  const button = (props, label) => h("button", { type: "button", class: style.plain, ...props }, label);
   const key = h("input", { class: style.input, autocomplete: "off", maxlength: "64" });
   const reveal = revealable(key, "key");
-  const label = h("span", { class: "mb-1 block" }, "Device key, 64 hexadecimal digits");
   const form = h(
     "form",
     { class: "space-y-3", hidden: true, onsubmit: save },
-    h("label", { class: "block text-sm" }, label, reveal.element),
+    h("label", { class: "block text-sm" }, h("span", { class: "mb-1 block" }, "Device key"), reveal.element),
     h("button", { class: style.primary }, "Save key"),
   );
-  const forget = h(
-    "button",
+  const remove = button(
     {
-      type: "button",
-      class: style.plain,
       hidden: true,
-      onclick() {
+      async onclick() {
         keepKey(auth.id);
-        note.textContent = "";
-        show();
+        note.textContent = "The key was removed from this browser";
+        await show();
         key.focus();
       },
     },
-    "Remove key from this browser",
+    "Remove key",
   );
-  const restart = h("button", { type: "button", class: style.plain, onclick: reset }, "Restart device");
 
   async function show() {
     try {
@@ -42,46 +38,45 @@ export function accessCard(device, monitor) {
       about.textContent = error.message;
       return;
     }
-    const has = keyOf(auth.id) !== undefined;
-    const first = auth.state === "nokey" && !device.viaHub && location.hostname === SETUP_HOST;
+    const { id, state } = auth;
+    const has = Boolean(keyOf(id));
+    const first = state === "nokey" && !device.viaHub && location.hostname === SETUP_HOST;
     about.textContent =
-      auth.state === "key"
+      state === "key"
         ? has
-          ? "This browser has the key and signs with it."
-          : "Restarting, updating and WiFi changes need the device key. It stays in this browser."
-        : auth.state === "nokey"
-          ? `The device has no key, so it cannot be restarted or updated from here. ${first ? "Give it one:" : "Set one on its serial console."}`
-          : "The device takes commands without a key.";
-    form.hidden = auth.state === "key" ? has : !first;
-    forget.hidden = auth.state !== "key" || !has;
+          ? "This browser signs commands with the key of the device."
+          : "Restarting, updating and WiFi changes need the key of the device. It stays in this browser."
+        : state === "nokey"
+          ? `Without a key the device refuses to be restarted, updated or changed.${first ? "" : " Set one on its serial console."}`
+          : "Commands need no key.";
+    form.hidden = state === "key" ? has : !first;
+    remove.hidden = !has;
   }
 
   async function save(event) {
     event.preventDefault();
     const text = key.value.trim();
     if (!isKey(text)) {
-      note.textContent = "A key has 64 digits, 0 to 9 and a to f";
+      note.textContent = "A key is 64 hexadecimal digits";
       return;
     }
     note.textContent = "";
-    if (auth.state === "nokey") {
-      try {
+    try {
+      if (auth.state === "nokey") {
         const answer = await device.call("key", { value: text }, { urgent: true });
         note.textContent = answer;
         if (answer !== "Key stored") return;
-      } catch (error) {
-        note.textContent = error.message;
-        return;
       }
+      keepKey(auth.id, text);
+      key.value = "";
+      reveal.hide();
+      show();
+    } catch (error) {
+      note.textContent = error.message;
     }
-    keepKey(auth.id, text);
-    key.value = "";
-    reveal.hide();
-    show();
   }
 
-  async function reset() {
-    note.textContent = "";
+  async function restart() {
     try {
       await monitor.command("reset", {}, "reset");
       note.textContent = "Restarting";
@@ -97,7 +92,7 @@ export function accessCard(device, monitor) {
     h("h2", { class: "font-semibold" }, "Access"),
     about,
     form,
-    h("div", { class: "flex flex-wrap gap-2" }, restart, forget),
+    h("div", { class: "flex flex-wrap gap-2" }, button({ onclick: restart }, "Restart device"), remove),
     note,
   );
 }

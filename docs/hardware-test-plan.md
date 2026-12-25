@@ -784,6 +784,9 @@ commands with `src/firmware/tools/send_command.py`.
 | Setup network opened with `setup` on a connected board: `wf` from the normal network is refused, and works from the setup network | [ ] | [ ] |
 | 1,000 wrong signatures in a row (a loop with `curl`): other commands still answer, a good one works at once, and the log has a line a minute at most | [ ] | [ ] |
 | `stats` after that: unused stack of the server task ______ (ESP8266: about 2,100 expected), lowest free memory ______ | [ ] | [ ] |
+| Page of the device: the card "Access" takes the key, "Restart device" works, and after "Remove key" it is refused with the reason | [ ] | [ ] |
+| The same through the hub | [ ] | [ ] |
+| A device without a key gets one from a phone on its setup network, on the card "Access" | [ ] | [ ] |
 | Writing a new image without `erase-flash` keeps the key and the number | [ ] | [ ] |
 
 ## What to report back

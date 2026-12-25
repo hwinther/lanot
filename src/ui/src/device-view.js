@@ -60,7 +60,8 @@ export function deviceView(device, back, openSetup = null) {
             else if (!notice.isConnected) setup.append(notice);
           });
         }
-        if (model.nodes.length === 0 && !model.signs) nodes.append(h("p", { class: style.muted }, "This device has no functions."));
+        if (model.nodes.length === 0 && !model.signs)
+          nodes.append(h("p", { class: style.muted }, "This device has no functions."));
       },
       info(name, value) {
         info[name] = value;
@@ -254,10 +255,11 @@ function switchRow(control, node, run, views) {
       "span",
       {
         class:
-          "flex h-8 w-16 items-center rounded-full bg-stone-300 p-1 transition-colors group-aria-checked:bg-teal-700 dark:bg-stone-700 dark:group-aria-checked:bg-teal-500",
+          "flex h-8 w-16 items-center rounded-full bg-stone-300 p-1 [transition:background-color_.15s] group-aria-checked:bg-teal-700 dark:bg-stone-700 dark:group-aria-checked:bg-teal-500",
       },
       h("span", {
-        class: "size-6 rounded-full bg-white shadow transition-transform group-aria-checked:translate-x-8",
+        class:
+          "size-6 rounded-full bg-white [box-shadow:0_1px_3px_#0000001a,0_1px_2px_-1px_#0000001a] [transition:translate_.15s] group-aria-checked:[translate:2rem]",
       }),
     ),
   );
