@@ -31,7 +31,8 @@ WiFi bring-up and provisioning, the successor of `src/core/prometheus/pnetwork.p
 - The password of the setup network is random (60 bits), made the first time that network opens, after the radio
   has started, since the random number generator gets its entropy from it. It is stored in NVS.
 - It is printed on the serial console every time the setup network opens. It is printed with `printf` and not
-  logged, so that a log handler cannot send it elsewhere. `lanot_net_setup_password()` is for a local display.
+  logged, so that a log handler cannot send it elsewhere. `lanot_net_setup_password()` is for a local display; `nodetest`
+  uses it for [the SSD1306](../prometheus_local_events/README.md#the-setup-network).
 - No command answers with a password, and none is logged.
 - NVS is not encrypted yet, so someone with the device in hand can read both passwords. That belongs to the release
   profile in [the firmware plan](../../../../docs/cpp-firmware-plan.md).

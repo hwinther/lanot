@@ -171,6 +171,8 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
 - AP password generated randomly at first boot and stored in NVS, shown on the
   display, the serial console or a label. Not derived from the MAC address:
   the firmware is published openly, so anything derivable from it is known.
+  The display is done for `nodetest`, on by default (`setup` under
+  `[LocalEvents events]`), and not tried on hardware.
 - AP/setup mode only opens at first boot or on a button press, and closes
   itself after a few minutes.
 - `connect ssid:password` kept, but only in AP mode. The serial console is the

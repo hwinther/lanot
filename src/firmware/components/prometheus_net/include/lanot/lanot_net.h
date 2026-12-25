@@ -24,6 +24,10 @@ extern "C" {
 #define LANOT_NET_HOSTNAME_SIZE 33
 #define LANOT_NET_IP_SIZE 16
 
+/* Of the device on its setup network, the default of both SDKs. `ip` in the status is the other address when it is also
+ * on another network. */
+#define LANOT_NET_SETUP_ADDRESS "192.168.4.1"
+
 #define LANOT_NET_SETUP_WINDOW_DEFAULT_S 300u
 #define LANOT_NET_SETUP_WINDOW_FOREVER UINT32_MAX
 
