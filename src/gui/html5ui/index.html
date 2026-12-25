@@ -51,6 +51,34 @@
                 success: updatePost
             });
         };
+        // Calls callback with the text as it has to be in the URL.
+        // Only the C/C++ firmware decodes %26 and such, and only that has /schema/v2. MicroPython devices take what is in the
+        // URL as it is: encoding for them would show %25 for a %, and there is no way to send them a & or #.
+        LanotHost.prototype.encodeArgument = function(text, callback) {
+            if (!/[%&#?]/.test(text)) {
+                // the browser encodes the rest where needed, such as spaces
+                callback(text);
+            }
+            else if (this.decodesArguments) {
+                callback(encodeURIComponent(text));
+            }
+            else {
+                $.ajax({
+                    url: this.baseUri + '/schema/v2',
+                    dataType: 'json',
+                    context: this,
+                    success: function () {
+                        this.decodesArguments = true;
+                        callback(encodeURIComponent(text));
+                    },
+                    error: function () {
+                        // asked again next time, as this may also be a bad connection
+                        console.log('Arguments are not encoded for ' + this.baseUri + ', so & and # end the text');
+                        callback(text);
+                    }
+                });
+            }
+        };
         function updatePost(data) {
             this.lanotHost = this.indexValue;
             //console.log('updatePost data: ' + data);
@@ -321,9 +349,16 @@
             var genericInput = $(this).data('genericinput');
             var requestArgs = genericInput.textBoxInput.val();
             var uri = genericInput.lanotHost.baseUri + '/' + $(this).data('uri');
-            if (requestArgs !== '') {
-                uri = genericInput.lanotHost.baseUri + '/' + $(this).data('uri') + '?text=' + requestArgs;
+            if (requestArgs === '') {
+                genericInputSend(genericInput, uri);
             }
+            else {
+                genericInput.lanotHost.encodeArgument(requestArgs, function (encoded) {
+                    genericInputSend(genericInput, uri + '?text=' + encoded);
+                });
+            }
+        }
+        function genericInputSend(genericInput, uri) {
             console.log(uri);
             $.ajax({
                 url: uri,
