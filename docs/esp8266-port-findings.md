@@ -147,6 +147,23 @@ Free heap with WiFi started, **estimated** from the configuration and not measur
 WiFi keys, driver state and packets in flight come on top. The unused 22 kB of IRAM is a second heap that the SDK
 can use; how much that helps was not measured.
 
+**Measured** on a NodeMCU (ESP-12E, 4 MB) on 2026-12-25, with the image of main at that time, in bytes of data memory:
+
+| When | Free | Lowest so far |
+|---|---|---|
+| Start of `app_main`, before WiFi | 64,616 | 64,616 |
+| Setup network open, no client | 21,160 | 21,160 |
+| Setup network open, after a scan and a phone joining | 24,968 | 20,256 |
+| Joined a network, setup network still open | 20,996 | 18,876 |
+| Joined, setup network closed | 23,060 | 18,876 |
+
+So about 23 kB is free in normal use, not 39 kB, and it has been below 19 kB. The largest free block was not measured.
+Closing the setup network gave back about 2 kB.
+
+Stack never used, in bytes, at the last of those points: `lanot_server` 2,496 of 6,144, `console` 1,480 of 4,096, `net`
+2,120, and of the SDK's own tasks `tiT` (lwIP) 392 and `sys_evt` 528, both of 2,048. The last two were too close and
+are 2,560 now, which takes 1 kB of the free memory.
+
 The deepest command through the core used 3.2 kB of stack in the emulator (a float over HTTP/JSON). The largest frame in
 the server adds 0.7 kB, and lwIP comes below that, so 6 kB for the server task looks right but has to be checked on a
 board. 8 kB is more than needed.
