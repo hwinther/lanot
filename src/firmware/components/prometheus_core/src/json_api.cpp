@@ -26,7 +26,7 @@ bool equals(const char* text, size_t length, const char* other) {
 
 }  // namespace
 
-HttpStatus JsonApi::handle(const char* target, size_t length, TextSink& sink) {
+HttpStatus JsonApi::handle(const char* target, size_t length, TextSink& sink, Origin origin) {
   const char* question = static_cast<const char*>(memchr(target, '?', length));
   const size_t path_length = question != nullptr ? static_cast<size_t>(question - target) : length;
   Args query;
@@ -60,9 +60,10 @@ HttpStatus JsonApi::handle(const char* target, size_t length, TextSink& sink) {
 
   // Anything else is tried as a command, so /cap and /bv work as well.
   Reply reply(sink, ReplyFormat::kJson, callback);
-  const DispatchResult result = is_url ? dispatcher_.handle(key, strlen(key), query, reply)
-                                       : dispatcher_.handle(target, path_length, query, reply);
+  const DispatchResult result = is_url ? dispatcher_.handle(key, strlen(key), query, reply, origin)
+                                       : dispatcher_.handle(target, path_length, query, reply, origin);
   if (result == DispatchResult::kIgnored || result == DispatchResult::kUnknown) return HttpStatus::kNotFound;
+  if (result == DispatchResult::kRefused) return HttpStatus::kForbidden;
   if (!reply.sent()) reply.none();
   return HttpStatus::kOk;
 }

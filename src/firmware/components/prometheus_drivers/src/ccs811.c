@@ -49,7 +49,7 @@ static lanot_err_t ccs811_value(lanot_node_t *node, const lanot_args_t *args, la
 }
 
 static const lanot_command_t ccs811_commands[] = {
-    {"value", "v", true, ccs811_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"value", "v", true, LANOT_OPEN, ccs811_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };
 

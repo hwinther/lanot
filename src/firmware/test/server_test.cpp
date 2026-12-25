@@ -36,9 +36,9 @@ lanot_err_t silent(lanot_node_t*, const lanot_args_t*, lanot_reply_t*) {
 }
 
 const lanot_command_t kRoot[] = {
-    {"echo", "e", true, echo, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
-    {"huge", "h", true, huge, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
-    {"silent", "s", false, silent, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr},
+    {"echo", "e", true, LANOT_OPEN, echo, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
+    {"huge", "h", true, LANOT_OPEN, huge, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr},
+    {"silent", "s", false, LANOT_OPEN, silent, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr},
     LANOT_COMMAND_END};
 
 struct Rig {
@@ -636,7 +636,7 @@ void test_schemas() {
 
   std::map<std::string, std::string> expected;
   StringSink extended;
-  write_extended_schema(rig.dispatcher.table(), rig.root, extended);
+  write_extended_schema(rig.dispatcher, extended);
   expected["schema/v2"] = extended.text;
   for (const std::string target : {"schema", "schemauri", "schema?callback=cb"}) {
     StringSink sink;
@@ -718,7 +718,7 @@ void test_interrupted_schema() {
     CHECK(!client.is_open());
     CHECK_EQ(count, 0);
     StringSink sink;
-    write_extended_schema(dispatcher.table(), root, sink);
+    write_extended_schema(dispatcher, sink);
     CHECK(length > 0 && length < sink.text.size());
     close(pair[1]);
   }
@@ -897,6 +897,8 @@ void test_run() {
   } own;
   Node root("Rig", kRoot);
   Dispatcher dispatcher(root, own);
+  FakeAuthStore no_key;
+  dispatcher.auth().begin(no_key, "a0b1c2d3e4f5", true);
   // run() opens the ports itself, so they have to be known before
   uint16_t port = 0;
   {
@@ -932,6 +934,44 @@ void test_run() {
     CHECK(result);
     CHECK(!server.started());
   }
+}
+
+uint32_t g_setup_client = 0;
+uint32_t g_setup_local = 0;
+int g_asked = 0;
+
+// Who may leave out the signature is decided per connection, and never for a datagram.
+void test_setup_clients() {
+  static const lanot_command_t kJoin[] = {
+      {"join", "j", true, LANOT_SIGNED_OR_SETUP, echo, LANOT_ACTION, LANOT_TYPE_STRING, nullptr, nullptr},
+      LANOT_COMMAND_END};
+  Node root("Rig", kJoin);
+  Dispatcher dispatcher(root, platform);
+  FakeAuthStore no_key;
+  dispatcher.auth().begin(no_key, "a0b1c2d3e4f5");
+  const std::string refused = "Refused: this device has no key yet";
+  for (const bool setup : {false, true}) {
+    ServerOptions options = loopback_options();
+    if (setup) {
+      options.is_setup_client = [](uint32_t client, uint32_t local) {
+        g_setup_client = client;
+        g_setup_local = local;
+        ++g_asked;
+        return true;
+      };
+    }
+    NetworkServer server(dispatcher, root, options);
+    CHECK(server.start());
+    TestClient udp(SOCK_DGRAM, server.udp_port());
+    TestClient tcp(SOCK_STREAM, server.tcp_port());
+    CHECK_STR(exchange(server, udp, "j\rx=1\n"), refused + "\r\n");
+    CHECK_EQ(g_asked, 0);
+    CHECK_STR(exchange(server, tcp, "j\rx=1\n"), setup ? "1\r\n" : refused + "\r\n");
+    CHECK_STR(http_result(http_get(server, "j?x=1")), setup ? "200 {\"value\": \"1\"}" : "403 {\"value\": \"" + refused + "\"}");
+  }
+  CHECK_EQ(g_asked, 2);
+  CHECK_EQ(g_setup_client, htonl(INADDR_LOOPBACK));
+  CHECK_EQ(g_setup_local, htonl(INADDR_LOOPBACK));
 }
 
 void test_out_of_sockets() {
@@ -1020,6 +1060,7 @@ int main() {
   test_no_page();
   test_lifecycle();
   test_run();
+  test_setup_clients();
   test_out_of_sockets();
   test_random_input();
   return check::report();

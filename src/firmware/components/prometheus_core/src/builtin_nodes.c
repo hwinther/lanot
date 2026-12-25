@@ -90,9 +90,9 @@ static const lanot_arg_t led_value_args[] = {
 };
 
 static const lanot_command_t led_commands[] = {
-    {"on", "1", false, led_on, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
-    {"off", "0", false, led_off, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
-    {"value", "v", true, led_value, LANOT_WRITE, LANOT_TYPE_BOOL, NULL, led_value_args},
+    {"on", "1", false, LANOT_OPEN, led_on, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
+    {"off", "0", false, LANOT_OPEN, led_off, LANOT_ACTION, LANOT_TYPE_NONE, NULL, NULL},
+    {"value", "v", true, LANOT_OPEN, led_value, LANOT_WRITE, LANOT_TYPE_BOOL, NULL, led_value_args},
     LANOT_COMMAND_END,
 };
 
@@ -133,7 +133,7 @@ static lanot_err_t digital_value(lanot_node_t *node, const lanot_args_t *args, l
 }
 
 static const lanot_command_t digital_commands[] = {
-    {"value", "v", true, digital_value, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
+    {"value", "v", true, LANOT_OPEN, digital_value, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
     LANOT_COMMAND_END,
 };
 
@@ -162,7 +162,7 @@ static lanot_err_t adc_read(lanot_node_t *node, const lanot_args_t *args, lanot_
 }
 
 static const lanot_command_t adc_commands[] = {
-    {"read", "r", true, adc_read, LANOT_READ, LANOT_TYPE_INT, NULL, NULL},
+    {"read", "r", true, LANOT_OPEN, adc_read, LANOT_READ, LANOT_TYPE_INT, NULL, NULL},
     LANOT_COMMAND_END,
 };
 

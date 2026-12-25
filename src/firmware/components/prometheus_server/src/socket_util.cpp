@@ -1,6 +1,8 @@
 #include "socket_util.hpp"
 
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <time.h>
 
 #include <cerrno>
@@ -31,13 +33,22 @@ bool would_block() {
   return false;
 }
 
-void run_frame(Dispatcher& dispatcher, const Frame& frame, BufferSink& sink) {
+Origin origin_of(int fd, uint32_t address, const ServerOptions& options) {
+  sockaddr_in local = {};
+  socklen_t length = sizeof local;
+  if (options.is_setup_client == nullptr || getsockname(fd, reinterpret_cast<sockaddr*>(&local), &length) != 0) {
+    return Origin::kNetwork;
+  }
+  return options.is_setup_client(address, local.sin_addr.s_addr) ? Origin::kSetup : Origin::kNetwork;
+}
+
+void run_frame(Dispatcher& dispatcher, const Frame& frame, BufferSink& sink, Origin origin) {
   Args args;
   // The Python version cannot decode these either, and stays silent. An unknown command is silent in any case.
   if (!valid_utf8(frame.args, frame.args_length)) return;
   if (!args.parse(frame.args, frame.args_length)) return;
   Reply reply(sink, ReplyFormat::kText);
-  dispatcher.handle(frame.command, frame.command_length, args, reply);
+  dispatcher.handle(frame.command, frame.command_length, args, reply, origin);
   if (sink.overflowed()) {
     // Half an answer would look like a whole one
     sink.clear();

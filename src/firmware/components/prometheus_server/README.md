@@ -47,7 +47,7 @@ decoding. MicroPython devices have no `/schema/v2` and do not decode.
 (`callback=`) works, because html5ui needs both. Any web page that is open on the network can therefore read
 and control the device. `ServerOptions::cross_origin = false` turns both off: no header, and a request with
 `callback` gets 403 without running. That does not stop a page from *sending* a GET without seeing the
-answer; only network separation or, later, signed commands do.
+answer; only network separation does, and for the commands that need one, [the signature](../../../../docs/command-authentication.md).
 
 ## The web UI
 
@@ -88,7 +88,8 @@ connections and four waiting are the six that a browser opens at once. They coun
 such as a hub, share them, and several hosts together, or someone who fakes the sender of datagrams, get past them. The
 rate is above what the MicroPython version could answer, so existing clients should not notice it.
 
-There is no password to guess, so there is no limit on wrong attempts. Starting an update has a limit of its own, see
+A command that needs a signature and has none, or a wrong one, gets `Refused:` and the reason, over HTTP with status 403. There
+is no limit on wrong attempts: a key cannot be guessed, and a limit would let anyone lock the owner out. Starting an update has a limit of its own, see
 [prometheus_ota](../prometheus_ota/README.md).
 
 The task of the servers is watched by the task watchdog: a single command that takes longer than

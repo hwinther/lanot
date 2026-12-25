@@ -7,9 +7,10 @@ What [prometheus_core](../prometheus_core/README.md) needs from the chip, on ESP
 | `prometheus_idf/platform.hpp` | `IdfPlatform`: `uname`, uptime, free memory, `reset`, logging and the core lock |
 | `prometheus_idf/hal.hpp` | `IdfHal`: GPIO, ADC, I2C, 1-Wire, pulses and pixels |
 | `prometheus_idf/console.hpp` | `SerialConsole`: commands from the default console |
+| `prometheus_idf/auth_store.hpp` | Keeps the [device key and the counter](../../../../docs/command-authentication.md) in NVS |
 | `prometheus_idf/stats.hpp` | The command `stats` |
 
-`console.cpp` and `stats.cpp` also build with ESP8266_RTOS_SDK, for the [ESP8266 project](../../esp8266/README.md). The rest does not.
+`auth_store.cpp`, `console.cpp` and `stats.cpp` also build with ESP8266_RTOS_SDK, for the [ESP8266 project](../../esp8266/README.md). The rest does not.
 
 ## Console
 
@@ -26,7 +27,8 @@ bv value=true
 Any other line is one command, spaces included, because that is what `connect ssid:password` looks like. Arguments
 are separated by `&`. A frame typed in its network form, `bv\rvalue=true\n`, does not work here: `\r` is Enter.
 
-Unlike the network servers, the console says so when a command is unknown.
+Unlike the network servers, the console says so when a command is unknown, and it runs every command without a signature:
+whoever is at the cable can also write other firmware.
 
 `ConsoleHooks` adds commands that only the console has, and tells which input is a password and shows as stars. The
 device connects them to [prometheus_net](../prometheus_net/README.md), so that WiFi can be set up at any time from here.

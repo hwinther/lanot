@@ -66,8 +66,13 @@ prefix = w
 The [web UI](../../../ui/README.md#wifi-setup) has a setup page made of these commands. Over HTTP, `connect` is a GET with the
 password in the address. The setup network is encrypted with its own password, and the firmware does not log addresses, but on any other network the password would be readable on the way.
 
-`connect`, `forget`, `scan` and `networks` only work while the setup network is open, because commands are not authenticated. The C
+`connect`, `forget`, `scan` and `networks` only work while the setup network is open. The first three also need a
+[signature](../../../../docs/command-authentication.md), except over TCP or HTTP from a client of the setup network itself: it had to
+know the password of that network. **Over UDP they always need one**, because the sender of a datagram can be made up. The C
 functions work at any time; they are for the console, a button or a display.
+
+`lanot_net_is_setup_client()` tells the servers who is on the setup network. It says no for everybody when the other network of
+the device has the same addresses, 192.168.4.x.
 
 `lanot_net_local_command()` runs `connect <ssid>:<password>`, `forget` and `setup` without that limit, for a serial
 console: whoever can type there can also read or replace the flash. `lanot_net_hides_input()` tells the console which

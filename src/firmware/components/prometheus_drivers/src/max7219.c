@@ -122,8 +122,8 @@ static const lanot_arg_t brightness_args[] = {
 };
 
 static const lanot_command_t max7219_commands[] = {
-    {"text", "t", true, max7219_text, LANOT_WRITE, LANOT_TYPE_STRING, NULL, text_args},
-    {"brightness", "b", true, max7219_brightness, LANOT_WRITE, LANOT_TYPE_INT, NULL, brightness_args},
+    {"text", "t", true, LANOT_OPEN, max7219_text, LANOT_WRITE, LANOT_TYPE_STRING, NULL, text_args},
+    {"brightness", "b", true, LANOT_OPEN, max7219_brightness, LANOT_WRITE, LANOT_TYPE_INT, NULL, brightness_args},
     LANOT_COMMAND_END,
 };
 

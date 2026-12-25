@@ -5,6 +5,7 @@
 //
 // Listens on ports 9195 and 8080 of the address, and prints what the display shows each time it changes.
 #include <arpa/inet.h>
+#include <signal.h>
 #include <time.h>
 
 #include <atomic>
@@ -50,6 +51,8 @@ class RealTimeHal final : public TimedHal {
  private:
   uint64_t owed_ = 0;
 };
+
+std::atomic<bool> g_set_key{false};
 
 class SimPlatform final : public Platform {
  public:
@@ -140,9 +143,24 @@ int main(int argc, char** argv) {
   if (modules.load(config, board) != LANOT_OK) return 1;
 
   static Dispatcher dispatcher(root, platform);
+  static FakeAuthStore store;
+  bool allow_unsigned = false;
+  if (config.get("allow_unsigned") != nullptr && !parse_bool(config.get("allow_unsigned"), &allow_unsigned)) return 1;
+  dispatcher.auth().begin(store, "a0b1c2d3e4f5", allow_unsigned);
   static NetworkServer server(dispatcher, root, options);
   platform.server = &server;
+  // Someone at the serial console sets the test key
+  signal(SIGUSR1, [](int) { g_set_key = true; });
 
+  std::thread console([] {
+    while (!platform.stopped) {
+      if (g_set_key.exchange(false)) {
+        FrameParser parser;
+        puts(send_datagram(dispatcher, parser, std::string("key ") + kTestKey + "\r\n", Origin::kConsole).c_str());
+      }
+      sleep_us(10000);
+    }
+  });
   std::thread events([] {
     if (local_events_interval() == 0) return;
     LocalEvents local_events(platform, root, local_events_interval());
@@ -161,5 +179,6 @@ int main(int argc, char** argv) {
   const bool ok = server.run();
   platform.stopped = true;
   events.join();
+  console.join();
   return ok ? 0 : 1;
 }

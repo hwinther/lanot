@@ -121,18 +121,18 @@ on GPIO, in `bit_bang.hpp`. "Interrupts off" includes those of the WiFi hardware
 
 | | Bytes |
 |---|---|
-| Static data memory | 25,616, or 25,640 with a public key. It was 25,060 without drivers and updates |
+| Static data memory | 25,752, or 25,776 with a public key. It was 25,060 without drivers, updates and signed commands |
 | Heap for the devices | 1,460 with all of them connected, 1 kB of it for the picture of the SSD1306 |
 | Stack of the task `events` | 3,072, and about 100 for the task |
-| **Expected free** | **about 16,900** with everything connected, of 22,040 before, and **12,000** at the lowest, of 17,212 |
+| **Expected free** | **about 16,800** with everything connected, of 22,040 before, and **11,900** at the lowest, of 17,212 |
 
 The last line is what was measured on a board with the first step, minus the lines above, so it has to be measured too. To get
 back about 3 kB, take `[LocalEvents events]` out of the configuration: then the task is not started. What an update needs on
 top is [below](#memory-during-an-update).
 
 Drivers run on the task that asks: `lanot_server` for the network, `console`, and `events` for the display. On the emulated CPU
-the deepest command of the drivers takes 2,484 bytes over HTTP, 260 more than the deepest without them, and 1,640 on the
-console, 184 more. The updates of the display take 1,952. The Hal, the sockets, the console and interrupts come on top. So
+the deepest command of the drivers takes 2,500 bytes over HTTP, 260 more than the deepest without them, and 1,656 on the
+console, 184 more. Checking a signature takes 2,496 in all, without what NVS needs when the counter is saved. The updates of the display take 1,952. The Hal, the sockets, the console and interrupts come on top. So
 about 2,100 of 6,144 should stay unused in `lanot_server`, 1,200 of 4,096 in `console`, and 800 of 3,072 in `events`.
 
 ## Updates over the network
@@ -234,21 +234,22 @@ Whoever can change what the device receives, or pretend to be the server or the 
 | Redirect | Refused |
 | Read the image | Possible. There are no secrets in it |
 
-And whoever can send commands, which are not authenticated:
+`ota` and `reset` need a [signature](../../../docs/command-authentication.md) with the key of the device. Whoever has that key, or
+anyone if the image was built with `allow_unsigned = true` and the device has no key, can still:
 
-- `ota` as often as once a minute: one short transfer and one signature check each time, or the whole file from a server that
-  cannot send a part. Nothing is written, and the servers keep running, unless there is a newer signed image.
-- `reset` three times within the first minute of a new image undoes the update, to the image before it. It can be started
-  again.
-- Someone who also controls the connection can offer the same good update again after that, and wear out the flash at one
-  round every few minutes. It takes a hundred thousand rounds, and the owner sees the device disappear long before.
+- send `ota` as often as once a minute: one short transfer and one signature check each time, or the whole file from a server
+  that cannot send a part. Nothing is written, and the servers keep running, unless there is a newer signed image.
+- send `reset` three times within the first minute of a new image, which undoes the update, to the image before it. It can be
+  started again.
+- if they also control the connection, offer the same good update again after that, and wear out the flash at one round every
+  few minutes. It takes a hundred thousand rounds, and the owner sees the device disappear long before.
 
 ### What it takes
 
 | | |
 |---|---|
 | Flash, for updates | 8,048 bytes without a key, 23,872 with one |
-| App image with the drivers and the web UI | 586,032 without a key, 602,000 with one, 61% of a slot |
+| App image with the drivers and the web UI | 594,560 without a key, 610,496 with one, 62% of a slot. Signed commands take 6,816 of it |
 | Static memory | About 400 bytes |
 | Stack of a whole update | 3,460 bytes, on the emulated CPU; the task has 5,120 |
 | Heap | About 4,640 bytes for a signature check, it differs a little per key and 1,552 for the update, plus the stack and one connection |
@@ -264,7 +265,7 @@ while it is open:
 
 | | Free |
 |---|---|
-| Before | 16,900 |
+| Before | 16,800 |
 | The signature is checked for the first time, with the servers running and the connection closed | **5,400** |
 | Downloading, the servers stopped | 17,100 |
 | The signature is checked again | 12,500 |

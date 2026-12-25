@@ -8,6 +8,67 @@
 
 namespace prometheus {
 
+namespace {
+
+struct SystemCommand {
+  const char* name;
+  lanot_auth_t auth;
+};
+
+// `die` and `reset` first: they can be turned off
+constexpr SystemCommand kSystemCommands[] = {{"die", LANOT_SIGNED}, {"reset", LANOT_SIGNED}, {"key", LANOT_LOCAL}};
+constexpr size_t kResetCommands = 2;
+constexpr size_t kSystemCommandCount = sizeof kSystemCommands / sizeof kSystemCommands[0];
+
+constexpr uint64_t kRefusalMessagePause = 60;
+
+// Whether the first word of `text` is `name`.
+bool first_word_is(const char* text, const char* name) {
+  const size_t length = strlen(name);
+  return strncmp(text, name, length) == 0 && (text[length] == '\0' || text[length] == ' ');
+}
+
+lanot_auth_t needed_auth(const lanot_command_t& command, const Args& args) {
+  if (command.auth != LANOT_SIGNED_ARGS) return static_cast<lanot_auth_t>(command.auth);
+  for (const lanot_arg_t* arg = command.args; arg != nullptr && arg->name != nullptr; ++arg) {
+    if (args.has(arg->name)) return LANOT_SIGNED;
+  }
+  return LANOT_OPEN;
+}
+
+}  // namespace
+
+const char* Dispatcher::other_command(size_t index, lanot_auth_t* auth) const {
+  if (!options_.reset_enabled) index += kResetCommands;
+  if (index < kSystemCommandCount) {
+    *auth = kSystemCommands[index].auth;
+    return kSystemCommands[index].name;
+  }
+  index -= kSystemCommandCount;
+  if (index >= g_core.custom_command_count) return nullptr;
+  *auth = g_core.custom_commands[index].auth;
+  return g_core.custom_commands[index].name;
+}
+
+bool Dispatcher::refused(const char* command, const Args& args, lanot_auth_t auth, Origin origin, Reply& reply) {
+  const char* reason = auth_.check(command, args, auth, origin);
+  if (reason == nullptr) return false;
+  char text[96];
+  snprintf(text, sizeof text, "Refused: %s", reason);
+  reply.string(text);
+  // Anyone can cause these, so they must not fill the log. Nor is there a limit on wrong attempts, which would let anyone
+  // lock the owner out: a key of 256 bits cannot be guessed, and an attempt costs less than most commands.
+  ++refusals_;
+  const uint64_t now = platform_.uptime_seconds();
+  if (now >= next_message_at_) {
+    snprintf(text, sizeof text, "refused %" PRIu32 " commands, the last one: %s", refusals_, reason);
+    platform_.log(LANOT_LOG_WARN, text);
+    refusals_ = 0;
+    next_message_at_ = now + kRefusalMessagePause;
+  }
+  return true;
+}
+
 const CommandTable& Dispatcher::table() {
   if (table_.stale()) {
     const lanot_err_t error = table_.rebuild(root_);
@@ -62,6 +123,10 @@ bool Dispatcher::builtin(const char* command, Reply& reply) {
     reply.string(text);
     return true;
   }
+  if (strcmp(command, "auth") == 0) {
+    auth_.describe(reply);
+    return true;
+  }
   return false;
 }
 
@@ -92,7 +157,8 @@ DispatchResult Dispatcher::run(const CommandEntry& entry, const Args& args, Repl
   return DispatchResult::kReplied;
 }
 
-DispatchResult Dispatcher::handle(const char* command, size_t length, const Args& args, Reply& reply) {
+DispatchResult Dispatcher::handle(const char* command, size_t length, const Args& args, Reply& reply,
+                                  Origin origin) {
   if (length == 0) return DispatchResult::kIgnored;
   if (length >= kMaxCommandLine || memchr(command, '\0', length) != nullptr) return DispatchResult::kUnknown;
   char text[kMaxCommandLine];
@@ -103,8 +169,21 @@ DispatchResult Dispatcher::handle(const char* command, size_t length, const Args
   if (builtin(text, reply)) return DispatchResult::kReplied;
 
   const CommandEntry* entry = table().find_key(text, length);
-  if (entry != nullptr) return run(*entry, args, reply);
+  if (entry != nullptr) {
+    if (refused(text, args, needed_auth(*entry->command, args), origin, reply)) return DispatchResult::kRefused;
+    return run(*entry, args, reply);
+  }
 
+  lanot_auth_t auth = LANOT_SIGNED;
+  const char* name = nullptr;
+  for (size_t i = 0; (name = other_command(i, &auth)) != nullptr && !first_word_is(text, name);) ++i;
+  if (name == nullptr) return DispatchResult::kUnknown;
+  if (refused(text, args, auth, origin, reply)) return DispatchResult::kRefused;
+
+  if (strcmp(name, "key") == 0) {
+    auth_.key_command(text[3] == ' ' ? text + 4 : args.string("value"), origin, reply);
+    return DispatchResult::kReplied;
+  }
   if (options_.reset_enabled) {
     if (strcmp(text, "die") == 0) {
       platform_.log(LANOT_LOG_WARN, "die command received");
@@ -120,12 +199,13 @@ DispatchResult Dispatcher::handle(const char* command, size_t length, const Args
     }
   }
 
+  // The same one whose lanot_auth_t was checked, also if two have this name
   for (size_t i = 0; i < g_core.custom_command_count; ++i) {
     const CustomCommand custom = g_core.custom_commands[i];
-    if (custom.handler(custom.ctx, text, &args, &reply)) {
-      reply.finish();
-      return reply.sent() ? DispatchResult::kReplied : DispatchResult::kNoReply;
-    }
+    if (custom.name != name) continue;
+    if (!custom.handler(custom.ctx, text, &args, &reply)) return DispatchResult::kUnknown;
+    reply.finish();
+    return reply.sent() ? DispatchResult::kReplied : DispatchResult::kNoReply;
   }
   return DispatchResult::kUnknown;
 }

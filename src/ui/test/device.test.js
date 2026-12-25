@@ -84,8 +84,9 @@ test("the device forgets its network only while the setup network is open", opti
   const device = new Device({ base });
   const { wifi } = buildModel(await device.schema());
   assert.equal(await device.call(wifi.setup_open), false);
-  assert.equal(await device.call(wifi.forget), "Only available in setup mode");
-  assert.equal(await device.call(wifi.scan), "Only available in setup mode");
+  // From outside the setup network these need a signature
+  await assert.rejects(device.call(wifi.forget), /403/);
+  await assert.rejects(device.call(wifi.scan), /403/);
   assert.equal(await device.call(wifi.networks), "Only available in setup mode");
   assert.notEqual(await device.call(wifi.ssid), "");
   await stop();
@@ -134,6 +135,6 @@ test("WiFi setup: a wrong password, then the right one", options, async () => {
   const right = await joinNetwork(device, wifi, { ssid: "Blåbær & co", password }, { tell });
   assert.deepEqual(right, { state: "connected", ssid: "Blåbær & co", address: "192.0.2.10" });
   assert.equal(await device.call(wifi.setup_open), false); // closing: only to read the address
-  assert.equal(await device.call(wifi.connect, { ssid: "x" }), "Only available in setup mode");
+  await assert.rejects(device.call(wifi.connect, { ssid: "x" }), /403/);
   if (simulator.exitCode === null) await once(simulator, "exit");
 });

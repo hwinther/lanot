@@ -90,6 +90,36 @@ class CopySink : public TextSink {
   size_t used = 0;
 };
 
+// The first number is saved, so that this is in the depth too. What NVS itself takes is not
+class SilentStore : public AuthStore {
+ public:
+  bool load(AuthRecord* record) override {
+    *record = {};
+    record->has_key = true;
+    return true;
+  }
+  bool save_key(const uint8_t*) override { return true; }
+  bool save_counter(uint32_t) override { return true; }
+};
+
+constexpr char kDevice[] = "a0b1c2d3e4f5";
+constexpr uint8_t kNoKey[kDeviceKeySize] = {};
+uint32_t number = 0;
+
+// Adds `_n` and `_mac` to the arguments. A new number that makes the device write every time
+void sign(char* arguments, size_t size, const char* command) {
+  number += Authenticator::kReserve;
+  size_t used = strlen(arguments);
+  used += static_cast<size_t>(snprintf(arguments + used, size - used, "%s_n=%u", used == 0 ? "" : "&",
+                                       static_cast<unsigned>(number)));
+  static Args args;
+  CHECK(args.parse(arguments, used));
+  uint8_t mac[HmacSha256::kSize];
+  sign_command(kNoKey, kDevice, command, args, mac);
+  used += static_cast<size_t>(snprintf(arguments + used, size - used, "&_mac="));
+  for (const uint8_t byte : mac) used += static_cast<size_t>(snprintf(arguments + used, size - used, "%02x", byte));
+}
+
 constexpr size_t kPainted = 12 * 1024;
 constexpr uint32_t kPaint = 0xa5c3a5c3;
 
@@ -167,6 +197,8 @@ int main() {
   CHECK_EQ(loaded, LANOT_OK);
 
   static Dispatcher dispatcher(root, platform);
+  static SilentStore store;
+  dispatcher.auth().begin(store, kDevice);
   JsonApi api(dispatcher);
   Deepest http;
   Deepest text;
@@ -176,20 +208,26 @@ int main() {
   CHECK(count > 25);
   for (size_t i = 0; i < count; ++i) {
     const CommandEntry& entry = dispatcher.table()[i];
-    char target[256];
-    char arguments[128] = "";
+    char target[512];
+    char arguments[256] = "";
     char plain[128] = "";
     const size_t length = entry.url(target, sizeof target);
     for (const lanot_arg_t* arg = entry.command->args; arg != nullptr && arg->name != nullptr; ++arg) {
       const size_t used = strlen(arguments);
-      snprintf(arguments + used, sizeof arguments - used, "%c%s=%s", used == 0 ? '?' : '&', arg->name, sample(arg->type));
+      snprintf(arguments + used, sizeof arguments - used, "%s%s=%s", used == 0 ? "" : "&", arg->name, sample(arg->type));
       const size_t plain_used = strlen(plain);
       snprintf(plain + plain_used, sizeof plain - plain_used, "%s%s=%s", plain_used == 0 ? "" : ";", arg->name,
                sample(arg->type));
     }
     for (const bool with_arguments : {false, true}) {
       if (with_arguments && arguments[0] == '\0') continue;
-      snprintf(target + length, sizeof target - length, "%s", with_arguments ? arguments : "");
+      // Signed whether it is needed or not, and checked only when it is
+      if (!with_arguments) {
+        target[length] = '\0';
+      } else {
+        sign(arguments, sizeof arguments, entry.key);
+        snprintf(target + length, sizeof target - length, "?%s", arguments);
+      }
       static CopySink sink;
       sink.used = 0;
       HttpStatus status = HttpStatus::kNotFound;
@@ -204,11 +242,34 @@ int main() {
       if (!args.parse(with_arguments ? plain : "", with_arguments ? strlen(plain) : 0)) continue;
       const size_t text_bytes = depth([&] {
         Reply reply(sink, ReplyFormat::kText);
-        dispatcher.handle(entry.key, strlen(entry.key), args, reply);
+        dispatcher.handle(entry.key, strlen(entry.key), args, reply, Origin::kConsole);
       });
       text.add(text_bytes, target);
       if (of_core) core_text.add(text_bytes, target);
     }
+  }
+
+  // Commands that need a signature and do little themselves: a good one, a wrong one, and one without
+  Deepest checking;
+  size_t refusing = 0;
+  {
+    char arguments[256] = "";
+    sign(arguments, sizeof arguments, "reset");
+    char target[300];
+    snprintf(target, sizeof target, "reset?%s", arguments);
+    static CopySink sink;
+    HttpStatus status = HttpStatus::kNotFound;
+    checking.add(depth([&] { status = api.handle(target, strlen(target), sink); }), "signed reset over HTTP");
+    CHECK(status == HttpStatus::kOk);
+    snprintf(arguments, sizeof arguments, "%s", "");
+    sign(arguments, sizeof arguments, "die");
+    snprintf(target, sizeof target, "reset?%s", arguments);
+    sink.used = 0;
+    checking.add(depth([&] { status = api.handle(target, strlen(target), sink); }), "reset with a wrong signature");
+    CHECK(status == HttpStatus::kForbidden);
+    sink.used = 0;
+    refusing = depth([&] { status = api.handle("reset", 5, sink); });
+    CHECK(status == HttpStatus::kForbidden);
   }
 
   // Everything is lost and found again
@@ -245,11 +306,14 @@ int main() {
   printf("%5zu the same without the drivers: %s\n", core.bytes, core.what);
   printf("%5zu deepest as text, the console: %s\n", text.bytes, text.what);
   printf("%5zu the same without the drivers: %s\n", core_text.bytes, core_text.what);
+  printf("%5zu checking a signature: %s\n", checking.bytes, checking.what);
+  printf("%5zu refusing a command without one\n", refusing);
   printf("%5zu rescan: %s\n", rescan.bytes, rescan.what);
   printf("%5zu sensor values on the display\n", events.bytes);
   printf("%5zu setup network on the display\n", code.bytes);
   // The tasks have 6144, 4096 and 3072. The rest is for what is not in here
   CHECK(http.bytes < 4096);
+  CHECK(checking.bytes < http.bytes);
   CHECK(rescan.bytes < 4096);
   CHECK(text.bytes < 3072);
   CHECK(events.bytes < 2560);

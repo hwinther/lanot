@@ -11,6 +11,7 @@ import contextlib
 import io
 import pathlib
 import runpy
+import signal
 import socket
 import subprocess
 import sys
@@ -45,8 +46,9 @@ def check(name, actual, expected):
 class Device(object):
     """nodetest_sim with nodetest.conf, after some replacements in it."""
 
-    def __init__(self, program, address, *replacements):
-        text = (FIRMWARE / 'devices/nodetest/nodetest.conf').read_text()
+    def __init__(self, program, address, *replacements, allow_unsigned=True):
+        # `reset` and `die` without a key, as these clients were made for
+        text = 'allow_unsigned = %s\n' % str(allow_unsigned).lower() + (FIRMWARE / 'devices/nodetest/nodetest.conf').read_text()
         for old, new in replacements:
             assert old in text
             text = text.replace(old, new)
@@ -221,6 +223,37 @@ def test_shipped(program):
         check('exit code after die', device.process.wait(10), 0)
 
 
+def test_signed(program):
+    """tools/send_command.py, and that the device takes nothing else."""
+    def send(key_file, *arguments):
+        command = [sys.executable, str(FIRMWARE / 'tools/send_command.py'), '--key-file', str(key_file), DEVICE, *arguments]
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        return result.returncode, result.stdout.decode().strip()
+
+    with tempfile.TemporaryDirectory() as folder, Device(program, DEVICE, allow_unsigned=False) as device:
+        key = pathlib.Path(folder) / 'key'
+        key.write_text(bytes(range(32)).hex() + '\n')
+        wrong = pathlib.Path(folder) / 'wrong'
+        wrong.write_text(bytes(range(1, 33)).hex())
+        check('no key', ask(b'reset'), b'Refused: this device has no key yet')
+        check('no key, signed', send(key, 'reset'), (1, 'Refused: this device has no key yet'))
+        check('key over the network', ask(b'key ' + bytes(range(32)).hex().encode()),
+              b'Refused: only on the setup network or the serial console')
+        device.process.send_signal(signal.SIGUSR1)  # someone at the console sets the test key
+        device.wait_for('Key stored')
+        check('auth', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 0 key')
+        check('unsigned', ask(b'reset'), b'Refused: needs a signature')
+        check('wrong key', send(wrong, 'reset'), (1, 'Refused: wrong signature'))
+        check('signed', send(key, 'reset'), (0, 'ok'))
+        check('signed again', send(key, 'reset'), (0, 'ok'))
+        check('auth afterwards', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 2 key')
+        check('with arguments', send(key, 'dsv', 'value=2024-01-02T03:04:05Z'), (0, '2024-1-2T03:04:05Z'))
+        check('characters', send(key, 'sst', 'text=a & b=\u00e6%20+'), (0, 'a & b=\u00e6%20+'))
+        check('reset', device.lines().count('reset'), 2)
+        check('die', send(key, 'die'), (0, 'ok'))
+        check('exit code after die', device.process.wait(10), 0)
+
+
 def test_optional(program):
     """With NeoPixel and MAX7219 turned on, and the display updated all the time."""
     replacements = [('enabled = false', 'enabled = true'), ('interval = 300', 'interval = 5')]
@@ -333,5 +366,6 @@ if __name__ == '__main__':
     test_micropython()
     test_shipped(sys.argv[1])
     test_optional(sys.argv[1])
+    test_signed(sys.argv[1])
     print('%d checks passed, %d failed' % (checks - failures, failures))
     sys.exit(1 if failures else 0)

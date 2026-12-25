@@ -1,9 +1,11 @@
-// A device without the hardware: the real node tree, dispatcher and HTTP server, with made-up pins and sensors.
+// A device without the hardware: the real node tree, dispatcher and HTTP server, with made-up pins and sensors. While its
+// setup network is open, everyone counts as a client of that network.
 //
 //   device_sim                serves HTTP on port 8080
 //   device_sim --page <file>  also the web UI, dist/index.html.gz
 //   device_sim --setup        starts in setup mode, like a new device, and ends when the setup network closes
 //   device_sim --open         on a network, with the setup network opened by hand
+//   device_sim --key          has the test key 000102...1e1f instead of none
 //   device_sim --schema       prints the body of /schema/v2, for test/schema.json
 #include <signal.h>
 #include <time.h>
@@ -54,6 +56,25 @@ class SimPlatform final : public Platform {
 
  private:
   SystemInfo info_ = {"linux", "0.0.0", "v0.0.0", "Simulated device", "lanot", "0.0.0", "0.0.0"};
+};
+
+// Forgets everything at the end, so the numbers start at 1 every time.
+class MemoryStore final : public AuthStore {
+ public:
+  AuthRecord record = {};
+  bool load(AuthRecord* out) override {
+    *out = record;
+    return true;
+  }
+  bool save_key(const uint8_t* key) override {
+    record.has_key = key != nullptr;
+    if (key != nullptr) memcpy(record.key, key, sizeof record.key);
+    return true;
+  }
+  bool save_counter(uint32_t counter) override {
+    record.counter = counter;
+    return true;
+  }
 };
 
 class SimHal final : public Hal {
@@ -148,17 +169,17 @@ lanot_err_t buzzer_beep(lanot_node_t*, const lanot_args_t* args, lanot_reply_t* 
 }
 
 const lanot_command_t kClimate[] = {
-    {"temperature", "t", true, temperature, LANOT_READ, LANOT_TYPE_FLOAT, "\xc2\xb0" "C", nullptr},
-    {"humidity", "h", true, humidity, LANOT_READ, LANOT_TYPE_INT, "%", nullptr},
-    {"dew_point", "d", true, missing, LANOT_READ, LANOT_TYPE_FLOAT, "\xc2\xb0" "C", nullptr},
+    {"temperature", "t", true, LANOT_OPEN, temperature, LANOT_READ, LANOT_TYPE_FLOAT, "\xc2\xb0" "C", nullptr},
+    {"humidity", "h", true, LANOT_OPEN, humidity, LANOT_READ, LANOT_TYPE_INT, "%", nullptr},
+    {"dew_point", "d", true, LANOT_OPEN, missing, LANOT_READ, LANOT_TYPE_FLOAT, "\xc2\xb0" "C", nullptr},
     LANOT_COMMAND_END};
 
 const lanot_arg_t kTextArgs[] = {{"text", LANOT_TYPE_STRING, false, nullptr}, LANOT_ARG_END};
 const lanot_arg_t kBrightnessArgs[] = {{"value", LANOT_TYPE_INT, false, "%"}, LANOT_ARG_END};
 const lanot_command_t kDisplay[] = {
-    {"text", "t", true, display_text, LANOT_WRITE, LANOT_TYPE_STRING, nullptr, kTextArgs},
-    {"brightness", "b", true, display_brightness, LANOT_WRITE, LANOT_TYPE_INT, "%", kBrightnessArgs},
-    {"clear", "c", false, display_clear, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr},
+    {"text", "t", true, LANOT_OPEN, display_text, LANOT_WRITE, LANOT_TYPE_STRING, nullptr, kTextArgs},
+    {"brightness", "b", true, LANOT_OPEN, display_brightness, LANOT_WRITE, LANOT_TYPE_INT, "%", kBrightnessArgs},
+    {"clear", "c", false, LANOT_OPEN, display_clear, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr},
     LANOT_COMMAND_END};
 
 const lanot_arg_t kBeepArgs[] = {{"frequency", LANOT_TYPE_INT, true, "Hz"},
@@ -166,7 +187,7 @@ const lanot_arg_t kBeepArgs[] = {{"frequency", LANOT_TYPE_INT, true, "Hz"},
                                  {"repeat", LANOT_TYPE_BOOL, false, nullptr},
                                  LANOT_ARG_END};
 const lanot_command_t kBuzzer[] = {
-    {"beep", "b", true, buzzer_beep, LANOT_ACTION, LANOT_TYPE_STRING, nullptr, kBeepArgs}, LANOT_COMMAND_END};
+    {"beep", "b", true, LANOT_OPEN, buzzer_beep, LANOT_ACTION, LANOT_TYPE_STRING, nullptr, kBeepArgs}, LANOT_COMMAND_END};
 
 const char kConfig[] = R"(device = simulated
 
@@ -214,12 +235,16 @@ int main(int argc, char** argv) {
   bool print_schema = false;
   static bool setup = false;
   bool open = false;
+  static MemoryStore store;
   static std::string page;
   for (int i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--schema") == 0) {
       print_schema = true;
     } else if (strcmp(argv[i], "--setup") == 0) {
       setup = true;
+    } else if (strcmp(argv[i], "--key") == 0) {
+      store.record.has_key = true;
+      for (size_t n = 0; n < kDeviceKeySize; ++n) store.record.key[n] = static_cast<uint8_t>(n);
     } else if (strcmp(argv[i], "--open") == 0) {
       open = true;
     } else if (strcmp(argv[i], "--page") == 0 && i + 1 < argc) {
@@ -247,11 +272,12 @@ int main(int argc, char** argv) {
   add(root, "z", "buzzer", buzzer);
 
   static Dispatcher dispatcher(root, platform);
+  dispatcher.auth().begin(store, "a0b1c2d3e4f5");
   if (print_schema) {
     class : public TextSink {
       void write(const char* data, size_t length) override { fwrite(data, 1, length, stdout); }
     } sink;
-    write_extended_schema(dispatcher.table(), root, sink);
+    write_extended_schema(dispatcher, sink);
     printf("\n");
     return 0;
   }
@@ -259,6 +285,10 @@ int main(int argc, char** argv) {
   ServerOptions options;
   options.udp_port = options.tcp_port = -1;
   options.page = {reinterpret_cast<const unsigned char*>(page.data()), page.size()};
+  options.is_setup_client = [](uint32_t, uint32_t) {
+    lanot_net_status_t status;
+    return lanot_net_get_status(&status) == LANOT_OK && status.setup_open;
+  };
   static NetworkServer server(dispatcher, root, options);
   g_server = &server;
   signal(SIGINT, stop);

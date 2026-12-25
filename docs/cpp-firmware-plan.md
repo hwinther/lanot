@@ -39,7 +39,7 @@ C/C++ version is at the same level.
 | OTA on ESP8266 | A signed image over plain HTTP, without TLS (2026-12-25). 22 kB of memory is free in normal use and 29 kB with the servers stopped, measured on a NodeMCU, and TLS needs 17 kB in one piece plus the handshake. The firmware is not secret; what matters is that a device never runs an image that the owner did not sign. An image without a public key has no OTA. Nothing changes for the other chips. |
 | Board in an update | A device refuses an image that was built for another board profile, on every chip (2026-12-25). On ESP8266 the board is in the signed trailer, elsewhere in a record in the image. |
 | Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch. Long-term goal, not required from day one. `esp-pqc` 0.1.0 is marked experimental, replaces ESP-IDF's mbedTLS, and does not list ESP32-S31, so this waits. |
-| Command authentication | Long-term goal: per-device shared key, HMAC over command plus a monotonic counter (HOTP-like, replay-safe). Not required from day one. |
+| Command authentication | Long-term goal: per-device shared key, HMAC over command plus a monotonic counter (HOTP-like, replay-safe). Not required from day one. Done in the firmware, see [command-authentication.md](command-authentication.md). |
 | Hardware security | Flash encryption, secure boot and related features go in a separate release profile, later. They are irreversible, so they stay off on prototype boards. |
 | PCB and hardware | Separate track. Prototyping happens on breadboard first and does not block firmware work. |
 
@@ -278,7 +278,8 @@ Checked on 2026-12-24 with a real build, see [esp8266-port-findings.md](esp8266-
   interpreter). Not investigated yet.
 
 **Security, long term**
-- Signed commands with a per-device shared key and counter.
+- Signed commands with a per-device shared key and counter: done, see
+  [command-authentication.md](command-authentication.md).
 - Signed OTA images and modules.
 - Post-quantum hybrid key exchange, HTTPS on the device, and a small private
   certificate authority.

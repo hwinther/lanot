@@ -47,7 +47,7 @@ serves the page too, as a device does:
 
 ```sh
 docker build --target sim -t lanot-device-sim -f src/ui/Dockerfile .
-docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a device in setup mode
+docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a device in setup mode, --key for one with the test key
 ```
 
 `--open` is a device on a network, with its setup network opened by hand.

@@ -61,10 +61,10 @@ extern const char kShadowed[] = "never reached, the built-in command wins";
 extern const char kDie[] = "a registered command comes before die and reset";
 
 constexpr lanot_command_t silent(const char* name, const char* data) {
-  return {name, data, false, nothing, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr};
+  return {name, data, false, LANOT_OPEN, nothing, LANOT_ACTION, LANOT_TYPE_NONE, nullptr, nullptr};
 }
 constexpr lanot_command_t reads(const char* name, const char* data, lanot_handler_t handler = nothing) {
-  return {name, data, true, handler, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr};
+  return {name, data, true, LANOT_OPEN, handler, LANOT_READ, LANOT_TYPE_STRING, nullptr, nullptr};
 }
 
 // The tables are deliberately not sorted by name: the core has to do that.
@@ -239,6 +239,7 @@ int main(int argc, char** argv) {
   }
 
   Dispatcher dispatcher(*root, platform);
+  open_commands(dispatcher);
   JsonApi api(dispatcher);
   FrameParser parser;
   CommandTable table;

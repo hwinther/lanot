@@ -89,7 +89,7 @@ static lanot_err_t bmp280_value(lanot_node_t *node, const lanot_args_t *args, la
 }
 
 static const lanot_command_t bmp280_commands[] = {
-    {"value", "v", true, bmp280_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"value", "v", true, LANOT_OPEN, bmp280_value, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };
 

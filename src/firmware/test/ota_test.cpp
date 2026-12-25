@@ -184,7 +184,14 @@ void test_commands() {
   CHECK_STR(g_source, "https://example.com/esp32");
   static Dispatcher dispatcher(root, platform);
   FrameParser parser;
-  const auto run = [&](const std::string& datagram) { return send_datagram(dispatcher, parser, datagram); };
+  const auto run = [&](const std::string& datagram) { 
+    return send_datagram(dispatcher, parser, datagram, Origin::kConsole);
+  };
+  // Not without a signature, and nothing else than starting needs one
+  for (const char* command : {"ota\r\n", "os\r\n"}) {
+    CHECK_STR(send_datagram(dispatcher, parser, command), "Refused: the device cannot read its key\r\n");
+  }
+  CHECK_STR(send_datagram(dispatcher, parser, "om\r\nop\r\noe\r\nov\r\n"), "idle\r\n0\r\nnone\r\nNone\r\n");
 
   CHECK_STR(run("ota\r\n"), "Update started\r\n");
   CHECK_STR(run("os\r\n"), "Update started\r\n");

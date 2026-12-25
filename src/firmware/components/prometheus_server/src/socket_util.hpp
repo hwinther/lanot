@@ -5,6 +5,7 @@
 
 #include "prometheus/dispatcher.hpp"
 #include "prometheus/frame.hpp"
+#include "prometheus/server_options.hpp"
 
 namespace prometheus {
 
@@ -21,7 +22,10 @@ bool set_nonblocking(int fd);
 // The last call failed only because there was nothing to do.
 bool would_block();
 
+// Where a TCP connection comes from. `address` is that of the client, in network byte order.
+Origin origin_of(int fd, uint32_t address, const ServerOptions& options);
+
 // Runs one frame from UDP or TCP. The answer is in `sink`, empty if there is none.
-void run_frame(Dispatcher& dispatcher, const Frame& frame, BufferSink& sink);
+void run_frame(Dispatcher& dispatcher, const Frame& frame, BufferSink& sink, Origin origin);
 
 }  // namespace prometheus

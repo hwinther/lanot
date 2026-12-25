@@ -125,7 +125,8 @@ void SerialConsole::input(char c) {
     too_long_ = true;
     return;
   }
-  const bool hidden = hooks_.hides_input != nullptr && hooks_.hides_input(line_, length_);
+  const bool hidden =
+      hides_key_input(line_, length_) || (hooks_.hides_input != nullptr && hooks_.hides_input(line_, length_));
   line_[length_++] = c;
   putchar(hidden ? '*' : c);
 }
@@ -168,7 +169,7 @@ void SerialConsole::run_frame(const Frame& frame) {
   }
   BufferSink sink(reply_, sizeof reply_);
   Reply reply(sink, ReplyFormat::kText);
-  const DispatchResult result = dispatcher_.handle(frame.command, frame.command_length, args, reply);
+  const DispatchResult result = dispatcher_.handle(frame.command, frame.command_length, args, reply, Origin::kConsole);
   if (result == DispatchResult::kUnknown) {
     puts("unknown command");
     return;

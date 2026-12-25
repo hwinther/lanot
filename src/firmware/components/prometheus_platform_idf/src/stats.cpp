@@ -41,6 +41,8 @@ bool stats_command(void*, const char* command, const lanot_args_t*, lanot_reply_
 
 }  // namespace
 
-lanot_err_t register_stats_command() { return lanot_custom_command_register(stats_command, nullptr); }
+lanot_err_t register_stats_command() {
+  return lanot_custom_command_register("stats", LANOT_OPEN, stats_command, nullptr);
+}
 
 }  // namespace prometheus

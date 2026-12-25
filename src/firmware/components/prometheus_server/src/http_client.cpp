@@ -137,14 +137,15 @@ void HttpClient::discard() {
 HttpStatus HttpClient::write_body(const HttpContext& context, TextSink& sink) {
   if (body_ == Body::kExtended) {
     LockGuard guard(context.dispatcher.platform());
-    write_extended_schema(context.dispatcher.table(), context.root, sink);
+    write_extended_schema(context.dispatcher, sink);
     return HttpStatus::kOk;
   }
   if (body_ == Body::kPage) {
     sink.write(reinterpret_cast<const char*>(context.options.page.data), context.options.page.size);
     return HttpStatus::kOk;
   }
-  return JsonApi(context.dispatcher).handle(request_.target(), request_.target_length(), sink);
+  return JsonApi(context.dispatcher).handle(request_.target(), request_.target_length(), sink,
+                                            origin_of(fd_, address_, context.options));
 }
 
 void HttpClient::respond_page(const HttpContext& context, uint32_t now) {
@@ -204,12 +205,15 @@ void HttpClient::respond(const HttpContext& context, uint32_t now) {
     // Commands have side effects, so they run once and the answer has to fit.
     BufferSink sink(body, kBodySpace);
     const HttpStatus status = write_body(context, sink);
-    if (status != HttpStatus::kOk) return respond_empty(context, static_cast<int>(status), now);
+    // A refused command says why
+    if (status != HttpStatus::kOk && status != HttpStatus::kForbidden) {
+      return respond_empty(context, static_cast<int>(status), now);
+    }
     if (sink.overflowed()) {
       context.dispatcher.platform().log(LANOT_LOG_ERROR, "server: an answer was too long and is not sent");
       return respond_empty(context, 500, now);
     }
-    return begin(context, 200, JsonApi::kContentType, sink.length(), sink.length(), now);
+    return begin(context, static_cast<int>(status), JsonApi::kContentType, sink.length(), sink.length(), now);
   }
 
   // Schemas have no side effects: they are written again for each part that is sent, and only that part is

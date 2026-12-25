@@ -1,6 +1,7 @@
 # Works both as an ESP-IDF component and as a plain CMake library for the host tests.
 set(prometheus_core_sources
     src/args.cpp
+    src/auth.cpp
     src/builtin_nodes.c
     src/bus.cpp
     src/c_api.cpp
@@ -15,6 +16,7 @@ set(prometheus_core_sources
     src/qr.cpp
     src/reply.cpp
     src/schema.cpp
+    src/sha256.cpp
     src/stats.cpp
     src/url_decode.cpp)
 

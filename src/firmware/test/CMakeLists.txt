@@ -22,6 +22,10 @@ add_executable(unit_test unit_test.cpp c_module.c)
 target_link_libraries(unit_test PRIVATE prometheus_core)
 add_test(NAME unit COMMAND unit_test)
 
+add_executable(auth_test auth_test.cpp)
+target_link_libraries(auth_test PRIVATE prometheus_core)
+add_test(NAME auth COMMAND auth_test)
+
 add_executable(qr_test qr_test.cpp)
 target_link_libraries(qr_test PRIVATE prometheus_core)
 add_test(NAME qr COMMAND qr_test ${CMAKE_CURRENT_SOURCE_DIR}/golden/qr.txt)

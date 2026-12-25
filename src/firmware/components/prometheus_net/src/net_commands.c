@@ -1,8 +1,9 @@
 /*
  * The network commands: `connect <ssid>:<password>` as in the Python version, and the module "Network".
  *
- * Commands come from the network without authentication, so credentials can only be changed while the
- * setup network is open. The exception is lanot_net_local_command(), for a console on the device itself.
+ * Credentials can only be changed while the setup network is open, and the core lets only its clients and signed requests
+ * do that. A password that comes over another network is readable for everyone there, signed or not. The exception is
+ * lanot_net_local_command(), for a console on the device itself.
  * No answer or log message contains a password.
  */
 #include <stdio.h>
@@ -15,6 +16,22 @@ static const char *const SETUP_ONLY = "Only available in setup mode";
 static bool setup_open(void) {
     lanot_net_status_t status;
     return lanot_net_get_status(&status) == LANOT_OK && status.setup_open;
+}
+
+bool lanot_net_is_setup_client(uint32_t client, uint32_t local) {
+    static const uint8_t own[4] = {192, 168, 4, 1}; /* LANOT_NET_SETUP_ADDRESS */
+    static const char prefix[] = "192.168.4.";
+    lanot_net_status_t status;
+    if (lanot_net_get_status(&status) != LANOT_OK || !status.setup_open) {
+        return false;
+    }
+    /* The address is the one on the setup network unless it is connected */
+    if (status.mode != LANOT_NET_SETUP && strncmp(status.ip, prefix, sizeof prefix - 1) == 0) {
+        return false;
+    }
+    /* Packets for the setup address also arrive over the other network, so both have to fit. The answers go to the setup
+     * network then, and a TCP connection needs them. */
+    return memcmp(&local, own, 4) == 0 && memcmp(&client, own, 3) == 0 && client != local;
 }
 
 /* Answers with a text whether it worked or not, so that the user sees the reason. */
@@ -283,16 +300,16 @@ static const lanot_arg_t connect_args[] = {
 };
 
 static const lanot_command_t network_commands[] = {
-    {"mode", "m", true, network_mode, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"error", "e", true, network_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"ssid", "s", true, network_ssid, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"ip", "i", true, network_ip, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"rssi", "r", true, network_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
-    {"setup_open", "o", true, network_setup_open, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
-    {"connect", "c", true, network_connect, LANOT_ACTION, LANOT_TYPE_STRING, NULL, connect_args},
-    {"scan", "a", true, network_scan, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
-    {"networks", "n", true, network_networks, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
-    {"forget", "f", true, network_forget, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
+    {"mode", "m", true, LANOT_OPEN, network_mode, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"error", "e", true, LANOT_OPEN, network_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"ssid", "s", true, LANOT_OPEN, network_ssid, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"ip", "i", true, LANOT_OPEN, network_ip, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"rssi", "r", true, LANOT_OPEN, network_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
+    {"setup_open", "o", true, LANOT_OPEN, network_setup_open, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
+    {"connect", "c", true, LANOT_SIGNED_OR_SETUP, network_connect, LANOT_ACTION, LANOT_TYPE_STRING, NULL, connect_args},
+    {"scan", "a", true, LANOT_SIGNED_OR_SETUP, network_scan, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
+    {"networks", "n", true, LANOT_OPEN, network_networks, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"forget", "f", true, LANOT_SIGNED_OR_SETUP, network_forget, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
     LANOT_COMMAND_END,
 };
 
@@ -308,5 +325,8 @@ static lanot_err_t network_probe(const lanot_config_t *cfg, lanot_node_t *parent
 
 lanot_err_t lanot_net_register(void) {
     const lanot_err_t err = lanot_module_register(&network_module);
-    return err == LANOT_OK ? lanot_custom_command_register(connect_command, NULL) : err;
+    if (err != LANOT_OK) {
+        return err;
+    }
+    return lanot_custom_command_register("connect", LANOT_SIGNED_OR_SETUP, connect_command, NULL);
 }
