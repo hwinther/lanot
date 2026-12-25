@@ -41,6 +41,23 @@ export const style = {
   },
 };
 
+// A password field with a button that shows what was typed: a long password typed blind is hard to get right.
+// `hide` goes back to dots, for when the form has been sent.
+export function revealable(input) {
+  const set = (shown) => {
+    input.type = shown ? "text" : "password";
+    button.textContent = shown ? "Hide" : "Show";
+    button.setAttribute("aria-label", shown ? "Hide the password" : "Show the password");
+  };
+  const button = h("button", {
+    type: "button",
+    class: `${style.plain} shrink-0`,
+    onclick: () => set(input.type === "password"),
+  });
+  set(false);
+  return { element: h("span", { class: "flex gap-2" }, input, button), hide: () => set(false) };
+}
+
 export const STATUS = { connecting: "Connecting", online: "Online", offline: "Not responding" };
 
 export function statusBadge() {

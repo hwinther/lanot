@@ -1,5 +1,5 @@
 // The page of one device.
-import { h, statusBadge, style } from "./dom.js";
+import { h, revealable, statusBadge, style } from "./dom.js";
 import { buildModel, collectArgs, formatUptime, formatValue } from "./model.js";
 import { Monitor } from "./monitor.js";
 
@@ -286,6 +286,7 @@ function fieldRow(control, run, views) {
   }
 
   const inputs = control.args.map((arg) => argumentInput(arg));
+  const reveals = inputs.map((input) => (input.type === "password" ? revealable(input) : null));
   const single = control.args.length === 1 && control.poll;
   const submit = control.kind === "write" ? "Set" : control.kind === "read" ? "Read" : control.label;
   const form = h(
@@ -300,6 +301,7 @@ function fieldRow(control, run, views) {
         );
         if (control.kind === "write" && Object.keys(args).length === 0) return inputs[0].focus();
         const value = await run(control, args);
+        for (const reveal of reveals) reveal?.hide();
         if (value === undefined || value === null || !control.poll) return;
         views.get(control.url)(value, null);
         form.reset();
@@ -317,7 +319,7 @@ function fieldRow(control, run, views) {
             (arg.unit && ` (${arg.unit})`) +
             (arg.required || single ? "" : ", optional"),
         ),
-        inputs[i],
+        reveals[i]?.element ?? inputs[i],
       ),
     ),
     h("button", { class: style.primary }, submit),
