@@ -360,10 +360,13 @@ enough. Anything central is built on top and is optional.
   new modules show up without UI changes.
 
 **Discovery (hub)**
-- Manual add, scan of a given address range, optional self-registration from
-  the device (hub address in device configuration), and broadcast/mDNS when the
-  hub runs with host networking.
-- mDNS on the device regardless.
+- Done: manual add in the configuration, and a scan of given address ranges, off
+  by default, where each device waits for approval. See `src/hub/README.md`. Not
+  tried with real devices.
+- Not done: optional self-registration from the device (hub address in device
+  configuration), and broadcast/mDNS when the hub runs with host networking.
+  The scan covers the same devices and also works from a container.
+- mDNS on the device regardless. Not done.
 
 **OTA from the hub**
 - The hub reads releases from the GitHub repo, compares with each device's

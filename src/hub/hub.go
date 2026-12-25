@@ -22,12 +22,13 @@ var readable = []string{"schema/v2", "version", "uname", "uptime", "sysinfo"}
 type hub struct {
 	cfg    config
 	source source
+	found  *discovery // nil when it is off
 	client *deviceClient
 }
 
 // newHub returns the handler for everything the hub serves, and a function that closes the files of the web UI.
-func newHub(cfg config, devices source) (http.Handler, func(), error) {
-	h := &hub{cfg: cfg, source: devices, client: newDeviceClient()}
+func newHub(cfg config, client *deviceClient, devices source, found *discovery) (http.Handler, func(), error) {
+	h := &hub{cfg: cfg, source: devices, found: found, client: client}
 
 	files := staticserver.DefaultConfig()
 	files.Root = cfg.UI
@@ -47,6 +48,10 @@ func newHub(cfg config, devices source) (http.Handler, func(), error) {
 	api.HandleFunc("GET /hub/v1/devices", h.list)
 	api.HandleFunc("GET /hub/v1/devices/{id}/{path...}", h.read)
 	api.HandleFunc("POST /hub/v1/devices/{id}/api/{path...}", h.command)
+	if found != nil {
+		api.HandleFunc("POST /hub/v1/discovery/{id}/approve", h.approve)
+		api.HandleFunc("POST /hub/v1/discovery/{id}/forget", h.forget)
+	}
 	api.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, &apiError{http.StatusNotFound, "not_found", "The hub has no such address"})
 	})
@@ -62,7 +67,7 @@ func newHub(cfg config, devices source) (http.Handler, func(), error) {
 
 // guard keeps other web sites from using the browser of someone who can reach the hub. Its first check is for DNS
 // rebinding, where another site's name points to the hub, and the second for ordinary requests from other sites.
-// command() adds a third, the content type. None of this is a login.
+// readBody() adds a third, the content type. None of this is a login.
 func (h *hub) guard(next http.Handler) http.Handler {
 	crossOrigin := http.NewCrossOriginProtection()
 	crossOrigin.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -99,14 +104,19 @@ func (h *hub) find(w http.ResponseWriter, r *http.Request) (device, bool) {
 
 func (h *hub) list(w http.ResponseWriter, _ *http.Request) {
 	type item struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Source string `json:"source"`
 	}
 	items := []item{}
 	for _, d := range h.source.devices() {
-		items = append(items, item{d.ID, d.Name})
+		items = append(items, item{d.ID, d.Name, d.Source})
 	}
-	body, err := json.Marshal(map[string]any{"devices": items})
+	answer := map[string]any{"devices": items}
+	if h.found != nil {
+		answer["found"] = h.found.found()
+	}
+	body, err := json.Marshal(answer)
 	if err != nil {
 		fail(w, err)
 		return
@@ -142,19 +152,9 @@ func (h *hub) command(w http.ResponseWriter, r *http.Request) {
 		fail(w, &apiError{http.StatusNotFound, "not_found", "This is not a command"})
 		return
 	}
-	// A form on another site can send a POST, but not with this type
-	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
-		fail(w, &apiError{http.StatusUnsupportedMediaType, "bad_request", "The content type must be application/json"})
-		return
-	}
-	var args map[string]string
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	if err := dec.Decode(&args); err != nil {
-		fail(w, &apiError{http.StatusBadRequest, "bad_request", "The body must be an object with strings"})
-		return
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		fail(w, &apiError{http.StatusBadRequest, "bad_request", "The body must be one object"})
+	args, err := readBody(w, r)
+	if err != nil {
+		fail(w, err)
 		return
 	}
 	query, err := buildQuery(args)
@@ -163,6 +163,52 @@ func (h *hub) command(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.pass(w, r, d, path, query)
+}
+
+// readBody takes an object with strings, which is what every POST to the hub has.
+func readBody(w http.ResponseWriter, r *http.Request) (map[string]string, error) {
+	// A form on another site can send a POST, but not with this type
+	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
+		return nil, &apiError{http.StatusUnsupportedMediaType, "bad_request", "The content type must be application/json"}
+	}
+	var body map[string]string
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	if err := dec.Decode(&body); err != nil {
+		return nil, &apiError{http.StatusBadRequest, "bad_request", "The body must be an object with strings"}
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, &apiError{http.StatusBadRequest, "bad_request", "The body must be one object"}
+	}
+	return body, nil
+}
+
+func (h *hub) approve(w http.ResponseWriter, r *http.Request) {
+	body, err := readBody(w, r)
+	for key := range body {
+		if key != "device" && key != "name" {
+			err = &apiError{http.StatusBadRequest, "bad_request", "The body can have device and name"}
+		}
+	}
+	if err == nil {
+		err = h.found.approve(r.PathValue("id"), body["device"], body["name"])
+	}
+	done(w, err)
+}
+
+func (h *hub) forget(w http.ResponseWriter, r *http.Request) {
+	_, err := readBody(w, r)
+	if err == nil {
+		err = h.found.forget(r.PathValue("id"))
+	}
+	done(w, err)
+}
+
+func done(w http.ResponseWriter, err error) {
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	send(w, http.StatusOK, []byte("{}"))
 }
 
 func (h *hub) pass(w http.ResponseWriter, r *http.Request, d device, path, query string) {

@@ -24,8 +24,9 @@ type config struct {
 	// UI is the directory with the built web UI.
 	UI string `json:"ui"`
 	// AllowedHosts are the names, without a port, that browsers reach the hub by. Empty allows any.
-	AllowedHosts []string `json:"allowedHosts"`
-	Devices      []device `json:"devices"`
+	AllowedHosts []string        `json:"allowedHosts"`
+	Devices      []device        `json:"devices"`
+	Discovery    discoveryConfig `json:"discovery"`
 }
 
 var (
@@ -67,6 +68,9 @@ func (c *config) validate() error {
 		}
 		c.AllowedHosts[i] = strings.ToLower(strings.Trim(host, "[]"))
 	}
+	if err := c.Discovery.validate(); err != nil {
+		return fmt.Errorf("discovery: %w", err)
+	}
 	seen := map[string]bool{}
 	for i := range c.Devices {
 		d := &c.Devices[i]
@@ -75,6 +79,9 @@ func (c *config) validate() error {
 		}
 		if seen[d.ID] {
 			return fmt.Errorf("devices[%d]: id %q is used twice", i, d.ID)
+		}
+		if c.Discovery.Enabled && discoveredID.MatchString(d.ID) {
+			return fmt.Errorf("devices[%d]: id %q looks like the one of a discovered device", i, d.ID)
 		}
 		seen[d.ID] = true
 		if d.Name == "" {
@@ -85,6 +92,7 @@ func (c *config) validate() error {
 			return fmt.Errorf("devices[%d]: %w", i, err)
 		}
 		d.Address = address
+		d.Source = "config"
 	}
 	return nil
 }

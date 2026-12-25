@@ -21,11 +21,13 @@ type device struct {
 	Name string `json:"name"`
 	// Address is host:port of the HTTP server of the device.
 	Address string `json:"address"`
+	// Source tells how the hub knows the device: "config" or "discovered".
+	Source string `json:"-"`
 }
 
-// source is where devices come from. The configuration is the only one so far. Discovery will be others: a scan of
-// given address ranges, devices that register themselves, mDNS. A source must only return addresses that its own
-// configuration allows, because the hub sends requests to whatever is in the list.
+// source is where devices come from: the configuration, and discovery. Devices that register themselves could be another.
+// A source must only return addresses that its own configuration allows, because the hub sends requests to whatever is
+// in the list.
 type source interface {
 	// devices is called for every request, so it returns what is known now and does not search.
 	devices() []device
@@ -34,6 +36,16 @@ type source interface {
 type staticDevices []device
 
 func (s staticDevices) devices() []device { return s }
+
+type sources []source
+
+func (s sources) devices() []device {
+	var all []device
+	for _, one := range s {
+		all = append(all, one.devices()...)
+	}
+	return all
+}
 
 const (
 	deviceTimeout = 10 * time.Second // the web UI gives up after 12

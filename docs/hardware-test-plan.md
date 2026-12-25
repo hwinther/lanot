@@ -352,6 +352,29 @@ device list.
       page arrives on the device as written (what the display shows depends on
       its font).
 
+### 5.4 Discovery in the hub
+
+So far this has only found programs on one computer. Take the board out of `devices` and turn on discovery for its network,
+with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery). Until the page has buttons for it, use `curl`:
+
+```sh
+curl -s http://<hub>:8080/hub/v1/devices
+curl -s -H 'Content-Type: application/json' -d '{"device": "NodeTest", "name": "Test"}' \
+  http://<hub>:8080/hub/v1/discovery/<id>/approve
+```
+
+- [ ] The ESP32 is under `found` after the first scan. How many of five scans (restart the hub) find it: ______
+- [ ] A MicroPython device is found as well: ______ Its page says that it is too old for the page or does not answer, which is
+      expected.
+- [ ] Nothing that is not one of these devices is under `found`: ______
+- [ ] After approval the page shows the board and the switch works. That is still so after a restart of the hub.
+- [ ] Unplug the board for more than three scans: it stays in the list as offline, and comes back.
+- [ ] The console of the board never shows "too many attempts from one address".
+- [ ] Hub in Docker with its normal network: the board is found.
+- [ ] Hub in Kubernetes without host networking: the board is found. Which network plugin, and whether a `NetworkPolicy` was
+      needed: ______
+- [ ] In Kubernetes with a volume for `stateFile`: the approval is still there after the pod was replaced.
+
 ## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
 
 The first C/C++ image for this chip. Building it is all that has been done: boot, WiFi and the servers on this chip are

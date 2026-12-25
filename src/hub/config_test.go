@@ -29,13 +29,16 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("config %+v", cfg)
 	}
 	want := []device{
-		{"a", "a", "192.0.2.10:8080"}, {"b", "Greenhouse", "greenhouse.example:80"},
-		{"c", "c", "[2001:db8::1]:8080"}, {"d", "d", "[2001:db8::1]:8080"},
+		{"a", "a", "192.0.2.10:8080", "config"}, {"b", "Greenhouse", "greenhouse.example:80", "config"},
+		{"c", "c", "[2001:db8::1]:8080", "config"}, {"d", "d", "[2001:db8::1]:8080", "config"},
 	}
 	for i, d := range cfg.Devices {
 		if d != want[i] {
 			t.Errorf("device %+v, want %+v", d, want[i])
 		}
+	}
+	if cfg.Discovery.Enabled {
+		t.Error("discovery is on without being asked for")
 	}
 }
 
