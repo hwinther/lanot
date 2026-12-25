@@ -1,5 +1,5 @@
 // The page of a device in setup mode, mostly seen on a phone that has joined the setup network.
-import { h, style } from "./dom.js";
+import { h, revealable, style } from "./dom.js";
 import { credentialsProblem, joinNetwork } from "./wifi.js";
 
 const REASONS = {
@@ -23,13 +23,14 @@ export function setupView(device, wifi, leave) {
     h("input", { class: style.input, autocomplete: "off", autocapitalize: "none", spellcheck: "false", ...props });
   const ssid = input({ type: "text" });
   const password = input({ type: "password" });
+  const reveal = revealable(password);
   const field = (label, element) =>
     h("label", { class: "block text-sm" }, h("span", { class: "mb-1 block font-medium" }, label), element);
   const fields = h(
     "fieldset",
     { class: "space-y-4 disabled:opacity-60" },
     field("Network name", ssid),
-    field("Password, empty for an open network", password),
+    field("Password, empty for an open network", reveal.element),
     h("button", { class: style.primary }, "Connect"),
   );
   const form = h(
@@ -65,6 +66,7 @@ export function setupView(device, wifi, leave) {
     showProblem(...(mistake ? [mistake] : []));
     if (mistake) return;
     password.value = ""; // the device has it from here on
+    reveal.hide();
     fields.disabled = true;
     const connecting = `Connecting to ${credentials.ssid} …`;
     progress.replaceChildren(
