@@ -331,7 +331,10 @@ each time with `forget` on the console, and leave the console open.
 - [ ] The phone does not offer to save the password, or if it does: which browser? ______
 - [ ] The history of the browser has no address with the password in it, and the console never shows it.
 - [ ] `setup` on the console while the board is on your network, and the page of the device open from there: within 5 seconds
-      it shows "Set up WiFi". After 5 minutes, that is gone.
+      it shows "Set up WiFi", and "Forget" on the card of the network. After 5 minutes, both are gone, and the card tells
+      how to open the setup network.
+- [ ] `setup` once more, and "Forget" on the page: the board leaves your network, the page says that it does not answer, and
+      the console shows the setup network.
 - [ ] Wait more than 5 minutes on the form before sending it: the setup network has closed, and the page says that the device
       does not answer.
 - [ ] The same on an ESP8266, if you do part 6: the setup page loads, and the whole way through once.

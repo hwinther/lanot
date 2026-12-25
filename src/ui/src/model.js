@@ -10,6 +10,9 @@ const CLASSES = {
 // What the setup page needs from the node of the class Network, by method.
 const WIFI = ["setup_open", "connect", "mode", "error", "ssid", "ip"];
 
+// What a node of the class Network refuses while its setup network is closed.
+const NEEDS_SETUP = ["connect", "forget"];
+
 export class SchemaError extends Error {}
 
 export function friendly(name) {
@@ -44,6 +47,8 @@ function control(method) {
 
 // `wifi` has the addresses for the setup page, or is null. With `setupPage` that page has the form, so the node of the
 // network does not.
+//
+// A node with `setupOpen`, the address that tells whether the setup network is open, has controls with `needsSetup`.
 export function buildModel(schema, { setupPage = false } = {}) {
   if (schema?.version !== 1 || !Array.isArray(schema.nodes)) {
     throw new SchemaError("This page does not know the schema version of the device");
@@ -58,8 +63,13 @@ export function buildModel(schema, { setupPage = false } = {}) {
       const hide = Object.hasOwn(CLASSES, node.class) ? CLASSES[node.class].hide : [];
       controls = controls.filter((c) => !hide.includes(c.name));
     }
+    let setupOpen = null;
     if (node.class === "Network") {
       const urls = Object.fromEntries(methods.map((method) => [method.name, method.url]));
+      if (Object.hasOwn(urls, "setup_open")) {
+        setupOpen = urls.setup_open;
+        controls = controls.map((c) => (NEEDS_SETUP.includes(c.name) ? { ...c, needsSetup: true } : c));
+      }
       if (WIFI.every((name) => Object.hasOwn(urls, name))) {
         wifi = urls;
         if (setupPage) controls = controls.filter((c) => c.name !== "connect" && c.name !== "setup_open");
@@ -72,6 +82,7 @@ export function buildModel(schema, { setupPage = false } = {}) {
       title: parts.length > 0 ? parts.map(friendly).join(" / ") : friendly(String(schema.device)),
       className: String(node.class),
       controls,
+      setupOpen,
     };
   });
   return { device: String(schema.device), wifi, nodes: nodes.filter((node) => node.controls.length > 0) };

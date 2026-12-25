@@ -53,7 +53,7 @@ export function deviceView(device, back, openSetup = null) {
         setup.replaceChildren();
         if (openSetup && model.wifi) {
           const notice = setupNotice(() => openSetup(model.wifi));
-          views.set(model.wifi.setup_open, (open) => {
+          watch(views, model.wifi.setup_open, (open) => {
             if (open !== true) notice.remove();
             else if (!notice.isConnected) setup.append(notice);
           });
@@ -106,6 +106,15 @@ export function deviceView(device, back, openSetup = null) {
   };
 }
 
+// Several places can show one value.
+function watch(views, url, show) {
+  const before = views.get(url);
+  views.set(url, (value, error) => {
+    before?.(value, error);
+    show(value, error);
+  });
+}
+
 function setupNotice(onclick) {
   return h(
     "div",
@@ -145,8 +154,23 @@ function nodeCard(node, monitor, views) {
     }
   };
 
-  const buttons = node.controls.filter((c) => c.control === "button");
-  const rows = node.controls.filter((c) => c.control !== "button");
+  const show = (controls) => {
+    const buttons = controls.filter((c) => c.control === "button");
+    const rows = controls.filter((c) => c.control !== "button");
+    return [
+      ...rows.map((c) => (c.control === "switch" ? switchRow(c, node, run, views) : fieldRow(c, run, views))),
+      buttons.length === 0
+        ? null
+        : h(
+            "div",
+            { class: "flex flex-wrap gap-2" },
+            ...buttons.map((c) =>
+              h("button", { type: "button", class: style.plain, onclick: () => run(c, {}) }, c.label),
+            ),
+          ),
+    ];
+  };
+  const limited = node.controls.filter((c) => c.needsSetup);
   return h(
     "section",
     { class: `${style.card} flex min-w-0 flex-col gap-4 p-4`, "aria-label": node.title },
@@ -156,18 +180,39 @@ function nodeCard(node, monitor, views) {
       h("h2", { class: "font-semibold wrap-anywhere" }, node.title),
       h("span", { class: style.muted, title: node.path }, node.className),
     ),
-    ...rows.map((c) => (c.control === "switch" ? switchRow(c, node, run, views) : fieldRow(c, run, views))),
-    buttons.length === 0
-      ? null
-      : h(
-          "div",
-          { class: "flex flex-wrap gap-2" },
-          ...buttons.map((c) =>
-            h("button", { type: "button", class: style.plain, onclick: () => run(c, {}) }, c.label),
-          ),
-        ),
+    ...show(node.controls.filter((c) => !c.needsSetup)),
+    limited.length === 0 ? null : whileSetupIsOpen(node.setupOpen, show(limited), views),
     note,
   );
+}
+
+// `controls` while the setup network is open, and how to open it while it is not. Neither until the device has told.
+function whileSetupIsOpen(url, controls, views) {
+  const open = h(
+    "div",
+    { class: "flex flex-col gap-4", hidden: true },
+    ...controls,
+    h(
+      "p",
+      { class: style.muted },
+      "Forget erases the name and password of the network. The device then leaves it, and is only on its own setup network.",
+    ),
+  );
+  const closed = h(
+    "p",
+    { class: style.muted, hidden: true },
+    "To change or forget the network, someone has to be at the device: type ",
+    h("code", {}, "setup"),
+    " on its serial console to open the setup network for a few minutes, or ",
+    h("code", {}, "forget"),
+    " to forget the network at once.",
+  );
+  watch(views, url, (value, error) => {
+    if (error) return;
+    open.hidden = value !== true; // hidden, not removed: someone may be typing
+    closed.hidden = value === true;
+  });
+  return h("div", {}, open, closed);
 }
 
 function valueText(control) {
