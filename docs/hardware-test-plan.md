@@ -270,7 +270,39 @@ With the board from part 1 on the network, open `http://<ip>:8080/` in a browser
 - [ ] The same on an ESP8266 (part 6), which serves two HTTP connections at a
       time. How long the first load takes there: ______
 
-### 5.2 Hub
+### 5.2 WiFi setup from a phone
+
+The simulator has been through all of this, but it has no radio. What is new here is the phone, and what happens to its
+connection when the board changes channel. Do it once with an Android phone and once with an iPhone if you can. Start
+each time with `forget` on the console, and leave the console open.
+
+- [ ] Note the channel of your own network, and whether it is 2.4 GHz: ______ The setup network probably starts on channel 1,
+      so another channel is the interesting case.
+- [ ] Join the setup network. The phone may say that there is no internet: stay connected. Does it stay by itself, or
+      switch back to mobile data? ______
+- [ ] Type `http://192.168.4.1:8080/`. The setup page opens, with "WiFi setup" at the top. If it does not load, turn mobile
+      data off and try again: ______
+- [ ] "Device functions" shows the board, with "Set up WiFi" at the top to go back. The LED switch works.
+- [ ] A name that does not exist: after about ______ seconds the page says that there is no such network. Could the phone
+      stay on the setup network meanwhile? ______
+- [ ] Your network with a wrong password: the page says that the password was not accepted, the name is still filled in, and
+      the password field is empty.
+- [ ] The right password. **Look at the clock:** does the page show "Connected" and the address before the setup network
+      closes, 10 seconds after the console says `connected, ip`? If the phone fell off, did it join again in time? ______
+- [ ] The address on the page is the one that `wi` answers on the console.
+- [ ] The page still shows the address after the setup network has gone and the phone is back on its own network. The link
+      opens the page of the device.
+- [ ] Repeat, and turn WiFi off on the phone right after "Connect": the page says that the device does not answer, and
+      what to do. The board can then be found in the list of the router as `nodetest`.
+- [ ] The phone does not offer to save the password, or if it does: which browser? ______
+- [ ] The history of the browser has no address with the password in it, and the console never shows it.
+- [ ] `setup` on the console while the board is on your network, and the page of the device open from there: within 5 seconds
+      it shows "Set up WiFi". After 5 minutes, that is gone.
+- [ ] Wait more than 5 minutes on the form before sending it: the setup network has closed, and the page says that the device
+      does not answer.
+- [ ] The same on an ESP8266, if you do part 6: the setup page loads, and the whole way through once.
+
+### 5.3 Hub
 
 With the same board, start the hub as described in
 [`src/hub/README.md`](../src/hub/README.md), with the board's address in its

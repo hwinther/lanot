@@ -3,7 +3,7 @@ name: Web UI
 # Builds and tests the page in src/ui, and checks it against the schema that the firmware code writes.
 #
 # There is no paths filter on pull_request: "web-ui" can then be a required check. The build itself is skipped when a
-# pull request touches neither the UI nor the firmware core.
+# pull request touches neither the UI nor the parts of the firmware that the simulator is built from.
 
 on:
   workflow_dispatch:
@@ -13,6 +13,7 @@ on:
       - ".github/workflows/web-ui.yml"
       - "src/ui/**"
       - "src/firmware/components/prometheus_core/**"
+      - "src/firmware/components/prometheus_net/**"
       - "src/firmware/components/prometheus_server/**"
   pull_request:
 
@@ -42,7 +43,8 @@ jobs:
           build=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
             git diff --quiet HEAD^1 HEAD -- src/ui .github/workflows/web-ui.yml \
-              src/firmware/components/prometheus_core src/firmware/components/prometheus_server; then
+              src/firmware/components/prometheus_core src/firmware/components/prometheus_net \
+              src/firmware/components/prometheus_server; then
             build=false
           fi
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"

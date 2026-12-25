@@ -56,11 +56,11 @@ export class Queue {
   }
 }
 
-async function request(url, options, viaHub) {
+async function request(url, options, viaHub, timeout = TIMEOUT_MS) {
   let response;
   let body = null;
   try {
-    response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS), ...options });
+    response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(timeout), ...options });
     const text = await response.text();
     try {
       body = JSON.parse(text);
@@ -86,8 +86,8 @@ export class Device {
     Object.assign(this, { id, name, base, viaHub });
   }
 
-  #get(path, urgent) {
-    return this.#queue.run(() => request(this.base + path, {}, this.viaHub), urgent);
+  #get(path, { urgent, timeout } = {}) {
+    return this.#queue.run(() => request(this.base + path, {}, this.viaHub, timeout), urgent);
   }
 
   schema() {
@@ -99,15 +99,16 @@ export class Device {
     return (await this.#get(name)).value;
   }
 
-  // args: an object with strings. Through the hub a command is a POST, which other web sites cannot send.
-  async call(url, args = {}, urgent = false) {
+  // args: an object with strings. `urgent` goes before what waits, `timeout` is in milliseconds. Through the hub a
+  // command is a POST, which other web sites cannot send.
+  async call(url, args = {}, { urgent = false, timeout } = {}) {
     if (!isCommandUrl(url)) throw new ApiError("failed", "The device described a command with an invalid address");
     const query = encodeArgs(args); // checked here for the hub too, which encodes for itself
     if (this.viaHub) {
       const options = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) };
-      return (await this.#queue.run(() => request(this.base + url, options, true), urgent)).value;
+      return (await this.#queue.run(() => request(this.base + url, options, true, timeout), urgent)).value;
     }
-    return (await this.#get(url + (query === "" ? "" : `?${query}`), urgent)).value;
+    return (await this.#get(url + (query === "" ? "" : `?${query}`), { urgent, timeout })).value;
   }
 }
 

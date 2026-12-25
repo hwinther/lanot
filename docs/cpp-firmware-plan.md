@@ -371,7 +371,9 @@ enough. Anything central is built on top and is optional.
   only does the USB functions and the hub proxies device calls itself.
 
 **Standalone on a new network**
-- In AP mode the device serves the same UI with a WiFi setup page.
+- In AP mode the device serves the same UI with a WiFi setup page. Done, see
+  `src/ui/README.md`. A captive portal, which would open the page by itself, is
+  not; the same file says what it takes.
 
 **History**
 - The hub can poll devices and expose the values as metrics for an existing
@@ -394,7 +396,8 @@ enough. Anything central is built on top and is optional.
 
 Steps:
 1. Extended schema (part of phase 4).
-2. Shared UI build, embedded in the firmware, with WiFi setup in AP mode.
+2. Shared UI build, embedded in the firmware, with WiFi setup in AP mode. Done,
+   not tried on hardware.
 3. Hub container: discovery, proxy, firmware catalogue, OTA button.
 4. USB page: flashing, WiFi setup, console.
 
@@ -411,6 +414,11 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 
 ## Open items
 
+- Whether the device should also listen on port 80, so that its address can be
+  typed without `:8080`.
+- Whether WiFi credentials should move from the address of a GET to the body of
+  a POST. It keeps them out of logs, and other web sites could then be refused;
+  it does not encrypt them.
 - Where devices fetch updates from: `url` in `nodetest.conf` is not set yet.
 - When to start signing releases, and with which key.
 - Pin map for the first breadboard setup (needed in phase 6).

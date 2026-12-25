@@ -32,6 +32,7 @@ came from.
 
 ```sh
 node dev/server.mjs                              # a made-up device
+node dev/server.mjs --setup                      # the same in setup mode
 node dev/server.mjs --hub                        # a hub with three, one of them offline
 node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the simulator
 ```
@@ -43,8 +44,11 @@ serves the page too, as a device does:
 
 ```sh
 docker build --target sim -t lanot-device-sim -f src/ui/Dockerfile .
-docker run --rm -p 8080:8080 lanot-device-sim
+docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a device in setup mode
 ```
+
+In setup mode the network `missing` is not found, a password that starts with `wrong` is refused, and anything else
+connects. The commands and the timing are the firmware's own. The simulator ends when the setup network closes.
 
 `test/schema.json` is what the simulator answers. The build fails if the firmware starts to answer something else.
 To update it: `docker build --target sim-schema --output src/ui/test -f src/ui/Dockerfile .`
@@ -76,6 +80,40 @@ Things to know:
   nothing.
 - **A failed command** gives `null` over HTTP, without a reason. The page then says that the device gave no result.
 - **MicroPython devices** have no `/schema/v2`. The page says so; html5ui still works for them.
+
+## WiFi setup
+
+A device whose setup network is open (`setup_open` of the class `Network`) starts with a form for the name and password of
+a network instead of its functions. The page of a hub does not have it. On a phone it goes like this:
+
+1. Join the setup network of the device, `<device name>-<six characters>`. Its name and password are on the serial console.
+2. Open `http://192.168.4.1:8080/`. It has to be typed: nothing leads the phone there, see below.
+3. Send the form. The device makes three attempts, and the page asks every second how it goes. After the last one it says
+   what was wrong, and the setup network stays open.
+4. When the device has connected, the page shows its new address. That has to be read now or kept: the setup network
+   closes 10 seconds later, and the phone goes back to its own network. The result stays on the screen without a
+   connection.
+
+The device has one radio, so its setup network moves to the channel of the new network when it connects, and a phone may
+fall off at that moment. The page therefore waits only 2.5 seconds for each answer and goes on when the phone is back. If
+it never comes back, the page says how to find the device: in the list of the router, where it is under its device name, or
+with `wi` on the serial console.
+
+**The password** is sent once, to the device only. The page does not store it, takes it out of the field when it is sent, and
+never has it in its own address. It does go into the address of a request, because all commands of a device are GETs:
+
+- Requests made by a page are not in the history of the browser. Its list of resources is cleared after the request.
+- The firmware does not log addresses.
+- HTTP is not encrypted. On the setup network WiFi encrypts it, for those who do not know the password of that network.
+- A proxy in between could log it, but there is none on the setup network.
+
+Moving it to the body of a POST would only help against logs. That is not decided.
+
+**A captive portal**, where the phone opens the page by itself, would take: a DNS server on the device that answers every
+name with 192.168.4.1, given to phones by its DHCP server; an HTTP server on port 80, which phones ask, answering their
+test addresses (such as `/generate_204` and `/hotspot-detect.html`) with a redirect to the page; and only on the setup
+network, never on the other one. The small browser that phones open for this closes with the network, and the new address
+with it, so the last step would need another solution.
 
 ## Hub API
 

@@ -12,6 +12,7 @@ RUN apt-get update \
 WORKDIR /repo
 COPY src/firmware/components/prometheus_core src/firmware/components/prometheus_core
 COPY src/firmware/components/prometheus_server src/firmware/components/prometheus_server
+COPY src/firmware/components/prometheus_net src/firmware/components/prometheus_net
 COPY src/ui/dev/sim src/ui/dev/sim
 RUN cmake -S src/ui/dev/sim -B /build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /build -j"$(nproc)" \
