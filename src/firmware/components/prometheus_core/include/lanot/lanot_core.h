@@ -177,7 +177,9 @@ const char *lanot_config_str(const lanot_config_t *cfg, const char *key); /* NUL
 /* LANOT_ERR_NOT_FOUND when not set, and *value is left alone. */
 lanot_err_t lanot_config_int(const lanot_config_t *cfg, const char *key, int32_t *value);
 lanot_err_t lanot_config_bool(const lanot_config_t *cfg, const char *key, bool *value);
-/* GPIO of the logical pin named by the option `key`, looked up in the board profile. */
+/* GPIO of the logical pin named by the option `key`, looked up in the board profile. LANOT_ERR_INVALID_STATE when a module
+ * before this one uses the same GPIO under another name: a pin has one use, and a board with few pins has several names
+ * for some. Modules that use the same name share the pin, as on an I2C bus. */
 lanot_err_t lanot_config_pin(const lanot_config_t *cfg, const char *key, int *gpio);
 /* GPIO of a logical pin such as "i2c0.sda". "gpio5" is always GPIO 5. */
 lanot_err_t lanot_config_board_pin(const lanot_config_t *cfg, const char *logical, int *gpio);

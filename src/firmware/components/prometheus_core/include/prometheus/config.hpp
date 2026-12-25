@@ -39,6 +39,9 @@ class BoardProfile {
   size_t size() const { return size_; }
   // "gpio5" is GPIO 5 on every board.
   lanot_err_t find(const char* logical, int* gpio) const;
+  // A number for a logical name, the same for all names like "gpio5", and the name for a number.
+  uint8_t index(const char* logical) const;
+  const char* name_at(uint8_t index) const { return index < size_ ? pins_[index].name : "a GPIO number"; }
 
  private:
   lanot_err_t set_name(const char* name);

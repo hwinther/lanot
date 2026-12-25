@@ -2,6 +2,7 @@
 
 #include "driver/adc.h"
 #include "driver/gpio.h"
+#include "esp8266/gpio_struct.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "prometheus_esp8266/platform.hpp"
@@ -26,9 +27,19 @@ bool is_reserved(int gpio) { return (gpio >= 6 && gpio <= 11) || gpio == 1 || gp
 
 // --- GPIO ---
 
-lanot_err_t Esp8266Hal::gpio_mode(int gpio, lanot_gpio_mode_t mode) {
+bool Esp8266Hal::used_for(int gpio, PinUse use) const { return is_gpio(gpio) && pins_[gpio] == use; }
+
+lanot_err_t Esp8266Hal::claim(int gpio, PinUse use) {
   if (!is_gpio(gpio)) return LANOT_ERR_INVALID_ARG;
-  if (is_reserved(gpio)) return LANOT_ERR_INVALID_STATE;
+  if (pins_[gpio] == use) return LANOT_OK;
+  if (pins_[gpio] != PinUse::kNone || is_reserved(gpio)) return LANOT_ERR_INVALID_STATE;
+  pins_[gpio] = use;
+  return LANOT_OK;
+}
+
+lanot_err_t Esp8266Hal::gpio_mode(int gpio, lanot_gpio_mode_t mode) {
+  const lanot_err_t error = claim(gpio, PinUse::kGpio);
+  if (error != LANOT_OK) return error;
 
   gpio_config_t config = {};
   config.pin_bit_mask = 1UL << gpio;
@@ -41,7 +52,15 @@ lanot_err_t Esp8266Hal::gpio_mode(int gpio, lanot_gpio_mode_t mode) {
 }
 
 lanot_err_t Esp8266Hal::gpio_write(int gpio, bool level) {
-  return gpio_set_level(static_cast<gpio_num_t>(gpio), level ? 1 : 0);
+  if (!is_gpio(gpio)) return LANOT_ERR_INVALID_ARG;
+  if (gpio == kRtcPin) return gpio_set_level(static_cast<gpio_num_t>(gpio), level ? 1 : 0);
+  // The SDK reads these registers first, which are only for writing. A MAX7219 also needs thousands of these for a text
+  if (level) {
+    GPIO.out_w1ts = 1UL << gpio;
+  } else {
+    GPIO.out_w1tc = 1UL << gpio;
+  }
+  return LANOT_OK;
 }
 
 lanot_err_t Esp8266Hal::gpio_read(int gpio, bool* level) {
@@ -82,19 +101,5 @@ void Esp8266Hal::delay_ms(uint32_t milliseconds) {
 }
 
 uint32_t Esp8266Hal::millis() { return static_cast<uint32_t>(esp8266_time_us() / 1000); }
-
-// --- Buses, not ported yet: src/firmware/esp8266/README.md tells what each needs ---
-
-lanot_err_t Esp8266Hal::i2c_open(int, int, int) { return LANOT_ERR_NOT_SUPPORTED; }
-lanot_err_t Esp8266Hal::i2c_probe(int, uint8_t, uint32_t) { return LANOT_ERR_NOT_SUPPORTED; }
-lanot_err_t Esp8266Hal::i2c_transfer(const lanot_i2c_t&, const uint8_t*, size_t, uint8_t*, size_t, uint32_t) {
-  return LANOT_ERR_NOT_SUPPORTED;
-}
-lanot_err_t Esp8266Hal::onewire_open(int) { return LANOT_ERR_NOT_SUPPORTED; }
-lanot_err_t Esp8266Hal::onewire_reset(int, bool*) { return LANOT_ERR_NOT_SUPPORTED; }
-lanot_err_t Esp8266Hal::onewire_write_bit(int, bool) { return LANOT_ERR_NOT_SUPPORTED; }
-lanot_err_t Esp8266Hal::onewire_read_bit(int, bool*) { return LANOT_ERR_NOT_SUPPORTED; }
-lanot_err_t Esp8266Hal::pulse_read(int, uint32_t, uint16_t*, size_t, size_t*) { return LANOT_ERR_NOT_SUPPORTED; }
-lanot_err_t Esp8266Hal::pixels_write(int, const uint8_t*, size_t) { return LANOT_ERR_NOT_SUPPORTED; }
 
 }  // namespace prometheus

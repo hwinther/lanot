@@ -7,11 +7,14 @@
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_system.h"
+#include "lanot/lanot_drivers.h"
 #include "lanot/lanot_net.h"
 #include "nvs_flash.h"
 #include "prometheus/config.hpp"
 #include "prometheus/dispatcher.hpp"
 #include "prometheus/embedded_page.hpp"
+#include "prometheus/local_events.hpp"
+#include "prometheus/local_events_task.hpp"
 #include "prometheus/modules.hpp"
 #include "prometheus/network_server.hpp"
 #include "prometheus/node.hpp"
@@ -65,6 +68,8 @@ void start_core(Device& device) {
   prometheus::core_init(&device.platform, &device.hal);
   ESP_ERROR_CHECK(lanot_register_builtin_modules());
   ESP_ERROR_CHECK(lanot_net_register());
+  ESP_ERROR_CHECK(lanot_drivers_register());
+  ESP_ERROR_CHECK(prometheus::register_local_events());
   ESP_ERROR_CHECK(prometheus::register_stats_command());
 
   prometheus::ConfigError error = {};
@@ -80,6 +85,27 @@ void start_core(Device& device) {
   device.modules.load(device.config, device.board);
   ESP_LOGI(kTag, "board %s, %u modules configured", device.board.name(),
            static_cast<unsigned>(device.config.module_count()));
+}
+
+// For the display. The password goes there and to the serial console, never to a command or the log.
+bool setup_network(prometheus::SetupNetwork* out) {
+  lanot_net_status_t status;
+  if (lanot_net_get_status(&status) != LANOT_OK || !status.setup_open ||
+      lanot_net_setup_password(out->password, sizeof out->password) != LANOT_OK) {
+    return false;
+  }
+  strlcpy(out->name, status.setup_ssid, sizeof out->name);
+  strlcpy(out->address, LANOT_NET_SETUP_ADDRESS ":8080", sizeof out->address);
+  return true;
+}
+
+// The display shows sensor values with or without a network. The task is there without a display too: `rescan` can find one.
+void start_local_events(Device& device) {
+  const uint32_t interval = prometheus::local_events_interval();
+  if (interval == 0) return;
+  static prometheus::LocalEvents events(device.platform, device.root, interval,
+                                        prometheus::local_events_show_setup() ? setup_network : nullptr);
+  if (prometheus::start_local_events_task(events) != LANOT_OK) ESP_LOGE(kTag, "no memory to update the display");
 }
 
 // NVS holds the WiFi credentials, so it is only erased in the two cases where the SDK says that nothing else helps.
@@ -145,5 +171,6 @@ extern "C" void app_main(void) {
   const esp_err_t console_error = console.start();
   if (console_error != ESP_OK) ESP_LOGE(kTag, "no serial console: %s", esp_err_to_name(console_error));
 
+  start_local_events(device);
   start_network(device);
 }

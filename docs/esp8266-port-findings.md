@@ -67,7 +67,7 @@ Settings the ESP8266 project needs:
   SDK never calls the function it is given, and libstdc++ makes the lock for `static Device device;` in a function with
   it. Found on the first boot on a board: the image called `abort()` right after its first log lines, in a loop. The
   build and the emulated CPU cannot show this, because neither runs the SDK's start-up. Nothing else in the image calls
-  `pthread_once()`; code that does, `std::call_once` for one, will fail in the same way.
+  `pthread_once()`, with the drivers in it neither; code that does, `std::call_once` for one, will fail in the same way.
 
 ### The default printf breaks the protocol
 
@@ -168,6 +168,35 @@ The deepest command through the core used 3.2 kB of stack in the emulator (a flo
 the server adds 0.7 kB, and lwIP comes below that, so 6 kB for the server task looks right but has to be checked on a
 board. 8 kB is more than needed.
 
+### With the drivers
+
+Built on 2026-12-25 with all drivers and `LocalEvents`, **not run on a board**. Compared to the image without them, both with
+the web UI for the image size:
+
+| | Without | With |
+|---|---|---|
+| App image, of a slot of 983,040 | 537,712 | 578,320 |
+| Static data memory | 25,060 | 25,088 |
+| IRAM for code, of 49,152 | 26,427 | 27,579 |
+| Heap with every device connected | | +1,460 |
+| Task `events`, 3,072 of stack | | +3,170 |
+| Free in normal use | 22,040, measured | about 17,400, expected |
+| Lowest | 17,212, measured | about 12,600, expected |
+
+The limits were set for what `nodetest.esp8266.conf` needs with everything on, and the module `Ota`: 17 sections, 43 commands,
+18 modules and 625 bytes of configuration. `esp8266_limits_test` checks that it fits. The cost is in static memory:
+
+| Limit | Before | Now | Bytes |
+|---|---|---|---|
+| `LANOT_MAX_KEY`, new. The longest key is 3 characters | 16 | 8 | -384 |
+| `LANOT_MAX_CONFIG_TEXT`. The comments are left out of the image | 1,024 | 768 | -256 |
+| `LANOT_MAX_CONFIG_OPTIONS` | 64 | 48 | -64 |
+| `LANOT_MAX_NODES`, `LANOT_MAX_MODULES`, with the check for pins used twice | 16, 16 | 18, 20 | about +250 |
+| `LANOT_MAX_COMMANDS`, `LANOT_MAX_REPLY` | 48, 1,088 | the same | 0 |
+
+`cap` has 148 bytes with everything on, and up to 384 with a full command table. Free memory of 17 kB also means that a TLS
+download, estimated at 17 kB in one piece plus the handshake, does not fit next to the drivers.
+
 ## TLS for OTA
 
 - TLS 1.2 with ECDHE and AES-GCM builds and links with mbedTLS 3.6.3.
@@ -192,7 +221,7 @@ Sizes: S is up to a day or two, M about a week, L several weeks.
 | Network layer | M | `net_machine` and `net_text` have no platform code. `net_idf.cpp` (525 lines) uses ESP-IDF 6 calls: `esp_netif` objects do not exist, events and `esp_wifi` are close. AP and station at the same time cost RAM |
 | Partitions and OTA | M | No rollback in the bootloader. Needs our own boot counter, which only helps if the image gets as far as `app_main`. The table is final from the first flash |
 | TLS for OTA | M | RAM, and pinned certificates; see above |
-| Bus layer: I2C, onewire, DHT, NeoPixel | M | I2C is in software. Onewire, DHT and NeoPixel need exact timing, with no RMT hardware and with WiFi interrupts |
+| Bus layer: I2C, onewire, DHT, NeoPixel | M | Written, not run on a chip. All in software; how each deals with interrupts is in `src/firmware/esp8266/README.md` |
 | Memory work and long-run tests on boards | M | Only shows on hardware: heap fragmentation, watchdog, many clients |
 
 Added up, that is a rough four to six weeks, most of it in things that need a board. Moving a board from MicroPython needs
@@ -292,5 +321,6 @@ qemu-system-xtensa -M sim -cpu lx106 -m 8M -nographic -monitor none -semihosting
 - The servers on ESP8266's lwIP. They compile and link; their tests only ran on Linux.
 - A TLS connection: memory, time, and whether it works with the servers we would use.
 - Task stack sizes on the device, and how much the IRAM heap helps.
-- Drivers and their timing with WiFi on.
+- Drivers and their timing with WiFi on. The buses are tested against simulated wires, with interrupts at bad moments, and the
+  timing of the code itself was only counted in the disassembly.
 - Which of the boards in use have 1 MB of flash. That decides how many can move at all.

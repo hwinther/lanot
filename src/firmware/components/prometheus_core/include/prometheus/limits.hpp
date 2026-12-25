@@ -13,6 +13,11 @@
 #ifndef LANOT_MAX_COMMANDS
 #define LANOT_MAX_COMMANDS 96
 #endif
+// A prefix and a data value together, such as "ssb", with the terminating zero. A command with a longer one is left out,
+// with an error in the log. Every command needs this much in the command table and in each buffer for replies.
+#ifndef LANOT_MAX_KEY
+#define LANOT_MAX_KEY 16
+#endif
 // Nodes created by modules.
 #ifndef LANOT_MAX_NODES
 #define LANOT_MAX_NODES 32
@@ -51,7 +56,7 @@ constexpr int kMaxI2cBuses = LANOT_MAX_I2C_BUSES;
 constexpr size_t kMaxCommandLine = 128;  // the command itself, without arguments
 constexpr size_t kMaxName = 24;    // node name
 constexpr size_t kMaxPrefix = 8;   // command prefix
-constexpr size_t kMaxKey = 16;     // prefix + data value
+constexpr size_t kMaxKey = LANOT_MAX_KEY;  // prefix + data value
 constexpr size_t kMaxMethod = 32;  // method name
 constexpr size_t kMaxPinName = 16;
 constexpr size_t kMaxCallback = 64;

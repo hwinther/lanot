@@ -147,6 +147,9 @@ jobs:
               idf.py -DLANOT_WEB_UI=/lanot/src/ui/dist/index.html.gz build
               python3 tools/merge_bin.py build build/nodetest-esp8266.bin
               python3 "$IDF_PATH/tools/idf_size.py" build/lanot-nodetest-esp8266.map
+              # The other pins, for the carrier board. lolin-d1-mini has the same ones as the default
+              idf.py -B build-rev-c -DLANOT_BOARD=lanot-pcb-rev-c -DLANOT_WEB_UI=/lanot/src/ui/dist/index.html.gz build
+              python3 tools/merge_bin.py build-rev-c build/nodetest-esp8266-lanot-pcb-rev-c.bin
             '
 
       # One file to write at offset 0 with esptool, see docs/hardware-test-plan.md.
@@ -154,7 +157,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nodetest-esp8266
-          path: src/firmware/esp8266/build/nodetest-esp8266.bin
+          path: src/firmware/esp8266/build/nodetest-esp8266*.bin
           if-no-files-found: error
           retention-days: 30
 

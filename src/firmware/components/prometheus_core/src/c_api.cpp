@@ -1,4 +1,5 @@
 // The C interface on top of the C++ core.
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -35,6 +36,24 @@ bool is_true(const char* text) {
     if (lower != kWord[i]) return false;
   }
   return i == 4 && text[4] == '\0';
+}
+
+// Boards with few pins have more than one name for some of them, for devices that cannot be connected at the same time.
+// This finds a configuration that uses both. Modules with the same name for a pin share it, as those on an I2C bus do.
+lanot_err_t claim_pin(const BoardProfile& board, const char* logical, int gpio) {
+  if (g_core.instance == 0) return LANOT_OK;  // not from a configuration
+  const uint8_t name = board.index(logical);
+  for (size_t i = 0; i < g_core.pin_use_count; ++i) {
+    const PinUse& other = g_core.pin_uses[i];
+    if (other.gpio != gpio) continue;
+    if (other.name == name) return LANOT_OK;
+    char message[96];
+    snprintf(message, sizeof message, "GPIO %d is used twice, as %s and as %s", gpio, board.name_at(other.name), logical);
+    lanot_log(LANOT_LOG_ERROR, message);
+    return LANOT_ERR_INVALID_STATE;
+  }
+  if (g_core.pin_use_count < kMaxBoardPins) g_core.pin_uses[g_core.pin_use_count++] = {static_cast<uint8_t>(gpio), name};
+  return LANOT_OK;
 }
 
 }  // namespace
@@ -172,11 +191,12 @@ lanot_err_t lanot_config_bool(const lanot_config_t* cfg, const char* key, bool* 
 
 lanot_err_t lanot_config_pin(const lanot_config_t* cfg, const char* key, int* gpio) {
   const char* logical = cpp(cfg).option(key);
-  return logical != nullptr ? cpp(cfg).board().find(logical, gpio) : LANOT_ERR_NOT_FOUND;
+  return logical != nullptr ? lanot_config_board_pin(cfg, logical, gpio) : LANOT_ERR_NOT_FOUND;
 }
 
 lanot_err_t lanot_config_board_pin(const lanot_config_t* cfg, const char* logical, int* gpio) {
-  return cpp(cfg).board().find(logical, gpio);
+  const lanot_err_t error = cpp(cfg).board().find(logical, gpio);
+  return error == LANOT_OK ? claim_pin(cpp(cfg).board(), logical, *gpio) : error;
 }
 
 // --- Hardware ---
