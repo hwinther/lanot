@@ -49,7 +49,7 @@ class CompletedSlot : public ImageReader {
 
 }  // namespace
 
-const char* SignedUpdate::run(const char* url, const RunningImage& running) {
+const char* SignedUpdate::run(const char* url, const ReleaseInfo& running) {
   if (!keys_.valid() || keys_.size() == 0) return "there is no public key to check an image with";
   HttpUrl source;
   if (!split_http_url(url, source)) return "the address of the source cannot be used";
@@ -67,7 +67,7 @@ const char* SignedUpdate::run(const char* url, const RunningImage& running) {
     // The only thing that is not there to be read is a trailer of another size
     if (bad != ImageError::kNone) return describe(bad == ImageError::kRead ? ImageError::kFormat : bad);
     events_.offered(trailer.version);
-    error = reject_release(running.project, running.version, trailer.project, trailer.version);
+    error = reject_release(running, {trailer.project, trailer.version, trailer.board}, error_);
     if (error != nullptr) return error;
   }
 
@@ -121,11 +121,11 @@ const char* SignedUpdate::request(const HttpUrl& url, bool trailer_only) {
       if (url.port >= unit) port[at++] = static_cast<char>('0' + url.port / unit % 10);
     }
   }
-  static_assert(kNamedTrailerSize == 208, "it is in the request below");
+  static_assert(kNamedTrailerSize == 240, "it is in the request below");
   if (!text("GET ") || !(url.path[0] == '/' || text("/")) || !(url.path[0] == '\0' || text(url.path)) ||
       !text(" HTTP/1.1\r\nHost: ") || !text(url.host) || !text(port) ||
       !text("\r\nUser-Agent: lanot\r\nAccept-Encoding: identity\r\nConnection: close\r\n") ||
-      (trailer_only && !text("Range: bytes=-208\r\n")) || !text("\r\n")) {
+      (trailer_only && !text("Range: bytes=-240\r\n")) || !text("\r\n")) {
     return "the connection was lost";
   }
 
@@ -213,7 +213,7 @@ const char* SignedUpdate::fetch_image(const HttpUrl& url) {
 }
 
 // Everything once more, from flash. The trailer also has to be the one that was approved: another signed image, an older
-// one for example, may have been sent the second time.
+// one or one for another board, may have been sent the second time.
 const char* SignedUpdate::check_written() {
   CompletedSlot file(slot_, held_, sizeof held_);
   if (!file.read(file_length_ - sizeof trailer_, chunk_, sizeof trailer_)) return describe(ImageError::kRead);

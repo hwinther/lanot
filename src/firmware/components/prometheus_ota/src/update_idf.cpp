@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "esp_app_desc.h"
+#include "esp_app_format.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
@@ -23,6 +24,7 @@
 #include "freertos/task.h"
 #include "lanot/lanot_ota.h"
 #include "mbedtls/x509.h"
+#include "prometheus_ota/board.hpp"
 #include "prometheus_ota/confirm.hpp"
 #include "prometheus_ota/image_trailer.hpp"
 #include "prometheus_ota/update_rules.hpp"
@@ -44,6 +46,11 @@ constexpr uint32_t kRestartDelayMs = 2000;  // to let clients see that it worked
 
 constexpr PublicKeys kKeys = PublicKeys::parse(CONFIG_LANOT_OTA_PUBLIC_KEYS);
 static_assert(kKeys.valid(), "CONFIG_LANOT_OTA_PUBLIC_KEYS is not what tools/ota_image.py public-key prints");
+
+// Where the linker script puts the section of LANOT_BOARD_RECORD
+constexpr size_t kBoardOffset =
+    sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);
+static_assert(kBoardOffset == 288, "it is in every image");
 
 char g_url[kMaxSourceUrl];
 std::atomic<bool> g_busy{false};
@@ -200,7 +207,12 @@ const char* download(esp_https_ota_handle_t handle, const esp_partition_t* slot,
   PsaCrypto crypto;
   if (psa_crypto_init() != PSA_SUCCESS) return describe(ImageError::kCrypto);
   const ImageError image_error = verify_image(reader, static_cast<size_t>(size), PayloadType::kApp, kKeys, crypto);
-  return image_error == ImageError::kNone ? nullptr : describe(image_error);
+  if (image_error != ImageError::kNone) return describe(image_error);
+  // Only now, because esp_https_ota does not hand out this part of the image before it is in flash. It is not the slot to
+  // start from yet
+  BoardRecord board;
+  if (!reader.read(kBoardOffset, &board, sizeof board)) return describe(ImageError::kRead);
+  return reject_board(kBoardRecord, board, text);
 }
 
 // Returns nullptr when the new image is the one to start next.
@@ -283,7 +295,7 @@ using namespace prometheus::ota;
 
 extern "C" lanot_err_t lanot_ota_set_source(const char* url) {
   if (g_url[0] != '\0') return LANOT_ERR_INVALID_STATE;
-  if (!make_source_url(url, CONFIG_IDF_TARGET, g_url)) return LANOT_ERR_INVALID_ARG;
+  if (!make_source_url(url, CONFIG_IDF_TARGET, kBoardRecord.name, g_url)) return LANOT_ERR_INVALID_ARG;
   report_rollback();
   return LANOT_OK;
 }

@@ -15,7 +15,7 @@ extern "C" {
 
 /* Buffer sizes, including the terminating zero. */
 #define LANOT_OTA_VERSION_SIZE 33
-#define LANOT_OTA_ERROR_SIZE 64
+#define LANOT_OTA_ERROR_SIZE 96 /* the longest text has the names of two boards in it */
 
 /* Between the end of one attempt and the next. Anyone on the network can start an update, and each attempt costs a
  * TLS handshake and may rewrite the flash. */
@@ -47,8 +47,9 @@ typedef enum {
 } lanot_ota_start_t;
 
 /* Where updates come from. Only the configuration may decide this, never a command. https:// only, or http:// only on
- * ESP8266, which has no TLS and always asks for a signature; `{target}` becomes the name of the chip. LANOT_ERR_INVALID_ARG if the URL cannot be used, LANOT_ERR_INVALID_STATE if there
- * is a source already. Call it at startup. */
+ * ESP8266, which has no TLS and always asks for a signature; `{target}` becomes the name of the chip and `{board}` the
+ * name of the board profile. LANOT_ERR_INVALID_ARG if the URL cannot be used, LANOT_ERR_INVALID_STATE if there is a source
+ * already. Call it at startup. */
 lanot_err_t lanot_ota_set_source(const char *url);
 
 /* Fetches the image of the source, and restarts into it if it is a different one. */

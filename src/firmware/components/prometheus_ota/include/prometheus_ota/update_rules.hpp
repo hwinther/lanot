@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "lanot/lanot_ota.h"
+#include "prometheus_ota/board.hpp"
 #include "prometheus_ota/ota_limits.hpp"
 
 namespace prometheus::ota {
@@ -12,9 +13,10 @@ namespace prometheus::ota {
 // kHttp is only for a device that installs nothing without a signature, because then nothing protects the way there.
 enum class Scheme { kHttps, kHttp };
 
-// Checks the URL from the configuration and writes it with `{target}` replaced. False if it cannot be used:
+// Checks the URL from the configuration and writes it with `{target}` and `{board}` replaced. False if it cannot be used:
 // another scheme, no host, a user name or password in it, characters that do not belong in a URL, or too long.
-bool make_source_url(const char* url, const char* target, char (&out)[kMaxSourceUrl], Scheme scheme = Scheme::kHttps);
+bool make_source_url(const char* url, const char* target, const char* board, char (&out)[kMaxSourceUrl],
+                     Scheme scheme = Scheme::kHttps);
 
 // The parts of an http:// URL that make_source_url() has accepted, for a request.
 struct HttpUrl {
@@ -43,10 +45,19 @@ struct Release {
 // False for anything else, a bare commit for one, because that has no order.
 bool parse_release(const char* version, Release& out);
 
+// Why an image for another board must not be installed, or nullptr: the pins are different, and it would be kept, because
+// it still gets on the network. `text` is where the answer is written if it needs to be. An image without the magic of a
+// record was built before there was one, and is accepted.
+const char* reject_board(const BoardRecord& running, const BoardRecord& offered, char (&text)[LANOT_OTA_ERROR_SIZE]);
+
+struct ReleaseInfo {
+  const char* project;
+  const char* version;
+  const char* board;
+};
 // The rule of devices that fetch without TLS, where someone else may choose which signed image they get: only this device,
-// and only a newer version than the running one. Returns why not, or nullptr.
-const char* reject_release(const char* running_project, const char* running_version, const char* project,
-                           const char* version);
+// only this board, and only a newer version than the running one. Returns why not, in `text` if it needs to be, or nullptr.
+const char* reject_release(const ReleaseInfo& running, const ReleaseInfo& offered, char (&text)[LANOT_OTA_ERROR_SIZE]);
 
 // Copies a version from an image, without anything that is not printable ASCII.
 void copy_version(char (&out)[LANOT_OTA_VERSION_SIZE], const char* version);

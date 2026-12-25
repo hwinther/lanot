@@ -23,6 +23,7 @@
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 #include "nvs.h"
+#include "prometheus_ota/board.hpp"
 #include "prometheus_ota/confirm.hpp"
 #include "prometheus_ota/signed_update.hpp"
 #include "prometheus_ota/trial.hpp"
@@ -270,7 +271,8 @@ void update_task(void*) {
       MbedtlsCrypto crypto;
       const std::unique_ptr<SignedUpdate> update(
           new (std::nothrow) SignedUpdate(connection, target, crypto, events, kKeys));
-      const char* reason = update == nullptr ? "out of memory" : update->run(g_url, {running->project_name, running->version});
+      const ReleaseInfo release = {running->project_name, running->version, kBoardRecord.name};
+      const char* reason = update == nullptr ? "out of memory" : update->run(g_url, release);
       if (reason == nullptr) reason = start_next(slot, running->version);
       if (reason != nullptr) strncpy(error, reason, sizeof error - 1);  // it may be inside `update`
     }
@@ -372,7 +374,8 @@ using namespace prometheus::ota;
 extern "C" lanot_err_t lanot_ota_set_source(const char* url) {
   if (g_url[0] != '\0') return LANOT_ERR_INVALID_STATE;
   HttpUrl parts;
-  if (!make_source_url(url, CONFIG_IDF_TARGET, g_url, Scheme::kHttp) || !split_http_url(g_url, parts)) {
+  if (!make_source_url(url, CONFIG_IDF_TARGET, kBoardRecord.name, g_url, Scheme::kHttp) ||
+      !split_http_url(g_url, parts)) {
     g_url[0] = '\0';
     ESP_LOGE(kTag, "the source has to be a plain http:// address, there is no TLS on this chip");
     return LANOT_ERR_INVALID_ARG;

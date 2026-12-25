@@ -17,8 +17,9 @@ must_fail() {
     if grep Traceback error.txt; then exit 1; fi
 }
 
-# An image starts with 0xe9 and has a length that is a multiple of 16
-{ printf '\351'; head -c 4111 /dev/urandom; } >app.bin
+# An image starts with 0xe9, has a length that is a multiple of 16, and a record with its board: 40 bytes
+{ printf '\351'; head -c 2039 /dev/urandom; printf 'LANOTBRDtest-board'; head -c 22 /dev/zero; head -c 2032 /dev/urandom; } >app.bin
+{ printf '\351'; head -c 4111 /dev/urandom; } >no_board.bin
 head -c 1001 /dev/urandom >module.bin
 for key in one two; do
     openssl ecparam -name prime256v1 -genkey -noout -out "$key.pem"
@@ -37,12 +38,19 @@ openssl dgst -sha256 -sign two.pem -out signature_module to_sign_module
 ota_image attach module.bin to_sign_module signature_module module_signed.ota
 for file in unsigned.ota module.ota signed.ota module_signed.ota; do ota_image show "$file" >/dev/null; done
 
+test "$(ota_image prepare app.bin one.pub.pem to_sign)" = 'board test-board'
+ota_image show signed.ota | grep -q '^board  *test-board$'
+
 must_fail ota_image pack module.bin out.ota             # not an app
+must_fail ota_image pack no_board.bin out.ota
+must_fail ota_image prepare no_board.bin one.pub.pem out
+must_fail ota_image attach app.bin to_sign signature .  # it has no project name to make a file name of
 must_fail ota_image prepare app.bin one.pem out         # never takes a private key
 must_fail ota_image attach module.bin to_sign signature out.ota
 must_fail ota_image attach app.bin to_sign to_sign out.ota
 must_fail ota_image show app.bin
-{ cat unsigned.ota | head -c 100; printf X; tail -c +102 unsigned.ota; } >changed.ota
+# Not one of the random bytes, which may already be what it is changed to
+LC_ALL=C sed 's/LANOTBRDtest/LANOTBRDbest/' unsigned.ota >changed.ota
 must_fail ota_image show changed.ota
 
 "$test_program" "$dir"

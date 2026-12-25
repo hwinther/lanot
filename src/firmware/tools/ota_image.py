@@ -3,7 +3,7 @@
 src/firmware/components/prometheus_ota/FORMAT.md. Needs nothing but Python 3.8.
 
     ota_image.py pack IN OUT                              without a signature; the firmware build runs this
-    ota_image.py show FILE                                print the trailer and check the checksum
+    ota_image.py show FILE                                print the trailer and the board, and check the checksum
     ota_image.py public-key KEY.pub.pem                   a public key as CONFIG_LANOT_OTA_PUBLIC_KEYS wants it
 
 Signing takes three steps, because this program never reads a private key:
@@ -12,8 +12,11 @@ Signing takes three steps, because this program never reads a private key:
     openssl dgst -sha256 -sign KEY.pem -out SIG TO_SIGN
     ota_image.py attach IN TO_SIGN SIG OUT
 
-IN may be packed already; its old trailer is then replaced. An image for ESP8266 gets the second version of the trailer,
-which also has the name and version from the image in it.
+If OUT of attach is a folder, the file in it is named after the image: <project>-<board>.ota.bin.
+
+IN may be packed already; its old trailer is then replaced. The board profile comes from a record that the build puts in
+the image, and an image without one is refused. An image for ESP8266 gets the third version of the trailer, which also has
+the project, the version and the board from the image in it.
 """
 import argparse
 import base64
@@ -26,17 +29,20 @@ import sys
 MAGIC = b'LANOTIMG'
 END_MAGIC = b'LNTE'
 VERSION = 1
-NAMED_VERSION = 2
+NAMED_VERSION = 3
 TYPES = {'app': 1, 'module': 2}
 NONE = 0
 ECDSA_P256_SHA256 = 1
 ALGORITHMS = {NONE: 'none', ECDSA_P256_SHA256: 'ecdsa-p256-sha256'}
 HEADER = struct.Struct('<8sBBBBI32s8sH6s')
-NAMES = struct.Struct('<32s32s')  # behind the header in version 2: project and version
+NAMES = struct.Struct('<32s32s32s')  # behind the header in version 3: project, version and board
 FOOTER = struct.Struct('<I8s4s')
 # Up to the project name in esp_app_desc_t: the magic word, secure version, reserved, version, project
 APP_DESCRIPTION = struct.Struct('<II8s32s32s')
 APP_MAGIC = 0xabcd5432
+# BoardRecord in prometheus_ota/board.hpp
+BOARD_MAGIC = b'LANOTBRD'
+BOARD_NAME = re.compile(rb'([A-Za-z0-9._-]{1,23})\0+')
 # What a device can put in order, as in update_rules.cpp
 RELEASE = re.compile(r'v?\d{1,9}\.\d{1,9}\.\d{1,9}(-\d{1,9}-g[0-9a-f]+)?(-dirty)?')
 # SubjectPublicKeyInfo of an uncompressed P-256 key, up to the key itself
@@ -57,12 +63,28 @@ def split(data):
     return data[:-length], data[-length:]
 
 
-def esp8266_names(payload):
-    """Project and version of an image for ESP8266, or None. The other chips have the description at offset 32, behind the
-    larger header of their images; on ESP8266 it is at the start of the segment with the constants."""
+def board_of(payload):
+    """The board profile that an app image was built for."""
+    parts = payload.split(BOARD_MAGIC)
+    if len(parts) == 1:
+        fail('the image does not say which board it is for. Was it built before images did?')
+    name = BOARD_NAME.fullmatch(parts[1][:32])
+    if len(parts) != 2 or len(parts[1]) < 32 or not name:
+        fail('cannot tell which board the image is for')
+    return name[1].decode()
+
+
+def names_of(payload):
+    """Project and version of an app image, and whether it is for ESP8266. The other chips have the description at offset
+    32, behind the larger header of their images; on ESP8266 it is at the start of the segment with the constants."""
     magic = struct.pack('<I', APP_MAGIC)
-    if payload[32:36] == magic:
-        return None
+
+    def names(start):
+        _, _, _, version, project = APP_DESCRIPTION.unpack_from(payload, start)
+        return project.split(b'\0')[0], version.split(b'\0')[0]
+
+    if payload[32:36] == magic and len(payload) >= 32 + APP_DESCRIPTION.size:
+        return (*names(32), False)
     if payload[:1] != b'\xe9' or len(payload) < 16:
         fail('this is not a firmware image')
     offset = 8
@@ -73,29 +95,28 @@ def esp8266_names(payload):
         offset += 8
         for start in range(offset, offset + 32, 4):
             if payload[start:start + 4] == magic and start + APP_DESCRIPTION.size <= len(payload):
-                _, _, _, version, project = APP_DESCRIPTION.unpack_from(payload, start)
-                return project.split(b'\0')[0], version.split(b'\0')[0]
+                return (*names(start), True)
         offset += length
-    return None
+    return b'', b'', False
 
 
 def make_header(payload, payload_type, algorithm, key_id=bytes(8), signature_length=0):
     """Everything that is signed."""
     if not payload:
         fail('the file is empty')
-    names = None
+    named = False
     if payload_type == TYPES['app']:
         if payload[:1] != b'\xe9' or len(payload) % 16 != 0:
             fail('this is not a firmware image')
-        names = esp8266_names(payload)
-    header = HEADER.pack(MAGIC, NAMED_VERSION if names else VERSION, payload_type, algorithm, 0, len(payload),
+        board = board_of(payload)
+        project, version, named = names_of(payload)
+    header = HEADER.pack(MAGIC, NAMED_VERSION if named else VERSION, payload_type, algorithm, 0, len(payload),
                          hashlib.sha256(payload).digest(), key_id, signature_length, bytes(6))
-    if names:
-        project, version = names
+    if named:
         if not project or not RELEASE.fullmatch(version.decode('latin-1')):
             fail('no device would take the version "%s": it has to come from a tag like v1.2.3'
                  % version.decode('latin-1'))
-        header += NAMES.pack(project, version)
+        header += NAMES.pack(project, version, board.encode())
     return header
 
 
@@ -157,11 +178,14 @@ def prepare(args):
     header = make_header(payload, TYPES[args.type], ECDSA_P256_SHA256, key_id_of(key), 64)
     args.to_sign.write_bytes(header)
     if len(header) > HEADER.size:
-        print('project %s, version %s' % tuple(name.rstrip(b'\0').decode() for name in NAMES.unpack(header[HEADER.size:])))
+        print('project %s, version %s, board %s'
+              % tuple(name.rstrip(b'\0').decode() for name in NAMES.unpack(header[HEADER.size:])))
         # The firmware has its keys as they are, so they can be found
         if key[1:] not in payload:
             print('ota_image.py: WARNING: this image does not know the key it is signed with. A device that runs it can '
                   'only be updated with another key, or over USB', file=sys.stderr)
+    elif args.type == 'app':
+        print('board %s' % board_of(payload))
 
 
 def attach(args):
@@ -172,7 +196,14 @@ def attach(args):
     _, _, payload_type, _, _, length, digest, _, _, _ = HEADER.unpack(header[:HEADER.size])
     if length != len(payload) or digest != hashlib.sha256(payload).digest():
         fail('%s was prepared for another file' % args.to_sign)
-    args.output.write_bytes(join(payload, header, raw_signature(args.signature.read_bytes())))
+    output = args.output
+    if output.is_dir():
+        project = names_of(payload)[0].decode('latin-1') if payload_type == TYPES['app'] else ''
+        if not re.fullmatch(r'[A-Za-z0-9._-]+', project):
+            fail('this file has no name of its own, so OUT cannot be a folder')
+        output = output / ('%s-%s.ota.bin' % (project, board_of(payload)))
+    output.write_bytes(join(payload, header, raw_signature(args.signature.read_bytes())))
+    print(output)
 
 
 def show(args):
@@ -186,7 +217,11 @@ def show(args):
     print('type       %s' % {number: name for name, number in TYPES.items()}.get(payload_type, payload_type))
     if version == NAMED_VERSION:
         names = NAMES.unpack(trailer[HEADER.size:HEADER.size + NAMES.size])
-        print('project    %s\nversion    %s' % tuple(name.rstrip(b'\0').decode('ascii', 'replace') for name in names))
+        print('project    %s\nversion    %s\nboard      %s'
+              % tuple(name.rstrip(b'\0').decode('ascii', 'replace') for name in names))
+    elif payload_type == TYPES['app']:
+        # Not in this version of the trailer. Images from before the record are still around, so this one is no reason to stop
+        print('board      %s' % (board_of(payload) if BOARD_MAGIC in payload else 'unknown'))
     print('algorithm  %s' % ALGORITHMS.get(algorithm, algorithm))
     print('length     %d' % length)
     print('sha256     %s' % digest.hex())
