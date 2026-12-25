@@ -16,6 +16,7 @@ and fixed buffers for everything that comes from the network (sizes in `limits.h
 | `prometheus/schema.hpp` | `schema`, `schemauri` and the extended schema |
 | `prometheus/config.hpp` | Device configuration and board profiles |
 | `prometheus/modules.hpp` | Registered modules, and starting the configured ones |
+| `prometheus/qr.hpp` | QR codes with up to 106 bytes, for a display |
 | `prometheus/stats.hpp` | The text of `stats`; the platform has the numbers |
 | `prometheus/platform.hpp` | What the platform has to implement |
 
@@ -78,6 +79,8 @@ docker build --target test -f src/firmware/test/Dockerfile .
 The files in `src/firmware/test/golden` hold what the MicroPython version answers, written by
 `src/firmware/test/dump_golden.py`. The build fails if they no longer match `src/core`; run the script again
 and check the difference. `--target gcc8` compiles the core with GCC 8, for the ESP8266 toolchain later.
+
+`golden/qr.txt` is not from the MicroPython version, which has no QR codes. It comes from another encoder, see `dump_qr.py`.
 
 ## Differences from the MicroPython version
 

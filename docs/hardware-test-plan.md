@@ -235,8 +235,14 @@ list.
       Unplug the display for more than 5 seconds: the log says once that it does
       not answer. Plug it in: it shows values again by itself.
 - [ ] **Setup network on the display:** type `setup` on the console. Within 5
-      seconds the display shows the same name and password as the console, and
-      `192.168.4.1:8080`. All of it can be read, and nothing is cut off.
+      seconds the display shows a QR code with the password next to it. After 10
+      seconds it shows the same name and password as the console, and
+      `192.168.4.1:8080`, and then they take turns. All of it can be read, and
+      nothing is cut off.
+- [ ] **QR code:** scan it with the camera of a phone, which offers to join the
+      network and does so without typing. Android: ______ iPhone: ______ If it
+      does not work, note the distance, and whether it is better in a dark or a
+      bright room: ______
 - [ ] A phone can join with what the display says, and open that address.
 - [ ] Send credentials from the phone. When the board has connected, the
       password is gone from the display within about a second, and the values

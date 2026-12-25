@@ -8,6 +8,7 @@
 #include "fake_devices.hpp"
 #include "lanot/lanot_drivers.h"
 #include "prometheus/local_events.hpp"
+#include "prometheus/qr.hpp"
 #include "timed_hal.hpp"
 
 using namespace prometheus;
@@ -102,6 +103,7 @@ class Rig {
     while (hal.elapsed_us < end) step();
   }
   std::string shown(int x, int y) { return text_at(last_picture(board_.ssd1306), x, y); }
+  Bytes picture() { return last_picture(board_.ssd1306); }
   size_t pictures() { return picture_count(board_.ssd1306); }
   Breadboard& breadboard() { return board_; }
 
@@ -322,8 +324,53 @@ class SetupRig : public Rig {
     events = std::make_unique<LocalEvents>(platform, root, local_events_interval(), fake_setup);
   }
   ~SetupRig() { g_setup_open = false; }
-  bool password_shown() { return shown(0, 40) == "examplepass2"; }
+  bool text_shown() { return shown(0, 40) == "examplepass2"; }
+  bool code_shown() { return shown(80, 40) == "exampl" && shown(80, 50) == "epass2"; }
+  bool password_shown() { return text_shown() || code_shown(); }
 };
+
+// The picture has a code for this text, dark on light, with `scale` pixels per module and a quiet zone of this many pixels.
+void check_code(const Bytes& picture, const std::string& text, int scale, int left, int top) {
+  QrCode code;
+  CHECK(code.encode(text.data(), text.size()));
+  CHECK_EQ(picture.size(), 1024u);
+  if (picture.size() != 1024) return;
+  const int width = code.size() * scale + 2 * left;
+  const int height = code.size() * scale + 2 * top;
+  const int first = (64 - height) / 2;
+  int wrong = 0;
+  for (int y = 0; y < 64; ++y) {
+    for (int x = 0; x < 80; ++x) {
+      const bool lit = (picture[static_cast<size_t>(y / 8 * 128 + x)] >> (y % 8) & 1) != 0;
+      bool expected = x < width && y >= first && y < first + height;
+      const int column = x - left;
+      const int row = y - first - top;
+      if (column >= 0 && row >= 0 && code.dark(column / scale, row / scale)) expected = false;
+      wrong += lit == expected ? 0 : 1;
+    }
+  }
+  CHECK_EQ(wrong, 0);
+}
+
+std::string network_text(const std::string& name, const std::string& password) {
+  SetupNetwork network = {};
+  snprintf(network.name, sizeof network.name, "%s", name.c_str());
+  snprintf(network.password, sizeof network.password, "%s", password.c_str());
+  char text[128];
+  const size_t length = setup_network_text(network, text, sizeof text);
+  CHECK_EQ(strlen(text), length);
+  char small[128];
+  CHECK_EQ(setup_network_text(network, small, length), 0u);  // no room for the zero
+  CHECK_EQ(setup_network_text(network, small, length + 1), length);
+  return text;
+}
+
+void test_setup_network_text() {
+  CHECK_STR(network_text("nodetest-0abcde", "examplepass2"), "WIFI:T:WPA;S:nodetest-0abcde;P:examplepass2;;");
+  CHECK_STR(network_text("a\\b;c,d:e\"f g'h", "a;b:c"), "WIFI:T:WPA;S:a\\\\b\\;c\\,d\\:e\\\"f g'h;P:a\\;b\\:c;;");
+  // Nothing can be longer
+  CHECK_EQ(network_text(std::string(32, ';'), std::string(16, ';')).size(), 114u);
+}
 
 void test_setup() {
   SetupRig rig;
@@ -331,12 +378,26 @@ void test_setup() {
   CHECK_STR(rig.shown(0, 20), "temp 25.08");
   open_setup("nodetest-0abcde");
   rig.run_for(1100);
+  check_code(rig.picture(), "WIFI:T:WPA;S:nodetest-0abcde;P:examplepass2;;", 2, 8, 3);
+  CHECK_STR(rig.shown(80, 0), "Scan,");
+  CHECK_STR(rig.shown(80, 10), "or use");
+  CHECK_STR(rig.shown(80, 20), "pass-");
+  CHECK_STR(rig.shown(80, 30), "word:");
+  CHECK(rig.code_shown());
+  // Then the text, and the code again
+  rig.run_for(8000);
+  CHECK(rig.code_shown());
+  rig.run_for(2000);
   CHECK_STR(rig.shown(0, 0), "WiFi setup:");
   CHECK_STR(rig.shown(0, 10), "nodetest-0abcde");
   CHECK_STR(rig.shown(0, 20), "");
   CHECK_STR(rig.shown(0, 30), "Password:");
   CHECK_STR(rig.shown(0, 40), "examplepass2");
   CHECK_STR(rig.shown(0, 50), "192.168.4.1:8080");
+  rig.run_for(8000);
+  CHECK(rig.text_shown());
+  rig.run_for(2000);
+  CHECK(rig.code_shown());
 
   // It stays, without sensor values in between, and comes back after a text from a client
   rig.run_for(200000);
@@ -376,6 +437,10 @@ void test_setup() {
   open_setup("abcdefghijklmnopqrstuvwxy-0abcde");
   rig.run_for(1100);
   CHECK(rig.platform.longest_us < 30000);
+  // The modules are half as large then, and there is room for the whole quiet zone
+  check_code(rig.picture(), "WIFI:T:WPA;S:abcdefghijklmnopqrstuvwxy-0abcde;P:examplepass2;;", 1, 4, 4);
+  CHECK(rig.code_shown());
+  rig.run_for(10000);
   CHECK_STR(rig.shown(0, 10), "abcdefghijklmnop");
   CHECK_STR(rig.shown(0, 20), "qrstuvwxy-0abcde");
   CHECK(rig.password_shown());
@@ -390,6 +455,48 @@ void test_setup_at_start() {
   g_setup_open = false;
   rig.run_for(1100);
   CHECK(!rig.password_shown());
+}
+
+// Where there is no room for the code or a part of the password, only the text is shown.
+void test_setup_without_code() {
+  std::string text = kConfig;
+  text.replace(text.find("prefix = ss"), 11, "prefix = ss\nheight = 32");
+  SetupRig small(text);
+  open_setup("nodetest-0abcde");
+  const auto last = [&] { return small.breadboard().ssd1306.written.back(); };
+  small.run_for(1100);
+  const Bytes first = last();
+  CHECK_EQ(first.size(), 513u);
+  small.run_for(12000);
+  CHECK(last() == first);
+
+  // The longest text that the firmware can make
+  SetupRig rig;
+  open_setup(";;;;;;;;;;;;;;;;;;;;;;;;;-0abcde");
+  rig.run_for(1100);
+  std::string name;
+  for (int i = 0; i < 25; ++i) name += "\\;";
+  check_code(rig.picture(), "WIFI:T:WPA;S:" + name + "-0abcde;P:examplepass2;;", 1, 4, 4);
+
+  // Not half a password
+  g_setup_open = false;
+  rig.run_for(1100);
+  open_setup("nodetest-0abcde");
+  strcpy(g_setup.password, "examplepass23");
+  rig.run_for(1100);
+  CHECK_STR(rig.shown(80, 0), "Scan,");
+  CHECK_STR(rig.shown(80, 40), "");
+  CHECK_STR(rig.shown(80, 50), "");
+
+  // More than the largest code has room for
+  g_setup_open = false;
+  rig.run_for(1100);
+  open_setup(";;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;");
+  strcpy(g_setup.password, ";;;;;;;;;;;;;;;;");
+  for (int i = 0; i < 3; ++i) {
+    rig.run_for(10000);
+    CHECK_STR(rig.shown(0, 0), "WiFi setup:");
+  }
 }
 
 // The setup network closes while the display does not answer: the password goes as soon as it does.
@@ -479,7 +586,9 @@ int main() {
   test_errors();
   test_dht22();
   test_config();
+  test_setup_network_text();
   test_setup();
+  test_setup_without_code();
   test_setup_at_start();
   test_setup_errors();
   test_setup_interleaved();

@@ -86,9 +86,32 @@ static lanot_err_t write_text(ssd1306_t *display, const char *text, int32_t x, i
     return show(display);
 }
 
-lanot_err_t lanot_ssd1306_draw(lanot_node_t *node, const lanot_text_t *texts, size_t count) {
+void lanot_ssd1306_size(const lanot_node_t *node, int *width, int *height) {
+    const ssd1306_t *display = (const ssd1306_t *)lanot_node_ctx(node);
+    *width = display->width;
+    *height = display->height;
+}
+
+static void draw_picture(ssd1306_t *display, const lanot_picture_t *picture) {
+    for (int y = 0; y < picture->height; ++y) {
+        for (int x = 0; x < picture->width; ++x) {
+            const int column = picture->x + x;
+            const int line = picture->y + y;
+            if (column >= 0 && column < display->width && line >= 0 && line < display->height &&
+                picture->lit(picture->ctx, x, y)) {
+                set_pixel(display, column, line);
+            }
+        }
+    }
+}
+
+lanot_err_t lanot_ssd1306_draw(lanot_node_t *node, const lanot_picture_t *picture, const lanot_text_t *texts,
+                               size_t count) {
     ssd1306_t *display = (ssd1306_t *)lanot_node_ctx(node);
     clear(display);
+    if (picture != NULL) {
+        draw_picture(display, picture);
+    }
     for (size_t i = 0; i < count; ++i) {
         driver_draw_text(texts[i].text, texts[i].x, texts[i].y, display->width, display->height, set_pixel, display);
     }

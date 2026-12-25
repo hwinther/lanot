@@ -22,7 +22,13 @@ constexpr uint32_t kRetryMs = 2000;     // a DHT may not be asked more often, an
 // A thermometer may be a little slower than the datasheet says, and this costs nothing here
 constexpr uint32_t kConversionMs = LANOT_DS18X20_CONVERSION_MS + 50;
 
-constexpr uint32_t kSetupMs = 10000;    // how often the setup network is drawn again, over a text from a client
+// How long the QR code and the text of the setup network are shown in turn. A text from a client is replaced then too.
+constexpr uint32_t kSetupMs = 10000;
+
+constexpr int kQuietModules = 4;  // light modules around a QR code, from the standard
+// Above and below a code with 2 pixels per module there is only room for this many pixels, out of 8
+constexpr int kMinQuietPixels = 3;
+constexpr size_t kBesideCode = 6;  // characters next to it
 
 uint32_t g_interval_ms = 0;
 bool g_show_setup = false;
@@ -54,7 +60,40 @@ size_t shorter(const char* number, size_t length, size_t decimals) {
   return wanted < length ? wanted : length;
 }
 
+// With a backslash before a backslash and what separates the fields.
+void write_escaped(TextSink& sink, const char* text) {
+  for (; *text != '\0'; ++text) {
+    if (strchr("\\;,:\"", *text) != nullptr) sink.write("\\");
+    sink.write(text, 1);
+  }
+}
+
+// A QR code with its quiet zone. A display is dark where nothing is drawn, so the light modules are the ones that are lit:
+// many cameras do not find a code with the colours swapped.
+struct CodePicture {
+  const QrCode* code;
+  int scale;  // pixels per module
+  int left;   // the quiet zone, in pixels
+  int top;
+
+  static bool lit(const void* ctx, int x, int y) {
+    const CodePicture& self = *static_cast<const CodePicture*>(ctx);
+    if (x < self.left || y < self.top) return true;  // before dividing, which rounds towards 0
+    return !self.code->dark((x - self.left) / self.scale, (y - self.top) / self.scale);
+  }
+};
+
 }  // namespace
+
+size_t setup_network_text(const SetupNetwork& network, char* out, size_t size) {
+  BufferSink sink(out, size);
+  sink.write("WIFI:T:WPA;S:");  // WPA stands for all versions of it
+  write_escaped(sink, network.name);
+  sink.write(";P:");
+  write_escaped(sink, network.password);
+  sink.write(";;");
+  return sink.overflowed() ? 0 : sink.length();
+}
 
 lanot_err_t register_local_events() {
   g_interval_ms = 0;
@@ -151,15 +190,65 @@ lanot_err_t LocalEvents::draw(Node& display) {
   }
   lanot_text_t texts[kMaxLines];
   for (size_t i = 0; i < count_; ++i) texts[i] = {lines_[i].x, lines_[i].y, lines_[i].text};
-  return draw(display, texts, count_);
+  return draw(display, nullptr, texts, count_);
 }
 
-lanot_err_t LocalEvents::draw(Node& display, const lanot_text_t* texts, size_t count) {
-  const lanot_err_t error = lanot_ssd1306_draw(&display, texts, count);
+lanot_err_t LocalEvents::draw(Node& display, const lanot_picture_t* picture, const lanot_text_t* texts, size_t count) {
+  const lanot_err_t error = lanot_ssd1306_draw(&display, picture, texts, count);
   if (error != LANOT_OK && !display_failed_) lanot_log(LANOT_LOG_WARN, "the display does not answer");
   if (error == LANOT_OK && display_failed_) lanot_log(LANOT_LOG_INFO, "the display answers again");
   display_failed_ = error != LANOT_OK;
   return error;
+}
+
+void LocalEvents::encode_setup(const SetupNetwork& network) {
+  char text[128];
+  code_.encode(text, setup_network_text(network, text, sizeof text));
+}
+
+// Returns false when the code does not fit on the display. The password is next to it, for whoever types: that takes longer
+// than the text is shown.
+bool LocalEvents::draw_setup_code(Node& display, const SetupNetwork& network) {
+  const int size = code_.size();
+  if (size == 0) return false;  // the text was too long
+  int width = 0;
+  int height = 0;
+  lanot_ssd1306_size(&display, &width, &height);
+  CodePicture code;
+  code.code = &code_;
+  // With 1 pixel per module there is room for the whole quiet zone
+  code.scale = 2 * size + 2 * kMinQuietPixels <= height ? 2 : 1;
+  code.left = kQuietModules * code.scale;
+  const int full = (size + 2 * kQuietModules) * code.scale;
+  const int shown = full < height ? full : height;
+  code.top = (shown - size * code.scale) / 2;
+  if (code.top < kMinQuietPixels || full + static_cast<int>(8 * kBesideCode) > width) return false;
+  const lanot_picture_t picture = {
+      0, static_cast<int16_t>((height - shown) / 2), static_cast<int16_t>(full), static_cast<int16_t>(shown),
+      CodePicture::lit, &code,
+  };
+
+  const int16_t x = static_cast<int16_t>(width - 8 * static_cast<int>(kBesideCode));
+  const size_t password = strlen(network.password);
+  char first[kBesideCode + 1];
+  snprintf(first, sizeof first, "%.*s", static_cast<int>(kBesideCode), network.password);
+  const lanot_text_t texts[] = {
+      {x, 0, "Scan,"},  {x, 10, "or use"}, {x, 20, "pass-"},
+      {x, 30, "word:"}, {x, 40, first},    {x, 50, password > kBesideCode ? network.password + kBesideCode : ""},
+  };
+  // Half a password would be worse than none
+  draw(display, &picture, texts, password <= 2 * kBesideCode ? sizeof texts / sizeof texts[0] : 1);
+  return true;
+}
+
+void LocalEvents::draw_setup_text(Node& display, const SetupNetwork& network) {
+  // 16 characters fit on a line, and a name can have 32
+  const size_t length = strlen(network.name);
+  const lanot_text_t texts[] = {
+      {0, 0, "WiFi setup:"}, {0, 10, network.name},     {0, 20, length > 16 ? network.name + 16 : ""},
+      {0, 30, "Password:"},  {0, 40, network.password}, {0, 50, network.address},
+  };
+  draw(display, nullptr, texts, sizeof texts / sizeof texts[0]);
 }
 
 // True while the display belongs to the setup network: no sensor values then.
@@ -168,14 +257,12 @@ bool LocalEvents::show_setup(Node& display, uint32_t now) {
   SetupNetwork network = {};
   if (setup_(&network)) {
     if (setup_shown_ && tree_generation() == generation_ && now - started_ < kSetupMs) return true;
-    // 16 characters fit on a line, and a name can have 32
-    const size_t length = strlen(network.name);
-    const lanot_text_t texts[] = {
-        {0, 0, "WiFi setup:"}, {0, 10, network.name},     {0, 20, length > 16 ? network.name + 16 : ""},
-        {0, 30, "Password:"},  {0, 40, network.password}, {0, 50, network.address},
-    };
+    const bool text_next = setup_shown_ && setup_code_;
+    // Only once, because it takes about as long as sending a picture. The name and password stay the same while it is open.
+    if (!setup_shown_) encode_setup(network);
     setup_shown_ = true;  // also after an error, which may have come after the picture
-    draw(display, texts, sizeof texts / sizeof texts[0]);
+    setup_code_ = !text_next && draw_setup_code(display, network);
+    if (!setup_code_) draw_setup_text(display, network);
     generation_ = tree_generation();
     started_ = now;
     return true;
