@@ -128,6 +128,20 @@ test("commands that need the device key are signed with the one that was entered
   await start();
 });
 
+test("an open device takes commands without a key and says so", options, async () => {
+  await stop();
+  await start("--unsigned");
+  const device = new Device({ base });
+  assert.equal((await device.auth()).state, "unsigned");
+  assert.equal(await device.call("reset", {}, { sign: "reset" }), "ok");
+  await stop();
+  await start("--unsigned", "--key"); // with a key it is not open, whatever the option says
+  assert.equal((await device.auth()).state, "key");
+  await assert.rejects(device.call("reset", {}, { sign: "reset" }), /Refused: needs a signature/);
+  await stop();
+  await start();
+});
+
 // The state machine is the firmware's, so this takes as long as it does there: about 25 seconds. The last test, because
 // the simulator ends with the setup network.
 test("WiFi setup: a wrong password, then the right one", options, async () => {

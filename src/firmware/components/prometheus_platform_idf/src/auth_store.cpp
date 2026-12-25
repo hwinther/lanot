@@ -92,7 +92,8 @@ void start_auth(Dispatcher& dispatcher, const DeviceConfig& config) {
   if (dispatcher.auth().has_key()) {
     ESP_LOGI(kTag, "device %s has a key", id);
   } else if (allow_unsigned) {
-    ESP_LOGE(kTag, "device %s has no key, and allow_unsigned is on: anyone on the network can reset and update it", id);
+    ESP_LOGE(kTag, "device %s is OPEN: no key, and allow_unsigned is on. Anyone on the network can reset, update and "
+             "reconfigure it. Set a key with: key <64 hex digits>", id);
   } else {
     ESP_LOGW(kTag, "device %s has no key: reset, updates and such only work here. Set one with: key <64 hex digits>", id);
   }

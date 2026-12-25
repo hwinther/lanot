@@ -352,6 +352,15 @@ void test_no_key() {
     CHECK_STR(device.send("s\r\n"), "Refused: needs a signature");
   }
   {
+    // the same after a restart: the option never weakens a device that has a key
+    Device device(store, true);
+    CHECK_STR(device.send("auth\r\n"), "lanot1 a0b1c2d3e4f5 0 key");
+    CHECK_STR(device.send("s\r\n"), "Refused: needs a signature");
+    CHECK_STR(device.send("reset\r\n"), "Refused: needs a signature");
+    CHECK_STR(device.http("reset"), "403 {\"value\": \"Refused: needs a signature\"}");
+    CHECK_STR(device.send("s\r_n=1&_mac=" + std::string(64, '0') + "\n"), "Refused: wrong signature");
+  }
+  {
     // the storage cannot be read: a key may be there, so nothing is open
     store.readable = false;
     Device device(store, true);

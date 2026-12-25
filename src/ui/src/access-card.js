@@ -40,7 +40,7 @@ export function accessCard(device, monitor) {
     }
     const { id, state } = auth;
     const has = Boolean(keyOf(id));
-    const first = state === "nokey" && !device.viaHub && location.hostname === SETUP_HOST;
+    const first = (state === "nokey" || state === "unsigned") && !device.viaHub && location.hostname === SETUP_HOST;
     about.textContent =
       state === "key"
         ? has
@@ -48,7 +48,10 @@ export function accessCard(device, monitor) {
           : "Restarting, updating and WiFi changes need the key of the device. It stays in this browser."
         : state === "nokey"
           ? `Without a key the device refuses to be restarted, updated or changed.${first ? "" : " Set one on its serial console."}`
-          : "Commands need no key.";
+          : state === "unsigned"
+            ? "This device is open: it has no key, so anyone on the network can restart, update or change it."
+            : "The device cannot read its key.";
+    about.className = style.note[state === "unsigned" ? "error" : "normal"];
     form.hidden = state === "key" ? has : !first;
     remove.hidden = !has;
   }
@@ -62,7 +65,7 @@ export function accessCard(device, monitor) {
     }
     note.textContent = "";
     try {
-      if (auth.state === "nokey") {
+      if (auth.state !== "key") {
         const answer = await device.call("key", { value: text }, { urgent: true });
         note.textContent = answer;
         if (answer !== "Key stored") return;

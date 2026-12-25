@@ -167,8 +167,8 @@ after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
       still answers.
 - [ ] `reset` restarts the board and the servers answer again.
 - [ ] `reset` sent over the network (`printf 'reset\r\n' | nc -u -w1 $ip 9195`)
-      answers `Refused: this device has no key yet`, and the board does not
-      restart. With a key and a signature it does, see part 9.
+      answers `ok` and the board restarts, while the images have
+      `allow_unsigned = true` and the board has no key. Part 9 tests signatures.
 
 ### 1.8 Existing clients
 
@@ -663,7 +663,7 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
       says `the image is for another board: ...` with both names, and after `reset` it runs the image from before.
 - [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
 
-Without a key on the device, start these with `ota` on the serial console.
+On a device with a key, sign `ota` or start these on the serial console.
 
 ## Part 8: battery node on ESP32-C6
 
@@ -773,11 +773,12 @@ commands with `src/firmware/tools/send_command.py`.
 
 | | ESP32 | ESP8266 |
 |---|---|---|
-| Without a key: the console warns at the start, `auth` ends in `nokey`, `reset`, `ota` and `die` over UDP, TCP and HTTP answer `Refused:` (HTTP 403), and `reset` on the console works | [ ] | [ ] |
+| Without a key, as shipped (`allow_unsigned = true`): the console says `is OPEN` at the start, `auth` ends in `unsigned`, and `reset` over the network works | [ ] | [ ] |
+| Without a key, in an image built without that option: the console warns at the start, `auth` ends in `nokey`, `reset`, `ota` and `die` over UDP, TCP and HTTP answer `Refused:` (HTTP 403), and `reset` on the console works | [ ] | [ ] |
 | Phone on the setup network of a new device: the setup page scans and connects, still without a key | [ ] | [ ] |
 | `key <64 hex digits>` on the console shows stars, answers `Key stored`, and `auth` ends in `key` | [ ] | [ ] |
 | The device ID in `auth` is the MAC address that the router shows | [ ] | [ ] |
-| `reset` without a signature is refused; signed, over UDP and over HTTP, it answers `ok` and the board restarts | [ ] | [ ] |
+| With the key set and still `allow_unsigned = true`, also after a restart: `reset` without a signature is refused; signed, over UDP and over HTTP, it answers `ok` and the board restarts | [ ] | [ ] |
 | The same signed datagram again, before and after the restart: `Refused: number already used` | [ ] | [ ] |
 | `auth` after the restart: the number is at most 64 higher than the one used, and the key is still there | [ ] | [ ] |
 | Power cut right after a signed command, ten times: the number in `auth` never goes down | [ ] | [ ] |
