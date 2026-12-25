@@ -1,4 +1,5 @@
 // The page of one device.
+import { accessCard } from "./access-card.js";
 import { h, revealable, statusBadge, style } from "./dom.js";
 import { buildModel, collectArgs, formatUptime, formatValue } from "./model.js";
 import { Monitor } from "./monitor.js";
@@ -50,6 +51,7 @@ export function deviceView(device, back, openSetup = null) {
         document.title = title.textContent;
         views = new Map();
         nodes.replaceChildren(...model.nodes.map((node) => nodeCard(node, monitor, views)));
+        if (model.signs) nodes.append(accessCard(device, monitor));
         setup.replaceChildren();
         if (openSetup && model.wifi) {
           const notice = setupNotice(() => openSetup(model.wifi));
@@ -58,7 +60,7 @@ export function deviceView(device, back, openSetup = null) {
             else if (!notice.isConnected) setup.append(notice);
           });
         }
-        if (model.nodes.length === 0) nodes.append(h("p", { class: style.muted }, "This device has no functions."));
+        if (model.nodes.length === 0 && !model.signs) nodes.append(h("p", { class: style.muted }, "This device has no functions."));
       },
       info(name, value) {
         info[name] = value;
@@ -142,7 +144,7 @@ function nodeCard(node, monitor, views) {
   const run = async (control, args) => {
     tell(`${control.label} …`);
     try {
-      const value = await monitor.command(control.url, args);
+      const value = await monitor.command(control.url, args, control.sign);
       if (!control.replies) tell(`${control.label}: sent`);
       // The device answers null when a command fails, and says no more than that
       else if (value === null) tell(`${control.label}: the device gave no result`, "error");

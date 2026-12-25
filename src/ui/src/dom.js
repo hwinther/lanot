@@ -43,11 +43,11 @@ export const style = {
 
 // A password field with a button that shows what was typed: a long password typed blind is hard to get right.
 // `hide` goes back to dots, for when the form has been sent.
-export function revealable(input) {
+export function revealable(input, what = "password") {
   const set = (shown) => {
     input.type = shown ? "text" : "password";
     button.textContent = shown ? "Hide" : "Show";
-    button.setAttribute("aria-label", shown ? "Hide the password" : "Show the password");
+    button.setAttribute("aria-label", `${shown ? "Hide" : "Show"} the ${what}`);
   };
   const button = h("button", {
     type: "button",

@@ -1,9 +1,12 @@
 // Talks to devices, directly or through the hub. The paths are the same in both cases; only the base and the way a
 // command is sent differ. See "Hub API" in README.md.
 
+import { keyOf, sign } from "./sign.js";
+
 const TIMEOUT_MS = 12000;
 
-// kind: "offline" (the device does not answer), "hub" (the hub does not), "missing" (404), "failed" (anything else)
+// kind: "offline" (the device does not answer), "hub" (the hub does not), "missing" (404), "refused" (the device wants a
+// signature, or another one), "failed" (anything else)
 export class ApiError extends Error {
   constructor(kind, message) {
     super(message);
@@ -33,6 +36,9 @@ export function encodeArgs(args) {
 export function isCommandUrl(url) {
   return typeof url === "string" && /^api(\/\w+)+$/.test(url);
 }
+
+// The commands outside the node tree that the page uses.
+const OTHERS = ["reset", "key"];
 
 // Runs one task at a time, because a device has places for three HTTP clients and other programs use them too.
 // Urgent tasks, the ones a person is waiting for, go first.
@@ -74,6 +80,8 @@ async function request(url, options, viaHub, timeout = TIMEOUT_MS) {
   }
   if (response.ok && body !== null) return body;
   if (response.ok) throw new ApiError("failed", "The answer is not JSON");
+  // A device tells why it refuses a command, and the hub passes that on
+  if (response.status === 403 && typeof body?.value === "string") throw new ApiError("refused", body.value);
   const message = typeof body?.message === "string" ? body.message : `The answer was status ${response.status}`;
   if (body?.error === "device_offline") throw new ApiError("offline", message);
   // The hub no longer passes anything on to the device. That is not a device that lacks something.
@@ -86,6 +94,12 @@ const post = (body) => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+
+function parseAuth(text) {
+  const [scheme, id, number, state] = String(text).split(" ");
+  if (scheme !== "lanot1") throw new ApiError("failed", "This page does not know how to sign for this device");
+  return { id, number: Number(number), state };
+}
 
 export class Device {
   #queue = new Queue();
@@ -107,15 +121,32 @@ export class Device {
     return (await this.#get(name)).value;
   }
 
-  // args: an object with strings. `urgent` goes before what waits, `timeout` is in milliseconds. Through the hub a
-  // command is a POST, which other web sites cannot send.
-  async call(url, args = {}, { urgent = false, timeout } = {}) {
-    if (!isCommandUrl(url)) throw new ApiError("failed", "The device described a command with an invalid address");
-    const query = encodeArgs(args); // checked here for the hub too, which encodes for itself
-    if (this.viaHub) {
-      return (await this.#queue.run(() => request(this.base + url, post(args), true, timeout), urgent)).value;
+  // args: an object with strings. `urgent` goes before what waits, `timeout` is in milliseconds. With `sign`, which is the
+  // name of the command in the text protocol, it is signed if this browser has the key.
+  async call(url, args = {}, { urgent = false, timeout, sign: command } = {}) {
+    if (!isCommandUrl(url) && !OTHERS.includes(url)) {
+      throw new ApiError("failed", "The device described a command with an invalid address");
     }
-    return (await this.#get(url + (query === "" ? "" : `?${query}`), { urgent, timeout })).value;
+    encodeArgs(args); // or the command would be asked for a number first
+    return this.#queue.run(async () => {
+      const all = command ? await this.#signed(command, args) : args;
+      const query = encodeArgs(all); // checked here for the hub too, which encodes for itself
+      // Through the hub a command is a POST, which other web sites cannot send
+      if (this.viaHub) return (await request(this.base + url, post(all), true, timeout)).value;
+      return (await request(this.base + url + (query && `?${query}`), {}, false, timeout)).value;
+    }, urgent);
+  }
+
+  // What signing needs: the ID of the device, the last number it has seen, and "key", "nokey", "unsigned" or "error".
+  async auth() {
+    return parseAuth(await this.info("auth"));
+  }
+
+  async #signed(command, args) {
+    const { id, number, state } = parseAuth((await request(`${this.base}auth`, {}, this.viaHub)).value);
+    const key = keyOf(id);
+    // Without a key the device says itself what is wrong, or takes the command
+    return state === "key" && key ? sign(key, id, command, args, number + 1) : args;
   }
 }
 
