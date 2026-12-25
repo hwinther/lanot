@@ -1,0 +1,43 @@
+# Settings for a battery node on ESP32-C6. What the always-on nodes have is in ../nodetest/sdkconfig.defaults.
+
+# Flash layout: the one that nodetest has on this chip, so that its image fits in the other slot. See docs/battery-node.md
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="devices/nodetest/partitions.esp32c6.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# Not used yet, but the bootloader can only be replaced over USB
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# A short time awake. The image is checked at power-on and reset, not at the end of a sleep
+CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+# Errors only, because writing to the serial port takes time. `awake` in the configuration turns the rest on
+CONFIG_LOG_DEFAULT_LEVEL_ERROR=y
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
+# On by default, and listed because of what it saves: with a stored calibration the radio starts without a new one
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=y
+
+# The log goes to UART0 (J2 on room-sensor-01a) and to USB (XIAO ESP32C6). Both are the defaults
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+# The radio only sends ESP-NOW and never joins a network
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_LWIP_IPV6=n
+
+# The radio is started from the main task
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+
+# As in nodetest
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
+CONFIG_HEAP_POISONING_LIGHT=y
+CONFIG_BOOTLOADER_WDT_ENABLE=y
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y

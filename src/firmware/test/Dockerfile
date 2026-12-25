@@ -28,6 +28,7 @@ COPY src/firmware/components/prometheus_net src/firmware/components/prometheus_n
 COPY src/firmware/components/prometheus_drivers src/firmware/components/prometheus_drivers
 COPY src/firmware/components/prometheus_local_events src/firmware/components/prometheus_local_events
 COPY src/firmware/components/prometheus_ota src/firmware/components/prometheus_ota
+COPY src/firmware/components/prometheus_battery src/firmware/components/prometheus_battery
 COPY src/firmware/boards src/firmware/boards
 COPY src/firmware/devices src/firmware/devices
 COPY src/firmware/test src/firmware/test
