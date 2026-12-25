@@ -1,4 +1,4 @@
-import machine
+# import machine
 import random
 import prometheus
 import prometheus.server.multiserver
