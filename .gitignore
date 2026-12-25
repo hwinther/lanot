@@ -121,3 +121,7 @@ src/pcb/*gerber
 temp/
 __vm/
 .vs/
+
+# IDE and agent tool state (per machine)
+.idea/
+.playwright-mcp/
