@@ -15,7 +15,9 @@ int hex_digit(char c) {
   return -1;
 }
 
-// `text` is valid UTF-8, where U+0080 to U+009F are 0xC2 and the number itself.
+}  // namespace
+
+// In UTF-8, U+0080 to U+009F are 0xC2 and the number itself.
 bool has_control(const char* text, size_t length) {
   unsigned char previous = 0;
   for (size_t i = 0; i < length; ++i) {
@@ -25,8 +27,6 @@ bool has_control(const char* text, size_t length) {
   }
   return false;
 }
-
-}  // namespace
 
 bool url_decode(char* text) {
   const char* in = strchr(text, '%');

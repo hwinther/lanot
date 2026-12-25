@@ -19,6 +19,10 @@ class Radio {
   virtual bool connect(const Credentials& credentials) = 0;
   // Ends an attempt or a connection. The event that follows is ignored by the machine.
   virtual void disconnect() = 0;
+  // Looks for networks. False when it could not be started. Machine::on_scan_done() when it is over.
+  virtual bool start_scan() = 0;
+  // Ends a scan. The machine does not wait for an event.
+  virtual void stop_scan() = 0;
   // nullptr erases them.
   virtual void store(const Credentials* credentials) = 0;
   virtual void notify(lanot_net_event_t event) = 0;
@@ -36,6 +40,7 @@ class Machine {
   static constexpr int kTrialAttempts = 3;     // before new credentials are given up
   static constexpr int kFallbackAttempts = 5;  // before the setup network opens
   static constexpr int64_t kSetupGrace = 10000;  // so that whoever set it up can read the new address
+  static constexpr int64_t kScanTimeout = 10000;  // it takes about 3 seconds
 
   // `setup_window` in milliseconds, or kNever.
   Machine(Radio& radio, int64_t setup_window) : radio_(radio), window_(setup_window) {}
@@ -48,19 +53,30 @@ class Machine {
   void on_disconnected(lanot_net_error_t error, int64_t now);
   void on_address_lost(int64_t now);
   void on_setup_client(bool joined, int64_t now);
+  void on_scan_done();
 
   // From the user.
   void set_credentials(const Credentials& credentials, int64_t now);
   void forget(int64_t now);
   void open_setup(int64_t now);
+  // Looks for networks once, if can_scan().
+  void scan(int64_t now);
 
   // Call tick() no later than at next().
-  int64_t next() const { return step_at_ < setup_until_ ? step_at_ : setup_until_; }
+  int64_t next() const {
+    const int64_t first = step_at_ < setup_until_ ? step_at_ : setup_until_;
+    return first < scan_until_ ? first : scan_until_;
+  }
   void tick(int64_t now);
 
   lanot_net_mode_t mode() const;
   lanot_net_error_t error() const { return error_; }
   bool setup_open() const { return setup_ && !setup_closing_; }
+  bool scanning() const { return scan_until_ != kNever; }
+  // The radio cannot look for networks and join one at the same time, and joining comes first.
+  bool can_scan() const {
+    return setup_open() && !scanning() && !trial_ && station_ != Station::kConnecting;
+  }
   // nullptr without credentials.
   const Credentials* active() const { return trial_ ? &candidate_ : has_stored_ ? &stored_ : nullptr; }
 
@@ -78,8 +94,10 @@ class Machine {
   void resume_stored(int64_t now);
   void show_setup(bool manual, int64_t now);
   void close_setup(int64_t now);
+  void cancel_scan();
   void restart_window(int64_t now) { setup_until_ = window_ == kNever ? kNever : now + window_; }
-  void update_radio() { radio_.set_radio(station_ != Station::kIdle, setup_); }
+  // Only the station can scan.
+  void update_radio() { radio_.set_radio(station_ != Station::kIdle || scanning(), setup_); }
 
   Radio& radio_;
   const int64_t window_;
@@ -101,6 +119,8 @@ class Machine {
   bool setup_fallback_used_ = false;
   int setup_clients_ = 0;
   int64_t setup_until_ = kNever;
+
+  int64_t scan_until_ = kNever;  // when it has taken too long; kNever when there is none
 };
 
 }  // namespace prometheus::net

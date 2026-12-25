@@ -3,6 +3,7 @@
 //   node dev/server.mjs                         one made-up device
 //   node dev/server.mjs --setup                 the same in setup mode. The network "missing" is not there, passwords
 //                                               that start with "wrong" are refused, and anything else connects
+//   node dev/server.mjs --setup --no-scan       the same with firmware that cannot look for networks
 //   node dev/server.mjs --hub                   a hub with three devices: one has its setup network open, one is offline
 //   node dev/server.mjs --device http://host:8080   a real device or the simulator, read and controlled for real
 //
@@ -12,8 +13,18 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
-const schema = readFileSync(join(root, "test/schema.json"), "utf8");
 const [mode, target] = process.argv.slice(2);
+const schema = readSchema();
+
+function readSchema() {
+  const text = readFileSync(join(root, "test/schema.json"), "utf8");
+  if (target !== "--no-scan") return text;
+  const parsed = JSON.parse(text);
+  for (const node of parsed.nodes) node.methods = node.methods.filter((m) => !["scan", "networks"].includes(m.name));
+  return JSON.stringify(parsed);
+}
+
+const NETWORKS = ["Home", 'Blåbær & co = "best"', "Guest", "W".repeat(32), "Home upstairs"];
 
 // Follows the schema: a write is remembered, a read gives something of the right type.
 class FakeDevice {
@@ -28,6 +39,7 @@ class FakeDevice {
       .map((method) => [method.url, method]),
   );
   #started = Date.now();
+  #networks = null;
   #network = { mode: "connected", error: "none", ssid: "Home", ip: "192.0.2.10", rssi: -58, setup_open: false };
 
   // `setup`: "" is on a network, "new" has never been on one, "opened" is on one and someone has opened its setup network
@@ -35,6 +47,15 @@ class FakeDevice {
     this.version = version;
     if (setup === "new") this.#forget();
     this.#network.setup_open = setup !== "";
+  }
+
+  // As the firmware: no result while it is looking.
+  #scan() {
+    if (!this.#network.setup_open) return "Only available in setup mode";
+    if (this.#network.mode === "connecting") return "Busy, try again";
+    this.#networks = null;
+    setTimeout(() => (this.#networks = NETWORKS.join("\t")), 3000);
+    return "ok";
   }
 
   #forget() {
@@ -72,6 +93,10 @@ class FakeDevice {
       if (method === undefined) return undefined;
       if (path === "api/net/connect") return this.#connect(args);
       if (path === "api/net/forget") return this.#network.setup_open ? this.#forget() : "Only available in setup mode";
+      if (path === "api/net/scan") return this.#scan();
+      if (path === "api/net/networks") {
+        return this.#network.setup_open ? this.#networks : "Only available in setup mode";
+      }
       if (path.startsWith("api/net/")) return this.#network[method.name] ?? null;
       if (method.kind === "write" && args.size > 0) {
         const text = [...args.values()][0];

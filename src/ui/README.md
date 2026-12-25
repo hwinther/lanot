@@ -33,6 +33,7 @@ came from.
 ```sh
 node dev/server.mjs                              # a made-up device
 node dev/server.mjs --setup                      # the same in setup mode
+node dev/server.mjs --setup --no-scan            # with firmware that cannot look for networks
 node dev/server.mjs --hub                        # a hub with three: one with its setup network open, one offline
 node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the simulator
 ```
@@ -49,7 +50,7 @@ docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a devi
 
 `--open` is a device on a network, with its setup network opened by hand.
 
-In setup mode the network `missing` is not found, a password that starts with `wrong` is refused, and anything else
+In setup mode a scan finds four networks. The network `missing` is not found, a password that starts with `wrong` is refused, and anything else
 connects. The commands and the timing are the firmware's own. The simulator ends when the setup network closes.
 
 `test/schema.json` is what the simulator answers. The build fails if the firmware starts to answer something else.
@@ -95,9 +96,10 @@ a network instead of its functions. The page of a hub does not have it. On a pho
 1. Join the setup network of the device, `<device name>-<six characters>`. Its name and password are on the serial console,
    and on the display if it has one.
 2. Open `http://192.168.4.1:8080/`. It has to be typed: nothing leads the phone there, see below.
-3. Send the form. The device makes three attempts, and the page asks every second how it goes. After the last one it says
-   what was wrong, and the setup network stays open.
-4. When the device has connected, the page shows its new address. That has to be read now or kept: the setup network
+3. Pick the network from the list, or type its name. See [below](#networks-in-range).
+4. Enter the password and send the form. The device makes three attempts, and the page asks every second how it goes. After
+   the last one it says what was wrong, and the setup network stays open.
+5. When the device has connected, the page shows its new address. That has to be read now or kept: the setup network
    closes 10 seconds later, and the phone goes back to its own network. The result stays on the screen without a
    connection.
 
@@ -106,7 +108,21 @@ fall off at that moment. The page therefore waits only 2.5 seconds for each answ
 it never comes back, the page says how to find the device: in the list of the router, where it is under its device name, or
 with `wi` on the serial console.
 
-**The password** is sent once, to the device only. The page does not store it, takes it out of the field when it is sent, and
+### Networks in range
+
+The page asks the device to [look for networks](../firmware/components/prometheus_net/README.md#networks-in-range) when it
+opens, and again with "Scan". Picking one fills in the name; any other name can be typed, such as that of a hidden network.
+
+- When the device has a list already, for example after a reload, the page uses that instead of a new scan.
+- Without `scan` and `networks` in the schema, as in older firmware, the form has no list.
+- The phone may lose the setup network for a moment. The page asks every second, 12 times, and then says that the scan failed.
+  The form works all the time, and an earlier list stays.
+- Sending the form ends the scan, on the page and in the device.
+- `scan` and `networks` are not on the card of the network, not in a hub either.
+
+### The password
+
+It is sent once, to the device only. The page does not store it, takes it out of the field when it is sent, and
 never has it in its own address. It does go into the address of a request, because all commands of a device are GETs:
 
 - Requests made by a page are not in the history of the browser. Its list of resources is cleared after the request.

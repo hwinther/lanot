@@ -5,6 +5,7 @@
 
 #include "lanot/lanot_net.h"
 #include "net_machine.hpp"
+#include "net_scan.hpp"
 #include "net_text.hpp"
 #include "prometheus/dispatcher.hpp"
 #include "prometheus/modules.hpp"
@@ -29,7 +30,11 @@ struct FakeRadio : Radio {
   bool station = false;
   bool setup = false;
   bool can_connect = true;
+  bool can_scan = true;
   int disconnects = 0;
+  int scans = 0;
+  int stopped_scans = 0;
+  int ended_scans = 0;  // counted by the test
   std::vector<std::string> attempts;
   std::string stored;
   std::vector<lanot_net_event_t> events;
@@ -39,11 +44,20 @@ struct FakeRadio : Radio {
     setup = want_setup;
   }
   bool connect(const Credentials& credentials) override {
-    CHECK(station);
+    CHECK(station && scans == ended_scans + stopped_scans);  // never both
     attempts.push_back(credentials.ssid);
     return can_connect;
   }
   void disconnect() override { ++disconnects; }
+  bool start_scan() override {
+    CHECK(station && setup);
+    ++scans;
+    return can_scan;
+  }
+  void stop_scan() override {
+    CHECK(station && setup);
+    ++stopped_scans;
+  }
   void store(const Credentials* credentials) override { stored = credentials != nullptr ? credentials->ssid : ""; }
   void notify(lanot_net_event_t event) override { events.push_back(event); }
 };
@@ -270,6 +284,173 @@ static void test_forget_and_button() {
   CHECK(f.machine.mode() == LANOT_NET_OFF);
 }
 
+// --- Scan ---
+
+static void test_scan() {
+  Fixture f;
+  f.start(nullptr);
+  CHECK(f.machine.can_scan() && !f.radio.station);
+  const int64_t closes = f.machine.next();
+  f.machine.scan(f.now);
+  CHECK(f.radio.scans == 1 && f.radio.station && f.radio.setup);
+  CHECK(f.machine.scanning() && !f.machine.can_scan());
+  CHECK(f.machine.mode() == LANOT_NET_SETUP && f.machine.setup_open());
+  f.machine.scan(f.now);
+  CHECK(f.radio.scans == 1);
+  ++f.radio.ended_scans;
+  f.machine.on_scan_done();
+  CHECK(!f.machine.scanning() && f.machine.can_scan());
+  CHECK(f.radio.setup && !f.radio.station && f.radio.stopped_scans == 0);
+  CHECK(f.machine.next() == closes);  // scanning does not keep the setup network open
+  f.machine.on_scan_done();           // from a scan that was stopped
+  CHECK(!f.radio.station);
+
+  // The event never comes
+  f.machine.scan(f.now);
+  f.advance();
+  CHECK(!f.machine.scanning() && f.radio.stopped_scans == 1 && !f.radio.station && f.radio.setup);
+
+  // It cannot be started
+  f.radio.can_scan = false;
+  f.machine.scan(f.now);
+  ++f.radio.ended_scans;
+  CHECK(f.radio.scans == 3 && !f.machine.scanning() && !f.radio.station);
+}
+
+static void test_scan_and_connect() {
+  Fixture f;
+  f.start(nullptr);
+  f.machine.scan(f.now);
+  f.machine.set_credentials(credentials_for("home"), f.now);
+  CHECK(f.radio.stopped_scans == 1 && !f.machine.scanning() && f.radio.attempts.empty());
+  f.machine.scan(f.now);  // not between the attempts of new credentials either
+  f.advance();
+  CHECK(f.radio.attempts.size() == 1);
+  f.machine.on_scan_done();  // the event of the scan that was stopped
+  f.machine.scan(f.now);
+  CHECK(f.radio.scans == 1 && f.radio.station && f.machine.mode() == LANOT_NET_CONNECTING);
+  f.machine.on_disconnected(LANOT_NET_ERROR_AUTH, f.now);
+  f.machine.scan(f.now);
+  CHECK(f.radio.scans == 1);
+  f.run_failing(10000, LANOT_NET_ERROR_AUTH);
+  CHECK(f.radio.attempts.size() == Machine::kTrialAttempts && f.machine.can_scan());  // given up
+
+  f.machine.set_credentials(credentials_for("home"), f.now);
+  f.advance();
+  f.machine.on_connected(f.now);
+  CHECK(f.radio.setup && !f.machine.can_scan());  // closing
+  f.advance();
+  CHECK(!f.radio.setup && !f.machine.can_scan());
+}
+
+static void test_scan_and_the_rest() {
+  // The setup network of a device whose stored network is away: the next attempt waits for the scan
+  Fixture f;
+  f.start("home");
+  f.run_failing(16000);
+  CHECK(f.radio.setup && f.machine.can_scan());
+  const size_t attempts = f.radio.attempts.size();
+  f.advance();
+  CHECK(f.radio.attempts.size() == attempts + 1 && !f.machine.can_scan());  // an attempt under way is left alone
+  f.machine.scan(f.now);
+  CHECK(f.radio.scans == 0);
+  f.machine.on_disconnected(LANOT_NET_ERROR_NOT_FOUND, f.now);
+  f.now = f.machine.next() - 500;
+  f.machine.scan(f.now);
+  CHECK(f.radio.scans == 1);
+  f.advance();
+  f.advance();
+  CHECK(f.machine.scanning() && f.radio.attempts.size() == attempts + 1);
+  ++f.radio.ended_scans;
+  f.machine.on_scan_done();
+  CHECK(f.radio.station);  // it still has a network to join
+  f.advance();
+  CHECK(f.radio.attempts.size() == attempts + 2);
+
+  // Connected, with the setup network opened by hand
+  Fixture g;
+  g.start("home");
+  g.machine.on_connected(g.now);
+  g.machine.scan(g.now);
+  CHECK(g.radio.scans == 0);
+  g.machine.open_setup(g.now);
+  g.machine.scan(g.now);
+  CHECK(g.radio.scans == 1 && g.machine.mode() == LANOT_NET_CONNECTED);
+  ++g.radio.ended_scans;
+  g.machine.on_scan_done();
+  CHECK(g.radio.station && g.machine.mode() == LANOT_NET_CONNECTED);
+  g.machine.scan(g.now);
+  g.machine.forget(g.now);
+  CHECK(g.radio.stopped_scans == 1 && !g.radio.station && g.radio.setup);
+
+  // The window closes meanwhile
+  g.now = g.machine.next() - 500;
+  g.machine.scan(g.now);
+  g.advance();
+  CHECK(!g.radio.setup && !g.radio.station && g.radio.stopped_scans == 2 && g.machine.mode() == LANOT_NET_OFF);
+}
+
+static std::string names(const NetworkList& list) {
+  std::string all;
+  for (size_t i = 0; i < list.size(); ++i) all += std::string(i > 0 ? "|" : "") + list.name(i);
+  return all;
+}
+
+static void test_network_list() {
+  NetworkList list;
+  CHECK(list.size() == 0);
+  for (const char* name : {"", "a\tb", "a\rb", "a\nb", "\x7f", "a\xc2\x85", "\xff\xfe", "caf\xe9", "cut\xc3"}) list.add(name, -1);
+  list.add(std::string(33, 'x').c_str(), -1);
+  CHECK(list.size() == 0);
+  list.add("weak", -90);
+  list.add("strong", -40);
+  list.add("middle", -60);
+  CHECK(names(list) == "strong|middle|weak");
+  list.add("weak", -50);  // another access point of the same network
+  list.add("strong", -70);
+  CHECK(names(list) == "strong|weak|middle");
+  list.add(" a&b=\"c\\\xc3\xa5 ", -200);
+  CHECK(names(list) == "strong|weak|middle| a&b=\"c\\\xc3\xa5 ");
+
+  list.clear();
+  for (int i = 0; i < 60; ++i) list.add(("n" + std::to_string(i)).c_str(), -90 + i);
+  CHECK(list.size() == NetworkList::kCapacity);
+  CHECK(std::string(list.name(0)) == "n59" && std::string(list.name(19)) == "n40");
+  list.add("late", -90);
+  list.add("n40", -10);
+  CHECK(list.size() == 20 && std::string(list.name(0)) == "n40" && std::string(list.name(19)) == "n41");
+  const std::string longest(32, 'x');
+  list.add(longest.c_str(), 5);
+  CHECK(list.size() == 20 && longest == list.name(0));
+}
+
+static void test_scan_result() {
+  Scan scan;
+  CHECK(scan.request() == LANOT_ERR_INVALID_STATE && !scan.pending() && scan.result() == nullptr);
+  scan.update(false, true, true);
+  CHECK(scan.result() == nullptr);  // there was none
+  CHECK(scan.request() == LANOT_OK && scan.pending());
+  scan.update(false, true, true);  // something else happened before the request arrived
+  CHECK(scan.pending());
+  scan.taken();
+  scan.update(true, false, true);
+  scan.add("one", -50);
+  CHECK(scan.pending() && scan.result() == nullptr);
+  scan.update(false, true, true);
+  CHECK(scan.result() != nullptr && names(*scan.result()) == "one");
+
+  CHECK(scan.request() == LANOT_OK && scan.result() == nullptr);  // from here on the old one is gone
+  scan.withdraw();
+  CHECK(!scan.pending() && scan.result() != nullptr && scan.result()->size() == 0);
+
+  CHECK(scan.request() == LANOT_OK);
+  scan.update(false, false, false);  // the setup network closes before the request arrives
+  scan.add("late", -50);
+  scan.taken();
+  scan.update(false, false, false);
+  CHECK(scan.result() == nullptr && scan.request() == LANOT_ERR_INVALID_STATE);
+}
+
 // --- Text ---
 
 static void test_text() {
@@ -339,6 +520,21 @@ lanot_err_t lanot_net_open_setup(void) {
   return setup_result;
 }
 
+static int scans = 0;
+static lanot_err_t scan_result = LANOT_OK;
+static bool scan_pending = true;
+static std::vector<std::string> fake_networks;
+lanot_err_t lanot_net_scan(void) {
+  ++scans;
+  return scan_result;
+}
+lanot_err_t lanot_net_network(size_t index, char (*name)[LANOT_NET_SSID_SIZE]) {
+  if (scan_pending) return LANOT_ERR_INVALID_STATE;
+  if (index >= fake_networks.size()) return LANOT_ERR_NOT_FOUND;
+  snprintf(*name, sizeof *name, "%s", fake_networks[index].c_str());
+  return LANOT_OK;
+}
+
 struct TestPlatform : Platform {
   std::string logged;
   const SystemInfo& info() override {
@@ -378,7 +574,7 @@ static void test_commands() {
     return answer.substr(0, answer.find("\r\n"));
   };
 
-  CHECK(send("cap") == "wc we wf wi wm wr wo ws");
+  CHECK(send("cap") == "wc we wf wi wm wn wr wa wo ws");
   fake_status = {};
   fake_status.mode = LANOT_NET_CONNECTED;
   snprintf(fake_status.ssid, sizeof fake_status.ssid, "home");
@@ -394,7 +590,8 @@ static void test_commands() {
   CHECK(send("connect other:" + secret) == "Only available in setup mode");
   CHECK(send("wc", "ssid=other&password=12345678MARK") == "Only available in setup mode");
   CHECK(send("wf") == "Only available in setup mode");
-  CHECK(set_ssid.empty() && forgotten == 0);
+  CHECK(send("wa") == "Only available in setup mode" && send("wn") == "Only available in setup mode");
+  CHECK(set_ssid.empty() && forgotten == 0 && scans == 0);
 
   fake_status.setup_open = true;
   CHECK(send("wo") == "True" && send("wm") == "connected");
@@ -414,6 +611,35 @@ static void test_commands() {
   CHECK(send("wc", "ssid=open") == "Connecting to open" && set_password.empty());
   CHECK(send("wf") == "ok" && forgotten == 1);
   CHECK(send("connected") == "");
+
+  CHECK(send("wa") == "ok" && scans == 1);
+  scan_result = LANOT_ERR_INVALID_STATE;
+  CHECK(send("wa") == "Busy, try again");
+  CHECK(send("wn") == "None");
+  scan_pending = false;
+  CHECK(send("wn") == "");
+  fake_networks = {"Home", " a&b=\"c\\ ", "bl\xc3\xa5"};
+  CHECK(send("wn") == "Home\t a&b=\"c\\ \tbl\xc3\xa5");
+  const auto json = [&] {
+    char buffer[2048];
+    BufferSink sink(buffer, sizeof buffer);
+    Reply reply(sink, ReplyFormat::kJson);
+    dispatcher.handle("wn", 2, Args(), reply);
+    CHECK(!sink.overflowed());
+    return std::string(buffer, sink.length());
+  };
+  CHECK(json() == R"({"value": "Home\t a&b=\"c\\ \tbl\u00e5"})");
+  // Whatever is in range, it fits in the answers of the ESP8266: 1088 bytes, with a head of 224 and a callback of 64.
+  std::string two_bytes;
+  for (int i = 0; i < 16; ++i) two_bytes += "\xc3\xa5";
+  for (const std::string& name : {two_bytes, std::string(32, '"'), std::string(32, 'x')}) {
+    fake_networks.assign(NetworkList::kCapacity, name);
+    const std::string answer = json();
+    CHECK(answer.size() > 600 && answer.size() <= 1088 - 224 - 64 - 4);
+    CHECK(answer.compare(answer.size() - 2, 2, "\"}") == 0);
+  }
+  fake_networks.assign(NetworkList::kCapacity, "Twenty names of 24 bytes");
+  CHECK(json().size() == 20 * 24 + 19 * 2 + 13);  // all of them
   CHECK(platform.logged.find("MARK") == std::string::npos);
 }
 
@@ -477,6 +703,11 @@ int main() {
   test_timeout_and_broken_radio();
   test_change_while_connected();
   test_forget_and_button();
+  test_scan();
+  test_scan_and_connect();
+  test_scan_and_the_rest();
+  test_network_list();
+  test_scan_result();
   test_text();
   test_commands();
   test_local_commands();

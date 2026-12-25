@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "../src/api.js";
-import { credentialsProblem, findSetup, joinNetwork } from "../src/wifi.js";
+import { credentialsProblem, findNetworks, findSetup, joinNetwork } from "../src/wifi.js";
 
 const wifi = Object.fromEntries(
   ["setup_open", "connect", "mode", "error", "ssid", "ip"].map((name) => [name, `api/net/${name}`]),
@@ -96,6 +96,65 @@ test("without an answer to the request the device is asked anyway", async () => 
     state: "failed",
     error: "none",
   });
+});
+
+// `answers`: what the device says to one question after the other. An Error is thrown.
+async function scan(answers, options = {}) {
+  const calls = [];
+  const device = {
+    async call(url, args, { timeout }) {
+      assert.ok(timeout < 5000);
+      calls.push(url.split("/").pop());
+      const answer = calls.length > answers.length ? answers.at(-1) : answers[calls.length - 1];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+  const urls = { ...wifi, scan: "api/net/scan", networks: "api/net/networks" };
+  return { names: await findNetworks(device, urls, { delay: async () => {}, ...options }), calls };
+}
+
+test("a scan is followed until there is a result", async () => {
+  const { names, calls } = await scan([null, "ok", null, null, ' a&b="c\t<b>blå</b>']);
+  assert.deepEqual(names, [' a&b="c', "<b>blå</b>"]);
+  assert.deepEqual(calls, ["networks", "scan", "networks", "networks", "networks"]);
+  assert.deepEqual((await scan([null, "ok", ""])).names, []);
+});
+
+test("what an earlier scan found is used, unless there was nothing or a new one is wanted", async () => {
+  assert.deepEqual((await scan(["Home\tGuest"])).calls, ["networks"]);
+  assert.deepEqual((await scan(["", "ok", "Home"])).names, ["Home"]);
+  const { names, calls } = await scan(["ok", null, "Home"], { again: true });
+  assert.deepEqual(names, ["Home"]);
+  assert.deepEqual(calls, ["scan", "networks", "networks"]);
+});
+
+test("a device that falls silent during a scan is asked again, but not forever", async () => {
+  assert.deepEqual((await scan([null, "ok", offline(), offline(), "Home"])).names, ["Home"]);
+  assert.deepEqual((await scan([null, offline(), "Home"])).names, ["Home"]); // the answer to `scan` was lost
+  for (const last of [offline(), null]) {
+    const { names, calls } = await scan([null, "ok", last]);
+    assert.equal(names, null);
+    assert.ok(calls.length < 20);
+  }
+});
+
+test("a scan that the device refuses is no list", async () => {
+  const refused = "Only available in setup mode";
+  for (const answers of [[refused], [null, refused], [null, "Busy, try again"], [null, "ok", refused], [null, null]]) {
+    const { names, calls } = await scan(answers);
+    assert.equal(names, null);
+    assert.equal(calls.length, answers.length);
+  }
+  assert.equal((await scan([null, new ApiError("failed", "x")])).names, null);
+});
+
+test("a scan is not followed after it was stopped", async () => {
+  const { names, calls } = await scan([null, "ok", "Home"], { stopped: () => true });
+  assert.equal(names, null);
+  assert.deepEqual(calls, ["networks"]); // and none is started
+  let asked = 0;
+  assert.equal((await scan([null, "ok", "Home"], { stopped: () => ++asked > 1 })).calls.length, 2);
 });
 
 test("nothing is asked after the page was closed", async () => {

@@ -97,6 +97,17 @@ lanot_err_t lanot_net_forget(void);
 /* Opens the setup network for one window, for example when a button is pressed. Keeps the connection. */
 lanot_err_t lanot_net_open_setup(void);
 
+/* Looks for networks in range, which takes about 3 seconds; it does not wait for that. LANOT_OK also when a scan is
+ * under way. LANOT_ERR_INVALID_STATE while the setup network is closed, or the device is trying to join a network. The
+ * setup network stays up, but the radio is on other channels in between. */
+lanot_err_t lanot_net_scan(void);
+
+/* The name of a network that the last scan found, the strongest first, each name once. Only names in UTF-8 without
+ * control characters. LANOT_ERR_NOT_FOUND after the last one, and when the scan found nothing or failed.
+ * LANOT_ERR_INVALID_STATE from the moment a scan is asked for until it is over, and when there was none since the setup
+ * network opened. */
+lanot_err_t lanot_net_network(size_t index, char (*name)[LANOT_NET_SSID_SIZE]);
+
 /* The password of the setup network, for a local display. Never send it over the network or log it.
  * LANOT_ERR_NOT_FOUND until the setup network has been opened for the first time. */
 lanot_err_t lanot_net_setup_password(char *buffer, size_t size);

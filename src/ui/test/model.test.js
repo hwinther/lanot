@@ -64,6 +64,19 @@ test("the setup page takes over connect, but only when there is one", () => {
   assert.ok(older.nodes.find((n) => n.title === "Net").controls.some((c) => c.name === "connect"));
 });
 
+test("the scan is for the setup page only, and older firmware has none", () => {
+  const { wifi } = buildModel(schema);
+  assert.deepEqual([wifi.scan, wifi.networks], ["api/net/scan", "api/net/networks"]);
+  const older = schema.nodes.map((n) => ({
+    ...n,
+    methods: n.methods.filter((m) => m.name !== "scan" && m.name !== "networks"),
+  }));
+  const without = buildModel({ ...schema, nodes: older });
+  assert.equal(without.wifi.connect, "api/net/connect");
+  assert.equal(without.wifi.scan, undefined);
+  assert.deepEqual(without.nodes, buildModel(schema).nodes);
+});
+
 test("what needs an open setup network is marked, if the device can tell whether it is open", () => {
   const marked = (from, options) => {
     const net = buildModel(from, options).nodes.find((n) => n.title === "Net");

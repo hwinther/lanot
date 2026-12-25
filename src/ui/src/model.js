@@ -10,6 +10,9 @@ const CLASSES = {
 // What the setup page needs from the node of the class Network, by method.
 const WIFI = ["setup_open", "connect", "mode", "error", "ssid", "ip"];
 
+// The setup page has these in a better form, and nothing else needs them. Older firmware does not have them.
+const SCAN = ["scan", "networks"];
+
 // What a node of the class Network refuses while its setup network is closed.
 const NEEDS_SETUP = ["connect", "forget"];
 
@@ -45,8 +48,8 @@ function control(method) {
   return { ...base, control: "field" };
 }
 
-// `wifi` has the addresses for the setup page, or is null. With `setupPage` that page has the form, so the node of the
-// network does not.
+// `wifi` has the addresses for the setup page, or is null. `scan` and `networks` may be missing in it. With `setupPage` that
+// page has the form, so the node of the network does not.
 //
 // A node with `setupOpen`, the address that tells whether the setup network is open, has controls with `needsSetup`.
 export function buildModel(schema, { setupPage = false } = {}) {
@@ -66,6 +69,7 @@ export function buildModel(schema, { setupPage = false } = {}) {
     let setupOpen = null;
     if (node.class === "Network") {
       const urls = Object.fromEntries(methods.map((method) => [method.name, method.url]));
+      controls = controls.filter((c) => !SCAN.includes(c.name));
       if (Object.hasOwn(urls, "setup_open")) {
         setupOpen = urls.setup_open;
         controls = controls.map((c) => (NEEDS_SETUP.includes(c.name) ? { ...c, needsSetup: true } : c));

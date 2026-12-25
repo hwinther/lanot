@@ -128,6 +128,7 @@ void Machine::show_setup(bool manual, int64_t now) {
 }
 
 void Machine::close_setup(int64_t now) {
+  cancel_scan();
   setup_ = false;
   setup_closing_ = false;
   setup_clients_ = 0;
@@ -150,9 +151,32 @@ void Machine::on_setup_client(bool joined, int64_t now) {
   }
 }
 
+// --- Scan ---
+
+void Machine::scan(int64_t now) {
+  if (!can_scan()) return;
+  scan_until_ = now + kScanTimeout;
+  update_radio();
+  if (!radio_.start_scan()) on_scan_done();
+}
+
+void Machine::on_scan_done() {
+  if (!scanning()) return;
+  scan_until_ = kNever;
+  update_radio();
+}
+
+// The caller updates the radio.
+void Machine::cancel_scan() {
+  if (!scanning()) return;
+  scan_until_ = kNever;
+  radio_.stop_scan();
+}
+
 // --- User ---
 
 void Machine::set_credentials(const Credentials& credentials, int64_t now) {
+  cancel_scan();  // the pause below is also for the radio to get over it
   const bool was_connected = station_ == Station::kConnected;
   if (was_connected || station_ == Station::kConnecting) radio_.disconnect();
   candidate_ = credentials;
@@ -169,6 +193,7 @@ void Machine::set_credentials(const Credentials& credentials, int64_t now) {
 }
 
 void Machine::forget(int64_t now) {
+  cancel_scan();
   const bool was_connected = station_ == Station::kConnected;
   if (was_connected || station_ == Station::kConnecting) radio_.disconnect();
   stored_ = {};
@@ -195,6 +220,10 @@ void Machine::tick(int64_t now) {
       close_setup(now);
     }
   }
+  if (now >= scan_until_) {
+    cancel_scan();
+    update_radio();
+  }
   if (now < step_at_) return;
   if (station_ == Station::kConnecting) {
     radio_.disconnect();
@@ -202,6 +231,8 @@ void Machine::tick(int64_t now) {
   } else if (station_ == Station::kWaiting) {
     if (setup_clients_ > 0 && !trial_) {
       step_at_ = now + kLastRetry;  // someone is using the setup network
+    } else if (scanning()) {
+      step_at_ = now + kFirstRetry;
     } else {
       attempt(now);
     }

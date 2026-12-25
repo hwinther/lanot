@@ -18,6 +18,7 @@
 
 #include "lanot/lanot_net.h"
 #include "net_machine.hpp"
+#include "net_scan.hpp"
 #include "net_text.hpp"
 
 namespace prometheus::net {
@@ -31,6 +32,8 @@ constexpr uint32_t kTaskStack = 4096;
 constexpr UBaseType_t kTaskPriority = 5;
 constexpr UBaseType_t kQueueLength = 16;
 constexpr uint8_t kSetupMaxClients = 4;
+constexpr uint8_t kLastChannel = 13;
+constexpr uint32_t kScanPause = 100;  // ms, about one beacon
 
 // The clock consists of two values that the tick interrupt changes.
 int64_t now_ms() {
@@ -61,6 +64,8 @@ struct Message {
     kSetCredentials,  // from pending_
     kForget,
     kOpenSetup,
+    kScan,
+    kScanDone,
   };
   Type type;
   uint8_t reason;
@@ -111,12 +116,16 @@ class Network final : public Radio {
   void status(lanot_net_status_t* out);
   bool setup_password(char* buffer, size_t size);
   esp_err_t set_credentials(const Credentials& credentials);
+  lanot_err_t scan();
+  lanot_err_t network(size_t index, char (&name)[LANOT_NET_SSID_SIZE]);
   esp_err_t request(Message::Type type);
 
   // Radio, network task only.
   void set_radio(bool station, bool setup) override;
   bool connect(const Credentials& credentials) override;
   void disconnect() override;
+  bool start_scan() override;
+  void stop_scan() override;
   void store(const Credentials* credentials) override;
   void notify(lanot_net_event_t event) override;
 
@@ -133,6 +142,9 @@ class Network final : public Radio {
   [[noreturn]] void loop();
   void handle(const Message& message);
   void publish();
+  void update_scan() { scan_.update(machine_.scanning(), machine_.can_scan(), machine_.setup_open()); }
+  bool scan_channel();
+  void collect_scan();
   esp_err_t start_radio();
   esp_err_t prepare_setup_password();
   esp_err_t configure_setup();
@@ -148,6 +160,7 @@ class Network final : public Radio {
   ip4_addr_t address_ = {};
   bool needs_encryption_ = false;  // the network that connect() was called for has a password
   bool refused_ = false;           // it turned out to have none, or outdated encryption
+  uint8_t scan_channel_ = 0;
   Credentials stored_ = {};
   bool has_stored_ = false;
 
@@ -155,6 +168,7 @@ class Network final : public Radio {
   // Guarded by mutex_.
   lanot_net_status_t status_ = {};
   Credentials pending_ = {};
+  Scan scan_;
   char setup_password_[kSetupPasswordLength + 1] = {};
 };
 
@@ -285,6 +299,22 @@ void Network::handle(const Message& message) {
     case Message::Type::kOpenSetup:
       machine_.open_setup(now);
       break;
+    case Message::Type::kScan: {
+      machine_.scan(now);
+      MutexGuard guard(mutex_);
+      scan_.taken();
+      update_scan();
+      break;
+    }
+    case Message::Type::kScanDone:
+      if (!machine_.scanning()) break;  // stopped, and collected then
+      collect_scan();
+      if (++scan_channel_ <= kLastChannel) {
+        vTaskDelay(pdMS_TO_TICKS(kScanPause));
+        if (scan_channel()) break;
+      }
+      machine_.on_scan_done();
+      break;
   }
 }
 
@@ -313,6 +343,9 @@ void Network::on_event(void* self, esp_event_base_t base, int32_t id, void* data
       case WIFI_EVENT_STA_DISCONNECTED:
         message.type = Message::Type::kDisconnected;
         message.reason = static_cast<const wifi_event_sta_disconnected_t*>(data)->reason;
+        break;
+      case WIFI_EVENT_SCAN_DONE:
+        message.type = Message::Type::kScanDone;
         break;
       case WIFI_EVENT_AP_STACONNECTED:
         message.type = Message::Type::kClientJoined;
@@ -344,6 +377,7 @@ void Network::publish() {
   status_.mode = mode;
   status_.error = machine_.error();
   status_.setup_open = machine_.setup_open();
+  update_scan();
   strcpy(status_.ssid, active != nullptr ? active->ssid : "");
   status_.ip[0] = '\0';
   if (has_address) ip4addr_ntoa_r(&address, status_.ip, sizeof status_.ip);
@@ -376,6 +410,25 @@ esp_err_t Network::set_credentials(const Credentials& credentials) {
   const esp_err_t err = request(Message::Type::kSetCredentials);
   if (err == ESP_OK) pending_ = credentials;
   return err;
+}
+
+lanot_err_t Network::scan() {
+  MutexGuard guard(mutex_);
+  if (scan_.pending()) return LANOT_OK;
+  lanot_err_t err = scan_.request();
+  if (err != LANOT_OK) return err;
+  err = request(Message::Type::kScan);
+  if (err != ESP_OK) scan_.withdraw();
+  return err;
+}
+
+lanot_err_t Network::network(size_t index, char (&name)[LANOT_NET_SSID_SIZE]) {
+  MutexGuard guard(mutex_);
+  const NetworkList* list = scan_.result();
+  if (list == nullptr) return LANOT_ERR_INVALID_STATE;
+  if (index >= list->size()) return LANOT_ERR_NOT_FOUND;
+  strcpy(name, list->name(index));
+  return LANOT_OK;
 }
 
 // --- Radio ---
@@ -481,6 +534,46 @@ void Network::disconnect() {
   if (err != ESP_OK) ESP_LOGW(kTag, "esp_wifi_disconnect: %s", esp_err_to_name(err));
 }
 
+// One channel at a time, with a pause on the channel of the setup network in between: this driver has no setting for that,
+// and it keeps the memory for what it found small.
+bool Network::start_scan() {
+  scan_channel_ = 1;
+  return scan_channel();
+}
+
+bool Network::scan_channel() {
+  wifi_scan_config_t config = {};
+  config.channel = scan_channel_;
+  const esp_err_t err = esp_wifi_scan_start(&config, false);
+  if (err != ESP_OK) ESP_LOGW(kTag, "cannot scan channel %u: %s", scan_channel_, esp_err_to_name(err));
+  return err == ESP_OK;
+}
+
+// What was found so far is the result.
+void Network::stop_scan() {
+  const esp_err_t err = esp_wifi_scan_stop();
+  if (err != ESP_OK) ESP_LOGW(kTag, "esp_wifi_scan_stop: %s", esp_err_to_name(err));
+  collect_scan();
+}
+
+// Also frees the memory that the driver has them in, which is why it asks for one when there is none to put them in.
+void Network::collect_scan() {
+  uint16_t count = 0;
+  if (esp_wifi_scan_get_ap_num(&count) != ESP_OK || count == 0) return;
+  wifi_ap_record_t* const records = new (std::nothrow) wifi_ap_record_t[count];
+  if (records == nullptr) {
+    wifi_ap_record_t record;
+    count = 1;
+    esp_wifi_scan_get_ap_records(&count, &record);
+    return;
+  }
+  if (esp_wifi_scan_get_ap_records(&count, records) == ESP_OK) {
+    MutexGuard guard(mutex_);
+    for (uint16_t i = 0; i < count; ++i) scan_.add(reinterpret_cast<const char*>(records[i].ssid), records[i].rssi);
+  }
+  delete[] records;
+}
+
 void Network::store(const Credentials* credentials) {
   nvs_handle_t nvs = 0;
   esp_err_t err = nvs_open(kNamespace, NVS_READWRITE, &nvs);
@@ -541,6 +634,13 @@ lanot_err_t lanot_net_forget(void) {
 
 lanot_err_t lanot_net_open_setup(void) {
   return g_network != nullptr ? g_network->request(Message::Type::kOpenSetup) : LANOT_ERR_INVALID_STATE;
+}
+
+lanot_err_t lanot_net_scan(void) { return g_network != nullptr ? g_network->scan() : LANOT_ERR_INVALID_STATE; }
+
+lanot_err_t lanot_net_network(size_t index, char (*name)[LANOT_NET_SSID_SIZE]) {
+  if (name == nullptr) return LANOT_ERR_INVALID_ARG;
+  return g_network != nullptr ? g_network->network(index, *name) : LANOT_ERR_INVALID_STATE;
 }
 
 lanot_err_t lanot_net_setup_password(char* buffer, size_t size) {

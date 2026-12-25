@@ -8,6 +8,10 @@ const POLL_MS = 1000;
 const TIMEOUT_MS = 2500;
 const SILENT_AFTER = 3; // requests without an answer
 
+const SCAN_POLLS = 12; // a scan takes about 3 seconds, and the device gives up after 10
+const SETUP_ONLY = "Only available in setup mode"; // could be taken for the name of a network
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bytes = (text) => new TextEncoder().encode(text).length;
 
 // Why the firmware would refuse these, or null.
@@ -32,18 +36,46 @@ export async function findSetup(device) {
   }
 }
 
+// The names of the networks in range, the strongest first, or null when there is no answer to that. Without `again`, what
+// the last scan found is good enough. The setup network may be gone for a moment during a scan, so silence is not an error
+// until it has lasted. stopped() ends it early, also with null.
+export async function findNetworks(device, wifi, { again = false, stopped = () => false, delay = pause } = {}) {
+  const ask = (name) => device.call(wifi[name], {}, { urgent: true, timeout: TIMEOUT_MS });
+  // null: not finished. No name has a tab in it.
+  const result = async () => {
+    const answer = await ask("networks");
+    if (answer === SETUP_ONLY) throw new Error(answer);
+    return answer === null ? null : String(answer).split("\t").filter(Boolean);
+  };
+  try {
+    const known = again ? null : await result();
+    if (known?.length > 0) return known;
+    if (stopped()) return null;
+    if ((await ask("scan")) !== "ok") return null;
+  } catch (error) {
+    if (error.kind !== "offline") return null;
+    // Only the answer may be lost
+  }
+  for (let i = 0; i < SCAN_POLLS; ++i) {
+    await delay(POLL_MS);
+    if (stopped()) return null;
+    try {
+      const names = await result();
+      if (names !== null) return names;
+    } catch (error) {
+      if (error.kind !== "offline") return null;
+    }
+  }
+  return null;
+}
+
 // Sends the credentials once, and asks how it goes until there is a result:
 //   { state: "connected", ssid, address }  address is "" if the device did not say
 //   { state: "failed", error }             as the command `error` has it; "none" if the device did not get the request
 //   { state: "refused", message }
 // Meanwhile tell({ silent, error }) reports: whether the device has stopped answering, and why the last attempt failed.
 // It goes on while the device is silent, because the phone may come back. Returns null after stopped() is true.
-export async function joinNetwork(
-  device,
-  wifi,
-  { ssid, password },
-  { tell, stopped = () => false, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
-) {
+export async function joinNetwork(device, wifi, { ssid, password }, { tell, stopped = () => false, delay = pause }) {
   const ask = (name) => device.call(wifi[name], {}, { urgent: true, timeout: TIMEOUT_MS });
   try {
     const answer = await device.call(wifi.connect, password === "" ? { ssid } : { ssid, password }, { urgent: true });
