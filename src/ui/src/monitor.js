@@ -2,7 +2,7 @@
 // Tells the view through `on`: status(status, error), schema(schema), info(name, value), value(url, value, error).
 
 export const POLL_MS = 5000;
-const RETRY_MS = [3000, 5000, 10000, 20000, 30000];
+export const RETRY_MS = [3000, 5000, 10000, 20000, 30000];
 
 export class Monitor {
   status = "connecting"; // then "online" or "offline"

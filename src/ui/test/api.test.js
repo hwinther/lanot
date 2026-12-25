@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { Device, encodeArgs, hubDevices, Queue } from "../src/api.js";
+import { Device, encodeArgs, hubDevices, hubPost, Queue } from "../src/api.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => (globalThis.fetch = realFetch));
@@ -74,16 +74,39 @@ test("errors say who failed", async () => {
 test("404 for the device list means the page came from a device", async () => {
   answer(404);
   assert.equal(await hubDevices(), null);
-  answer(200, { devices: [{ id: "a", name: "A" }, { id: "b" }] });
+  answer(200, { devices: [{ id: "a", name: "A", status: "online" }, { id: "b" }] });
+  const { devices, found } = await hubDevices();
   assert.deepEqual(
-    (await hubDevices()).map((d) => [d.name, d.base]),
+    devices.map((d) => [d.name, d.base, d.about.status]),
     [
-      ["A", "hub/v1/devices/a/"],
-      ["b", "hub/v1/devices/b/"],
+      ["A", "hub/v1/devices/a/", "online"],
+      ["b", "hub/v1/devices/b/", undefined],
     ],
   );
+  assert.equal(found, null); // discovery is off
+  answer(200, { devices: [], found: [{ id: "d-192-0-2-9" }] });
+  assert.deepEqual(await hubDevices(), { devices: [], found: [{ id: "d-192-0-2-9" }] });
   answer(0);
   await assert.rejects(hubDevices(), { kind: "hub" });
+});
+
+test("a device that the hub no longer has is not one without a schema", async () => {
+  const device = new Device({ base: "hub/v1/devices/a/", viaHub: true });
+  answer(404, { error: "unknown_device", message: "Forgotten" });
+  await assert.rejects(device.schema(), { kind: "failed", message: "Forgotten" });
+  answer(404, { error: "not_found", message: "No such command" });
+  await assert.rejects(device.schema(), { kind: "missing" });
+});
+
+test("a change in the hub is a POST with JSON", async () => {
+  const requests = answer(200, {});
+  await hubPost("discovery/d-192-0-2-9/approve", { device: "NodeTest", name: "Lamp" });
+  assert.equal(requests[0].url, "hub/v1/discovery/d-192-0-2-9/approve");
+  assert.equal(requests[0].method, "POST");
+  assert.equal(requests[0].headers["Content-Type"], "application/json");
+  assert.equal(requests[0].body, '{"device":"NodeTest","name":"Lamp"}');
+  answer(409, { error: "changed", message: "Something else" });
+  await assert.rejects(hubPost("discovery/x/approve", {}), { kind: "failed", message: "Something else" });
 });
 
 test("the queue runs one task at a time, urgent ones first, and survives a failure", async () => {

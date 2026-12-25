@@ -44,6 +44,20 @@ type identity struct {
 	uname  string
 }
 
+// parts returns the chip and the board, for people. "esp32 NodeTest v1.2.0 v6.1.1 nodemcu-32s ESP-IDF" from the C++
+// firmware; MicroPython has "v1.29.0 on 2026-08-24" for the fourth word and several words for the board.
+func (i identity) parts() (chip, board string) {
+	words := strings.Fields(i.uname)
+	if len(words) < 6 {
+		return "", ""
+	}
+	rest := words[4 : len(words)-1]
+	if len(rest) > 2 && rest[0] == "on" {
+		rest = rest[2:]
+	}
+	return words[0], strings.Join(rest, " ")
+}
+
 // approval is what a person agreed to: this kind of device at this address.
 type approval struct {
 	Device string `json:"device"`
@@ -52,8 +66,18 @@ type approval struct {
 
 type entry struct {
 	seen     identity // empty when the approval is from the state file and no scan has seen the device yet
+	lastSeen time.Time
 	approval *approval
 	misses   int
+}
+
+// see takes what answered at the address just now.
+func (e *entry) see(address netip.Addr, id identity) {
+	before := e.changed()
+	e.seen, e.lastSeen = id, time.Now()
+	if e.changed() && !before {
+		log.Printf("discovery: %s was approved as %s and is now %s", address, e.approval.Device, id.device)
+	}
 }
 
 // changed tells that something else than what was approved answers now.
@@ -142,6 +166,7 @@ func (d *discovery) devices() []device {
 		list = append(list, device{
 			ID: idOf(address), Name: name, Source: "discovered",
 			Address: netip.AddrPortFrom(address, d.cfg.HTTPPort).String(),
+			seen:    e.seen, lastSeen: e.lastSeen,
 		})
 	})
 	return list
@@ -154,6 +179,8 @@ type foundDevice struct {
 	Uname   string `json:"uname"`
 	// State is "new", or "changed" when another kind of device was approved at this address.
 	State string `json:"state"`
+	// Approved is what was approved, when the state is "changed".
+	Approved *approval `json:"approved,omitempty"`
 }
 
 // found returns the devices that wait for approval. The hub does not forward to them.
@@ -165,11 +192,12 @@ func (d *discovery) found() []foundDevice {
 		if d.cfg.AutoAdd || e.approved() {
 			return
 		}
-		state := "new"
+		one := foundDevice{ID: idOf(address), Device: e.seen.device, Address: address.String(), Uname: e.seen.uname, State: "new"}
 		if e.changed() {
-			state = "changed"
+			was := *e.approval
+			one.State, one.Approved = "changed", &was
 		}
-		list = append(list, foundDevice{idOf(address), e.seen.device, address.String(), e.seen.uname, state})
+		list = append(list, one)
 	})
 	return list
 }
@@ -184,6 +212,16 @@ func (d *discovery) lookup(id string) (netip.Addr, *entry, error) {
 		}
 	}
 	return netip.Addr{}, nil, errNotFound
+}
+
+// told is for what a device that the hub forwards to says about itself between two scans. It adds nothing: if the
+// approval is gone by now, or was never there, this does nothing.
+func (d *discovery) told(id string, seen identity) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if address, e, err := d.lookup(id); err == nil && (e.approval != nil || d.cfg.AutoAdd) {
+		e.see(address, seen)
+	}
 }
 
 // approve lets the hub forward to a device. kind is what the person saw; if a scan has found something else in the
@@ -442,7 +480,7 @@ func (d *discovery) uname(ctx context.Context, address netip.Addr) (identity, er
 func parseUname(text string) (identity, bool) {
 	text = strings.TrimRight(text, "\r\n")
 	fields := strings.Fields(text)
-	if len(fields) < 5 || len(text) > maxUname || !utf8.ValidString(text) || strings.ContainsFunc(text, unicode.IsControl) ||
+	if len(fields) < 5 || len(text) > maxUname || !utf8.ValidString(text) || !printable(text) ||
 		!validDeviceName.MatchString(fields[1]) {
 		return identity{}, false
 	}
@@ -462,11 +500,8 @@ func (d *discovery) update(targets []netip.Addr, seen map[netip.Addr]identity) {
 				d.entries[address] = e
 				log.Printf("discovery: found %s at %s", id.device, address)
 			}
-			before := e.changed()
-			e.seen, e.misses = id, 0
-			if e.changed() && !before {
-				log.Printf("discovery: %s was approved as %s and is now %s", address, e.approval.Device, id.device)
-			}
+			e.see(address, id)
+			e.misses = 0
 		case e != nil:
 			e.misses++
 			if e.approval == nil && e.misses >= maxMisses {

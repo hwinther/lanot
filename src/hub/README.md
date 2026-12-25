@@ -5,7 +5,9 @@ to the hub. One Go program without third-party modules; the file serving is the 
 [wshno/static-server](https://github.com/wshno/static-server).
 
 This is the first part of [track G](../../docs/cpp-firmware-plan.md#track-g-web-ui-and-hub). Devices come from the
-configuration, and from [discovery](#discovery) when that is turned on. OTA, metrics and the USB page are not here yet.
+configuration, and from [discovery](#discovery) when that is turned on. The page shows both, and there people add and forget
+the ones that discovery finds. Metrics and the USB page are not here yet, and neither are updates, for which there is
+[a proposal](#proposal-updates-from-the-hub).
 
 ## Running
 
@@ -110,21 +112,29 @@ Do not put the networks of the pods or services of a cluster in `ranges`.
 
 Devices prove nothing about themselves. Anything in the ranges can answer like one.
 
-- **A found device waits for approval.** Until then it is listed under `found`, and the hub passes nothing on to it.
+- **A found device waits for approval**, which is "Add" on the page. Until then it is listed under `found`, and the hub passes
+  nothing on to it. The hub decides this for each request; the page has no part in it.
+- **A device cannot add, rename or replace anything.** Its id comes from its address, and its name from the person who added
+  it. One that gives the name of another device is one more device under `found`, also when the other one is gone.
 - **An approval is for an address and the name the device gives**, such as `NodeTest`. That name is the kind of device, so two
   of a kind have the same one; the address tells them apart. When another name answers at the address, the hub stops
   passing calls on and lists the device as `changed`, until it is approved again or the first one is back. A new
-  firmware version does not matter.
-- **What that does not notice:** two devices of the same kind that swap addresses, something that copies the name, and any
-  change until the next scan. Give devices fixed addresses in the DHCP server.
+  firmware version does not matter. A scan notices this, and so does the [check](#whether-devices-answer) while someone
+  looks at the list.
+- **What that does not notice:** two devices of the same kind that swap addresses, something at the same address that copies
+  the name, and any change until the next scan or check. Give devices fixed addresses in the DHCP server.
+- **Texts from a device are only texts.** `uname` may be 200 bytes, the name in it 64 letters, digits and `_.@-`, and the version
+  64 characters. Control characters and invisible ones that turn the direction of a text are refused. The page adds them as
+  text, never as HTML.
 - **Only addresses in `ranges` are ever contacted**, also for what is read from the state file. No request can name an
   address, and a device cannot either: redirects are not followed, and an answer from an address that was not asked is
   ignored. Loopback, link-local (with the metadata service of clouds) and public addresses need `allowAnyRange`.
 - **Nothing more is passed on** than for other devices: `reset` and `die` are not.
 - With **`autoAdd`** there is no approval, and any host in the ranges can put itself on the page. It then gets the commands
   that people send to it, with their arguments. Use it only where nothing but devices can join the network.
+  "Forget" does not last there: the next scan adds the device again.
 
-Everyone who can reach the hub can approve, as there is no login, and sees the addresses of the devices found.
+Everyone who can reach the hub can approve and forget, as there is no login, and sees the addresses of all devices.
 
 ### State file
 
@@ -134,12 +144,25 @@ no secrets. Approvals for addresses that are no longer in `ranges` are removed a
 
 ### API
 
-`GET /hub/v1/devices` has the devices that can be used, with `source` `config` or `discovered`. When discovery is on, it also
-has `found`, the ones that wait:
+`GET /hub/v1/devices` has the devices that can be used, also without discovery. When discovery is on, it also has `found`,
+the ones that wait:
 
 ```json
 {
-  "devices": [{ "id": "d-192-0-2-10", "name": "Living room", "source": "discovered" }],
+  "devices": [
+    {
+      "id": "d-192-0-2-10",
+      "name": "Living room",
+      "source": "discovered",
+      "address": "192.0.2.10:8080",
+      "status": "online",
+      "device": "NodeTest",
+      "chip": "esp32",
+      "board": "nodemcu-32s",
+      "version": "1.2.0/1.2.0",
+      "lastSeen": "2026-12-25T21:04:05Z"
+    }
+  ],
   "found": [
     {
       "id": "d-192-0-2-11",
@@ -152,12 +175,30 @@ has `found`, the ones that wait:
 }
 ```
 
+| Field of a device | |
+|---|---|
+| `source` | `config` or `discovered`. Only the second kind can be forgotten. |
+| `status` | `online`, `offline`, or `unknown` until the first check is done |
+| `device`, `chip`, `board` | From its `uname`. Missing when that is not known, or not one. |
+| `version` | From its `version`. Missing when that is not known or not a short text. |
+| `lastSeen` | When it last answered the hub: a check, a scan or a call from the page. Missing if it has not since the hub started. |
+
+One under `found` with the state `changed` also has `approved`, `{"device": ..., "name": ...}`: what was added at that address.
+
 | Request | Body | |
 |---|---|---|
 | `POST /hub/v1/discovery/<id>/approve` | `{"device": "NodeTest", "name": "Greenhouse"}` | `device` is what the person saw in the list. If something else is there now, the answer is 409 with the code `changed`. `name` can be left out, and is at most 64 characters. Approving again changes the name. |
 | `POST /hub/v1/discovery/<id>/forget` | `{}` | Takes the approval back. If the device still answers, it is under `found` again. One that was not approved is off the list until the next scan. |
 
 Both answer `{}`, need `Content-Type: application/json`, and are protected like commands. They are 404 when discovery is off.
+
+Calls to `/hub/v1/devices/<id>/...` for a device that is not in `devices` get 404 with the code `unknown_device`.
+
+### Whether devices answer
+
+Asking for the list makes the hub check on the devices in it, in the background: `version` and `uname`, at most every 15
+seconds for a device however many pages are open, 16 devices at a time, 5 seconds each. The list itself does not wait. When
+nobody looks, nothing is checked. Devices under `found` are left alone.
 
 ## Security
 
@@ -188,6 +229,38 @@ Left for later:
 `source` in `device.go` has one method, which returns the devices known now. The configuration is one, discovery another.
 A source must only return addresses that its own configuration allows, such as an address range, because the hub
 sends requests to whatever is in the list.
+
+## Proposal: updates from the hub
+
+Nothing of this is built. It is here so that it can be decided. Devices can already
+[update themselves](../firmware/components/prometheus_ota/README.md), and the hub would only make that visible and easy.
+
+1. **The hub has a catalogue**, a read-only directory with one file for each device, chip and board, such as
+   `NodeTest/esp8266/lolin-d1-mini.ota.bin`. The owner signs the files and puts them there. The hub never has the private key and cannot sign, so
+   a hub that someone has broken into can at most withhold updates or offer old ones.
+2. **The page shows "Update to v1.3.0"** when the catalogue has something else than what `uname` says, for one device at a
+   time at first. Every device on trial at once is how a bad release takes everything down.
+3. **The hub sends the command the device has**, `start` of `Ota`. No command takes an address, and that stays so: `url` in
+   the configuration of the device points to the hub once.
+4. **The hub follows it** with `mode`, `progress`, `error` and `version`, and shows downloading, restarting, on trial, done or
+   undone. An ESP8266 stops its servers during the download, so there the hub shows what it has sent of the file and then
+   waits for the device. After the restart, the version in `uname` tells which image runs.
+
+| | ESP8266 | ESP32, ESP32-C6, ESP32-S31 |
+|---|---|---|
+| Gets the file by | Plain HTTP. The [signature](../firmware/components/prometheus_ota/FORMAT.md) is always checked, so the way there need not be trusted. | HTTPS only, from a server with a public certificate |
+| From the hub | Yes, at an address of its own such as `/firmware/...`. It should answer `Range`, which saves the device from reading the file twice, and has to be reachable without the login in front of the hub. | Only if a proxy with such a certificate is in front of the hub. Otherwise from the GitHub release, and the hub then only starts and follows the update. |
+| Older versions | Refused by the device | Installed. An old image from the catalogue would be too, which speaks for turning signing on and refusing them here as well. |
+| Trial | The image decides after a minute, and goes back at the fourth start | The bootloader goes back at the first restart before it is confirmed |
+
+What it needs first:
+
+- **Authenticated commands.** `start` should be among those that need it, and the hub then needs a way to sign for a device, or to
+  pass on what the page has signed. Without it anyone on the network can start an update, as today, to the image that the
+  owner has published.
+- **The device has to tell that it is on trial.** `mode` does not say so today; the hub could only see that a new version runs.
+- **A place in the file for the board.** The trailer of version 1 has neither board nor version, and version 2 has no board
+  either. Until then the catalogue has to be right about it, because nothing stops a device from taking the image of another board.
 
 ## Tests
 

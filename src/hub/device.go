@@ -23,6 +23,10 @@ type device struct {
 	Address string `json:"address"`
 	// Source tells how the hub knows the device: "config" or "discovered".
 	Source string `json:"-"`
+
+	// What discovery has seen, if the device is from there.
+	seen     identity
+	lastSeen time.Time
 }
 
 // source is where devices come from: the configuration, and discovery. Devices that register themselves could be another.

@@ -97,6 +97,8 @@ func TestParseUname(t *testing.T) {
 		"HTTP/1.1 400 Bad":                    "",
 		"a <b> c d e f":                       "",
 		"a b\x00c d e f g":                    "",
+		"a b c d \u202ee f":                   "", // turns the direction of the text around
+		"a b c d \u200be f":                   "", // cannot be seen
 		"a b c\nd e f":                        "",
 		"a b c d \xff f":                      "",
 		"a b c d " + strings.Repeat("x", 200): "",
@@ -277,8 +279,8 @@ func TestFoundDevicesWaitForApproval(t *testing.T) {
 		`"found":[{"id":"d-127-0-0-2","device":"NodeTest","address":"127.0.0.2","uname":"`+unameEsp+`","state":"new"}`)
 
 	// The hub asks for nothing else, and passes nothing on yet
-	expect(t, do(l.h, "GET", device2+"version", ""), 404, "not_found")
-	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 404, "not_found")
+	expect(t, do(l.h, "GET", device2+"version", ""), 404, "unknown_device")
+	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 404, "unknown_device")
 	for _, dev := range []*lanDevice{one, two} {
 		if probes, web := dev.asked(); probes != "uname\r\n" || web != "GET /uname" {
 			t.Errorf("%s was asked %q and %q", dev.address, probes, web)
@@ -293,7 +295,8 @@ func TestFoundDevicesWaitForApproval(t *testing.T) {
 	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 200, "value")
 	expect(t, do(l.h, "GET", device2+"reset", ""), 404, "not_found")
 	expect(t, do(l.h, "GET", device2+"die", ""), 404, "not_found")
-	if _, web := one.asked(); web != "GET /uname,GET /api/led/on" {
+	if _, web := one.asked(); !strings.HasPrefix(web, "GET /uname,") || strings.Count(web, "/api/") != 1 ||
+		strings.Contains(web, "reset") || strings.Contains(web, "die") {
 		t.Error(web)
 	}
 	if _, web := two.asked(); web != "GET /uname" {
@@ -303,7 +306,7 @@ func TestFoundDevicesWaitForApproval(t *testing.T) {
 	l.expect("d-127-0-0-2=NodeTest 127.0.0.2/discovered", "d-127-0-0-3=NodeTest/new")
 	expect(t, do(l.h, "POST", discovered+"forget", "{}"), 200, "{}")
 	l.expect("", "d-127-0-0-2=NodeTest/new,d-127-0-0-3=NodeTest/new")
-	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 404, "not_found")
+	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 404, "unknown_device")
 	expect(t, do(l.h, "POST", discovered+"forget", "{}"), 200, "{}")
 	l.expect("", "d-127-0-0-3=NodeTest/new")
 }
@@ -356,7 +359,7 @@ func TestAnotherDeviceAtAnApprovedAddress(t *testing.T) {
 	dev.answer(unameMicro, unameMicro)
 	l.scan()
 	l.expect("", "d-127-0-0-2=Greenhouse01/changed")
-	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 404, "not_found")
+	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 404, "unknown_device")
 	// A page that still shows the old device cannot approve the new one
 	expect(t, do(l.h, "POST", discovered+"approve", `{"device": "NodeTest"}`), 409, "changed")
 
@@ -511,10 +514,10 @@ func TestDevicesInTheConfigurationAreNotScanned(t *testing.T) {
 	l.cfg.Devices = []device{{ID: "lamp", Name: "Lamp", Address: fmt.Sprintf("127.0.0.2:%d", l.cfg.Discovery.HTTPPort)}}
 	l.start()
 	l.scan()
-	l.expect("lamp=Lamp/config", "")
 	if probes, web := dev.asked(); probes+web != "" {
 		t.Errorf("%q %q", probes, web)
 	}
+	l.expect("lamp=Lamp/config", "")
 	expect(t, do(l.h, "POST", "/hub/v1/discovery/lamp/forget", "{}"), 404, "")
 }
 

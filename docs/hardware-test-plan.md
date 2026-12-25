@@ -393,20 +393,19 @@ device list.
 ### 5.4 Discovery in the hub
 
 So far this has only found programs on one computer. Take the board out of `devices` and turn on discovery for its network,
-with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery). Until the page has buttons for it, use `curl`:
+with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery), and open the page of the hub.
 
-```sh
-curl -s http://<hub>:8080/hub/v1/devices
-curl -s -H 'Content-Type: application/json' -d '{"device": "NodeTest", "name": "Test"}' \
-  http://<hub>:8080/hub/v1/discovery/<id>/approve
-```
-
-- [ ] The ESP32 is under `found` after the first scan. How many of five scans (restart the hub) find it: ______
+- [ ] The ESP32 is under "Found on the network" after the first scan. How many of five scans (restart the hub) find it: ______
 - [ ] A MicroPython device is found as well: ______ Its page says that it is too old for the page or does not answer, which is
       expected.
-- [ ] Nothing that is not one of these devices is under `found`: ______
-- [ ] After approval the page shows the board and the switch works. That is still so after a restart of the hub.
-- [ ] Unplug the board for more than three scans: it stays in the list as offline, and comes back.
+- [ ] Nothing that is not one of these devices is there: ______
+- [ ] "Add" with a name moves it to the devices, with the right address, chip, board and version, and "Online".
+- [ ] The page of the board opens from there and the switch works. That is still so after a restart of the hub.
+- [ ] Unplug the board for more than three scans: it stays in the list as "Not responding" with when it was last seen, and
+      comes back.
+- [ ] "Forget" asks first. After it the board is under "Found on the network" again, and an open page of the board says that the hub
+      does not have it.
+- [ ] The same on a phone: ______
 - [ ] The console of the board never shows "too many attempts from one address".
 - [ ] Hub in Docker with its normal network: the board is found.
 - [ ] Hub in Kubernetes without host networking: the board is found. Which network plugin, and whether a `NetworkPolicy` was
