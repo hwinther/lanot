@@ -118,7 +118,8 @@ Over the network, `connect` and the `Network` commands `wc`, `wf`, `wa` and `wn`
 **Commands that restart, update or reconfigure the device need a signature over the network:** `reset`, `die`, `ota` and `os`,
 setting the clock with `dsv`, and `connect`, `wc`, `wf` and `wa` from outside the setup network. The console may run all of them. A device
 without a key refuses them over the network. How to make a key and what a signed command looks like is in
-[command-authentication.md](../../docs/command-authentication.md).
+[command-authentication.md](../../docs/command-authentication.md). For now `allow_unsigned = true` in the nodetest configurations opens
+them all on a device without a key, see [issue 85](https://github.com/hwinther/lanot/issues/85).
 
 ## First flash
 
@@ -168,7 +169,7 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
    printf 'cap\r\nwm\r\nquit\r\n' | nc -w3 $ip 9195
    ```
 5. Type `reset`. The board should be back at the same address by itself.
-6. Give it a [device key](../../docs/command-authentication.md#the-key), or `reset` and `ota` will only work on this console.
+6. Give it a [device key](../../docs/command-authentication.md#the-key), or anyone on the network can use `reset` and `ota`.
 
 ## Updating over the network
 

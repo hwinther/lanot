@@ -10,6 +10,7 @@ in deploy/clients have the sending and receiving code of src/core/client_proxy_g
 import contextlib
 import io
 import pathlib
+import re
 import runpy
 import signal
 import socket
@@ -47,8 +48,11 @@ class Device(object):
     """nodetest_sim with nodetest.conf, after some replacements in it."""
 
     def __init__(self, program, address, *replacements, allow_unsigned=True):
+        text, options = re.subn(r'(?m)^allow_unsigned = .*\n', '', (FIRMWARE / 'devices/nodetest/nodetest.conf').read_text())
+        # As shipped until https://github.com/hwinther/lanot/issues/85 is done
+        assert options == 1
         # `reset` and `die` without a key, as these clients were made for
-        text = 'allow_unsigned = %s\n' % str(allow_unsigned).lower() + (FIRMWARE / 'devices/nodetest/nodetest.conf').read_text()
+        text = 'allow_unsigned = %s\n' % str(allow_unsigned).lower() + text
         for old, new in replacements:
             assert old in text
             text = text.replace(old, new)
@@ -254,6 +258,19 @@ def test_signed(program):
         check('exit code after die', device.process.wait(10), 0)
 
 
+def test_open_until_there_is_a_key(program):
+    """allow_unsigned = true, as shipped: it must not weaken a device with a key."""
+    with Device(program, DEVICE) as device:
+        check('open auth', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 0 unsigned')
+        check('open reset', ask(b'reset'), b'ok')
+        device.process.send_signal(signal.SIGUSR1)  # someone at the console sets the test key
+        device.wait_for('Key stored')
+        check('auth with a key', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 0 key')
+        for command in (b'reset', b'die', b'os', b'dsv\rvalue=2024-01-02T03:04:05Z'):
+            check(command, ask(command), b'Refused: needs a signature')
+        check('resets', device.lines().count('reset'), 1)
+
+
 def test_optional(program):
     """With NeoPixel and MAX7219 turned on, and the display updated all the time."""
     replacements = [('enabled = false', 'enabled = true'), ('interval = 300', 'interval = 5')]
@@ -367,5 +384,6 @@ if __name__ == '__main__':
     test_shipped(sys.argv[1])
     test_optional(sys.argv[1])
     test_signed(sys.argv[1])
+    test_open_until_there_is_a_key(sys.argv[1])
     print('%d checks passed, %d failed' % (checks - failures, failures))
     sys.exit(1 if failures else 0)
