@@ -29,7 +29,13 @@ class InputOutputProxy(Prometheus):
         return self.recv()
 
 
+class CommandRefused(Exception):
+    pass
+
+
 class RemoteTemplate(Prometheus):
+    device_key = None
+
     def __init__(self):
         Prometheus.__init__(self)
 
@@ -64,10 +70,41 @@ class RemoteTemplate(Prometheus):
         logging.notice('sysinfo: %s' % repr(data))
         return data
 
+    def set_device_key(self, key):
+        """
+        For a device with the C/C++ firmware that has a key. die() and reset() are signed from then on.
+        :param key: 64 hex digits, from a file or the environment and not from the source code
+        """
+        import prometheus.signing
+        self.device_key = prometheus.signing.parse_key(key)
+
+    def signed(self, command, **kwargs):
+        """
+        Sends a command with a signature and returns the answer. Raises CommandRefused if the device does not take it.
+        :param command: bytes, the short name such as b'os'
+        """
+        import prometheus.signing
+        if self.device_key is None:
+            raise ValueError('set_device_key() comes first')
+        self.send(b'auth')
+        answer = self.recv(100)
+        parts = answer.split(b' ') if isinstance(answer, bytes) else []
+        if len(parts) != 4 or parts[0] != b'lanot1':
+            raise CommandRefused('the device does not know signed commands: %s' % repr(answer))
+        self.send(command, **prometheus.signing.sign_command(self.device_key, parts[1], command, kwargs, int(parts[2]) + 1))
+        answer = self.recv(100)
+        if isinstance(answer, bytes) and answer.startswith(b'Refused: '):
+            raise CommandRefused(answer.decode('utf-8'))
+        return answer
+
     def die(self):
+        if self.device_key is not None:
+            return self.signed(b'die')
         self.send(b'die')
 
     def reset(self):
+        if self.device_key is not None:
+            return self.signed(b'reset')
         self.send(b'reset')
 
     def tftpd(self):

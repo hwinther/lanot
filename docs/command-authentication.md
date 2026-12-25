@@ -78,6 +78,17 @@ command line:
 python3 src/firmware/tools/send_command.py --key-file <file> <address> reset
 ```
 
+With a generated Python client, on a computer or on MicroPython:
+
+```python
+client = NodeTestTcpClient('<address>')
+client.set_device_key(open('<file>').read())
+client.reset()  # signed from here on, as is die()
+client.signed(b'os')  # any other command. prometheus.misc.CommandRefused tells why the device did not take it
+```
+
+These clients do not percent-encode arguments, so over HTTP an argument with a space, `%` or `&` does not work, signed or not.
+
 ### The format
 
 `auth` tells what a client needs. Anyone may ask:
