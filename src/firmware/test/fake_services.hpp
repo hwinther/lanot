@@ -23,3 +23,4 @@ lanot_err_t lanot_ota_set_source(const char* url) {
 }
 lanot_ota_start_t lanot_ota_start(void) { return LANOT_OTA_NO_SOURCE; }
 void lanot_ota_get_status(lanot_ota_status_t* status) { *status = {}; }
+bool lanot_ota_on_trial(void) { return false; }

@@ -32,7 +32,8 @@ url = https://example.com/lanot-nodetest-{target}.ota.bin
 running image was built with. With more than one board per chip, use both, and one configuration fits all of them:
 `https://example.com/lanot-nodetest-{target}-{board}.ota.bin`. The build writes the file as
 `build/<target>/lanot-nodetest-<target>.ota.bin`; the other `.bin` files are for USB and are refused. Its
-name has no board, so give it one when you publish it.
+name has no board, so give it one when you publish it. [The hub](../../../hub/README.md#updates-from-the-hub) can be that
+server; its addresses are `https://hub.example/firmware/nodetest/{target}/{board}.ota.bin`.
 
 | Method | Key | Answer |
 |---|---|---|
@@ -41,6 +42,7 @@ name has no board, so give it one when you publish it.
 | `progress` | `op` | Percent of the download |
 | `error` | `oe` | Why the last update was not installed or not kept, or `none` |
 | `version` | `ov` | The version the source offered last |
+| `trial` | `ot` | `True` while the running image is [on trial](#keeping-a-new-image), `False` when it is confirmed or came over USB |
 
 - No command takes a URL. Only the configuration decides where an image comes from. A redirect by that server is
   followed, but only to another `https://` address.
@@ -57,12 +59,16 @@ name has no board, so give it one when you publish it.
   cut or a broken download before that leaves the device on the image it was running.
 - Only over IPv4, like the servers.
 - One update at a time, and none while the running image is on trial.
+- To follow an update from outside: `version` of the device is the new one and `trial` is `True`, then `trial` is `False` and the
+  new image stays. If `version` is the old one and `oe` says that the update was undone, it did not work. Firmware from before
+  2026-12-26 has no `trial`, and its schema says so.
 - With `die` the servers stop, but an update that is running goes on and ends with a restart, which starts them again.
 
 ## Which server is trusted
 
 The certificate of the server is always checked, against the public authorities in the certificate bundle of ESP-IDF, in
-the selection called "most common". That covers GitHub and every server with a certificate from Let's Encrypt.
+the selection called "most common". That covers GitHub and every server with a certificate from Let's Encrypt: ISRG Root X1
+and X2 are in it. Its newer Root YE and Root YR are not, but the default chains end at X1.
 
 - There is nothing secret in the image, and nothing to renew: a certificate pinned in the image would lock devices out
   when the server gets a new one.

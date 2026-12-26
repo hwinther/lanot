@@ -1,0 +1,25 @@
+# The firmware images, for ESP32, ESP32-C6 and ESP32-S31, which fetch them over HTTPS. Devices cannot log
+# in, so there is no forward-auth here. That is safe because of the port: on 8081 the hub serves images
+# and nothing else, whatever path gets there. Never point this at 8080.
+#
+# The path is more specific than the one in httproute.yaml, so it wins on the same hostname. ESP8266 has
+# no TLS and needs another way to the same port, see README.md.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: lanot-hub-firmware
+spec:
+  parentRefs:
+  - name: "${GATEWAY_NAME:=traefik}"
+    namespace: "${GATEWAY_NAMESPACE:=traefik}"
+    sectionName: "${GATEWAY_LISTENER:=web}"
+  hostnames:
+  - "${APP_HOST}"
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /firmware
+    backendRefs:
+    - name: lanot-hub
+      port: 8081

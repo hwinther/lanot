@@ -12,6 +12,7 @@ on:
     paths:
       - ".github/workflows/hub.yml"
       - "src/hub/**"
+      - "src/firmware/tools/ota_image.py" # the tests read what it writes
       - "src/ui/**"
   pull_request:
 
@@ -40,7 +41,8 @@ jobs:
         run: |
           build=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet HEAD^1 HEAD -- src/hub src/ui .github/workflows/hub.yml; then
+            git diff --quiet HEAD^1 HEAD -- src/hub src/ui src/firmware/tools/ota_image.py \
+              .github/workflows/hub.yml; then
             build=false
           fi
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
@@ -76,7 +78,8 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/config"
           echo '{"discovery": {"enabled": true, "ranges": ["192.0.2.0/30"], "allowAnyRange": true,
-            "stateFile": "/var/lib/lanot-hub/state.json"}}' > "$RUNNER_TEMP/config/config.json"
+            "stateFile": "/var/lib/lanot-hub/state.json"},
+            "firmware": {"directory": "/var/lib/lanot-hub/firmware"}}' > "$RUNNER_TEMP/config/config.json"
           docker network create --internal nowhere
           docker run -d --name cluster --network nowhere --user 65532:65532 --read-only --cap-drop ALL \
             --security-opt no-new-privileges --tmpfs /var/lib/lanot-hub:uid=65532,mode=0700 \
@@ -84,11 +87,17 @@ jobs:
           address="$(docker inspect -f '{{.NetworkSettings.Networks.nowhere.IPAddress}}' cluster)"
           status() {
             curl --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null -w '%{http_code}' \
-              -H "Host: $1" "http://$address:8080$2"
+              -H "Host: $1" "http://$address:${3:-8080}$2"
           }
           [ "$(status "$address" /healthz)" = 200 ]
           [ "$(status hub.example /hub/v1/devices)" = 200 ]
           [ "$(status other.example /hub/v1/devices)" = 403 ]
+          [ "$(status hub.example /hub/v1/firmware)" = 200 ]
+          # The port for devices has nothing but images, of which there are none
+          for path in / /hub/v1/devices /hub/v1/firmware /firmware/; do
+            [ "$(status hub.example "$path" 8081)" = 404 ]
+          done
+          if docker exec -i cluster /usr/bin/lanot-hub -add-firmware < src/hub/go.mod; then exit 1; fi
 
   hub:
     needs: [changes, build]

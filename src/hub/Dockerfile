@@ -17,6 +17,10 @@ COPY src/hub/ ./
 
 FROM source AS test
 COPY src/ui/test/schema.json ../ui/test/schema.json
+# Images made with the tool that the firmware is packed with
+COPY src/firmware/tools/ota_image.py /ota_image.py
+RUN sh testdata/images.sh /ota_image.py /images
+ENV LANOT_TEST_IMAGES=/images
 RUN test -z "$(gofmt -l .)" && go mod tidy -diff && go vet ./... && go test -race ./...
 
 FROM source AS compile
@@ -29,6 +33,6 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=compile /out/lanot-hub /usr/bin/lanot-hub
 COPY --from=ui /ui/dist/hub.html /public/index.html
-EXPOSE 8080
+EXPOSE 8080 8081
 HEALTHCHECK --interval=30s --timeout=5s CMD ["/usr/bin/lanot-hub", "-healthcheck"]
 ENTRYPOINT ["/usr/bin/lanot-hub"]

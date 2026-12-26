@@ -12,6 +12,7 @@ resources:
 - service.yaml
 - pvc.yaml
 - httproute.yaml
+- httproute-firmware.yaml
 images:
 - name: ghcr.io/hwinther/lanot/hub
   newTag: 0.0.0-dev
