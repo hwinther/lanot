@@ -161,7 +161,7 @@ func (l *lan) start() {
 		l.t.Fatal(err)
 	}
 	d.pace, d.wait = time.Millisecond, 150*time.Millisecond
-	handler, closeFiles, err := newHub(l.cfg, d.client, sources{staticDevices(l.cfg.Devices), d}, d)
+	handler, closeFiles, err := newHub(l.cfg, d.client, sources{staticDevices(l.cfg.Devices), d}, d, nil)
 	if err != nil {
 		l.t.Fatal(err)
 	}

@@ -172,7 +172,7 @@ src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
 ```
 
 1. Set `url` under `[Ota ota]` in `../devices/nodetest/nodetest.esp8266.conf` to where the signed files will be, on any web
-   server that serves plain HTTP. One that answers requests for a part of a file saves reading it twice. The device puts its
+   server that serves plain HTTP, such as [the hub](../../hub/README.md#updates-from-the-hub). One that answers requests for a part of a file saves reading it twice. The device puts its
    own board in the place of `{board}`, so this is right for all of them:
    `url = http://<server>/lanot-nodetest-{target}-{board}.ota.bin`. A NodeMCU in the carrier board then asks for
    `lanot-nodetest-esp8266-lanot-pcb-rev-c.ota.bin`. With the names filled in it can have 191 characters.
@@ -195,7 +195,7 @@ src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
 
 ### During an update
 
-`om`, `op`, `oe` and `ov` answer as on the other chips, but the servers are stopped from the moment something new was
+`om`, `op`, `oe`, `ov` and `ot` answer as on the other chips, but the servers are stopped from the moment something new was
 found. After that only the serial console answers, until the device has restarted, or until the servers are back because it
 failed. `oe` then tells why. If they do not come back within half a minute, the device restarts.
 
@@ -204,7 +204,7 @@ failed. `oe` then tells why. If they do not come back within half a minute, the 
 The bootloader of this SDK has no rollback, so the image does it: `start_trial()` runs first in `app_main`.
 
 - Before a new image starts for the first time, a record is stored in NVS. The new image counts its starts there, before
-  it does anything else. **At the fourth start without having been confirmed it goes back** to the other slot.
+  it does anything else. `ot` answers `True` from then until it is confirmed. **At the fourth start without having been confirmed it goes back** to the other slot.
 - It is confirmed, and the record removed, when it has been on the network with its servers for a minute. A network that is
   off, and a device without credentials, are covered by [the same rules](../components/prometheus_ota/README.md#when-a-new-image-is-confirmed)
   as on the other chips.
@@ -251,8 +251,8 @@ option [for now](https://github.com/hwinther/lanot/issues/85).
 
 | | |
 |---|---|
-| Flash, for updates | 8,048 bytes without a key, 23,872 with one |
-| App image with the drivers and the web UI | 594,560 without a key, 610,496 with one, 62% of a slot. Signed commands take 6,816 of it |
+| Flash, for updates | 8,144 bytes without a key, 23,952 with one |
+| App image with the drivers and the web UI | 594,016 without a key, 609,952 with one, 62% of a slot. Signed commands take 6,816 of it |
 | Static memory | About 400 bytes |
 | Stack of a whole update | 3,460 bytes, on the emulated CPU; the task has 5,120 |
 | Heap | About 4,640 bytes for a signature check, it differs a little per key and 1,552 for the update, plus the stack and one connection |

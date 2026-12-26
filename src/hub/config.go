@@ -31,6 +31,7 @@ type config struct {
 	AllowedHosts []string        `json:"allowedHosts"`
 	Devices      []device        `json:"devices"`
 	Discovery    discoveryConfig `json:"discovery"`
+	Firmware     firmwareConfig  `json:"firmware"`
 }
 
 var (
@@ -102,6 +103,9 @@ func (c *config) validate() error {
 	}
 	if err := c.Discovery.validate(); err != nil {
 		return fmt.Errorf("discovery: %w", err)
+	}
+	if err := c.Firmware.validate(c.Listen); err != nil {
+		return fmt.Errorf("firmware: %w", err)
 	}
 	seen := map[string]bool{}
 	for i := range c.Devices {

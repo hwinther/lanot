@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
 	"sync"
 	"syscall"
@@ -24,6 +25,8 @@ func main() {
 	configPath := flag.String("config", "", "configuration file (default $LANOT_HUB_CONFIG, else "+defaultConfigPath+" when it exists)")
 	healthcheck := flag.Bool("healthcheck", false, "exit 0 if the hub on the configured address answers; for a container HEALTHCHECK")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	add := flag.Bool("add-firmware", false, "read an image from standard input, check it, put it in the catalogue and exit")
+	remove := flag.String("remove-firmware", "", "take the image of `device/chip/board` out of the catalogue and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -37,6 +40,20 @@ func main() {
 	if *healthcheck {
 		if err := staticserver.Healthcheck(cfg.Listen); err != nil {
 			log.Fatal(err)
+		}
+		return
+	}
+	if *add {
+		added, err := addFirmware(cfg.Firmware, os.Stdin)
+		if err != nil {
+			log.Fatalf("not added: %v", err)
+		}
+		fmt.Println(added)
+		return
+	}
+	if *remove != "" {
+		if err := removeFirmware(cfg.Firmware, *remove); err != nil {
+			log.Fatalf("not removed: %v", err)
 		}
 		return
 	}
@@ -56,7 +73,12 @@ func run(cfg config) error {
 		}
 		devices = append(devices, found)
 	}
-	handler, closeFiles, err := newHub(cfg, client, devices, found)
+	var images *catalogue
+	if cfg.Firmware.enabled() {
+		images = newCatalogue(cfg.Firmware)
+		images.now() // for the log
+	}
+	handler, closeFiles, err := newHub(cfg, client, devices, found, images)
 	if err != nil {
 		return err
 	}
@@ -85,8 +107,15 @@ func run(cfg config) error {
 		defer scans.Wait()
 		defer stop()
 	}
-	failed := make(chan error, 1)
+	failed := make(chan error, 2)
 	go func() { failed <- srv.ListenAndServe() }()
+	if images != nil {
+		fetches := newFirmwareServer(cfg.Firmware, images)
+		// A device whose transfer is cut off tries again when someone tells it to, so nothing waits for that
+		defer fetches.Close()
+		go func() { failed <- fetches.ListenAndServe() }()
+		log.Printf("firmware: images for devices on %s, without a login", cfg.Firmware.Listen)
+	}
 
 	log.Printf("lanot-hub %s: %d devices, on %s", version, len(cfg.Devices), cfg.Listen)
 	if len(cfg.AllowedHosts) == 0 {
