@@ -9,7 +9,7 @@ Sensor nodes that sleep on a battery and report to the ESP-NOW bridge. Used by t
 | `prometheus/battery_config.hpp` | Reads the configuration and refuses what cannot work |
 | `prometheus/battery_node.hpp` | What happens at each wake-up: what to send, when to give up, what to wake up for |
 | `prometheus/climate.hpp` | Temperature and humidity from the HDC1080 driver |
-| `prometheus/node_protocol.hpp` | The question to the bridge and its answer, with their MACs |
+| `prometheus/node_protocol.hpp` | The question to the bridge and its answer, with their MACs. Both ends: [prometheus_bridge](../prometheus_bridge/README.md) uses it too |
 | `prometheus/node_updater.hpp` | When to stay awake for an update, and whether a new image is kept |
 | `prometheus/low_power_hal.hpp`, `prometheus/update_hal.hpp` | What the chip has to do. Interfaces, so that the rest is tested without one |
 | `prometheus/low_power_idf.hpp`, `prometheus/node_update_idf.hpp` | The same on ESP-IDF, for ESP32-C6. The only files that need ESP-IDF |
@@ -97,6 +97,6 @@ with a clock, pins that change and a bridge that can be away, on another channel
 each wake-up with nothing but the retained state. It also reads the examples and the board profiles.
 
 `node_update_test.cpp` does the same for updates: a bridge that signs with OpenSSL, false and repeated answers, two slots with a
-bootloader that goes back, and a power cut at every step.
+bootloader that goes back, and a power cut at every step. The node of that test is in `fake_node.hpp`, and `bridge_test.cpp` has it talk to the real bridge.
 
 `low_power_idf.cpp` and `node_update_idf.cpp` are only compiled. **Nothing in them has run on a chip.**

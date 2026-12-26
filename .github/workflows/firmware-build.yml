@@ -98,6 +98,24 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # nodetest with the bridge for battery nodes, see src/firmware/components/prometheus_bridge/README.md
+      - name: Build the bridge
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
+            "$IMAGE" \
+            idf.py -B "build/bridge-$TARGET" -DSDKCONFIG="build/bridge-$TARGET/sdkconfig" -DIDF_TARGET="$TARGET" \
+            -DLANOT_DEVICE=bridge -DLANOT_WEB_UI=/lanot/src/ui/dist/index.html.gz \
+            build merge-bin -o "bridge-$TARGET.bin"
+
+      - name: Upload the image of the bridge
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bridge-${{ matrix.target }}
+          path: src/firmware/build/bridge-${{ matrix.target }}/bridge-${{ matrix.target }}.bin
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build without the web UI
         if: matrix.target == 'esp32'
         run: |

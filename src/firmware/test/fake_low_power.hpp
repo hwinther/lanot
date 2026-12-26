@@ -28,6 +28,8 @@ class FakeLowPowerHal : public prometheus::LowPowerHal {
   std::function<void()> while_sending;
   // What the bridge sends back for a message, and how many microseconds after it was sent
   std::function<std::vector<std::pair<int64_t, std::string>>(const std::string&)> answer;
+  // Or a real bridge: it gets every message at once, and sends with to_node()
+  std::function<void(const std::string&)> heard;
   int64_t listened_us = 0;  // in radio_receive()
 
   bool radio_broken = false;
@@ -109,7 +111,14 @@ class FakeLowPowerHal : public prometheus::LowPowerHal {
     if (answer && listening_) {
       for (const auto& [after, text] : answer(received.back())) on_the_way.insert({clock_us + after, text});
     }
+    if (heard) heard(received.back());
     return !answers_lost;
+  }
+  // False when the node does not listen: then its radio does not acknowledge the message either.
+  bool to_node(const std::string& text, int64_t after_us) {
+    if (!radio_on_ || !listening_ || radio_channel != bridge_channel) return false;
+    on_the_way.insert({clock_us + after_us, text});
+    return true;
   }
 
   std::multimap<int64_t, std::string> on_the_way;

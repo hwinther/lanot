@@ -101,4 +101,55 @@ bool read_answer(const uint8_t (&key)[kDeviceKeySize], const NodeIdentity& node,
   return true;
 }
 
+namespace {
+constexpr char kAsk[] = "lanot1 ask ";
+constexpr size_t kAskLength = sizeof kAsk - 1;
+}  // namespace
+
+bool is_question(const char* data, size_t length) {
+  return length >= kAskLength && memcmp(data, kAsk, kAskLength) == 0;
+}
+
+bool read_question(const uint8_t (&key)[kDeviceKeySize], const char* node_id, const char* data, size_t length,
+                   NodeQuestion* out) {
+  if (!is_question(data, length)) return false;
+  // Also no zero, which would end a word before the end that the sender has signed
+  for (size_t i = 0; i < length; ++i) {
+    if (data[i] != ' ' && !is_word_character(data[i])) return false;
+  }
+  data += kAskLength;
+  length -= kAskLength;
+  NodeQuestion question = {};
+  char mac[kMacText + 1];
+  if (!next_word(data, length, question.room) || !next_word(data, length, question.board) ||
+      !next_word(data, length, question.version) || !next_word(data, length, question.nonce.text) ||
+      !next_word(data, length, mac) || length != 0) {
+    return false;
+  }
+  if (strlen(question.nonce.text) != 2 * kNonceSize || strlen(mac) != kMacText) return false;
+
+  char expected[kMacText + 1];
+  sign(key, {"lanot1-node", "ask", node_id, question.room, question.board, question.version, question.nonce.text},
+       expected);
+  if (!equal_constant_time(reinterpret_cast<const uint8_t*>(mac), reinterpret_cast<const uint8_t*>(expected), kMacText)) {
+    return false;
+  }
+  *out = question;
+  return true;
+}
+
+size_t write_answer(const uint8_t (&key)[kDeviceKeySize], const char* node_id, const NodeNonce& nonce,
+                    const char* version, char (&out)[kMaxNodeMessage + 1]) {
+  char mac[kMacText + 1];
+  int length = 0;
+  if (version == nullptr) {
+    sign(key, {"lanot1-node", "none", node_id, nonce.text}, mac);
+    length = snprintf(out, sizeof out, "lanot1 none %s", mac);
+  } else {
+    sign(key, {"lanot1-node", "update", node_id, nonce.text, version}, mac);
+    length = snprintf(out, sizeof out, "lanot1 update %s %s", version, mac);
+  }
+  return length > 0 && static_cast<size_t>(length) < sizeof out ? static_cast<size_t>(length) : 0;
+}
+
 }  // namespace prometheus

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "fake_bridge.hpp"
 #include "fake_devices.hpp"
 #include "fake_services.hpp"
 #include "lanot/lanot_drivers.h"
@@ -99,6 +100,9 @@ int main(int argc, char** argv) {
   CHECK_EQ(lanot_ota_register(), LANOT_OK);
   CHECK_EQ(lanot_drivers_register(), LANOT_OK);
   CHECK_EQ(register_local_events(), LANOT_OK);
+  FakeBridgeHal bridge_hal;
+  FakeBridgeStore bridge_store;
+  CHECK_EQ(register_bridge(bridge_hal, bridge_store), LANOT_OK);
 
   std::vector<ConfFile> boards = conf_files(firmware / "boards");
   CHECK(!boards.empty());

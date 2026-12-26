@@ -38,7 +38,7 @@ C/C++ version is at the same level.
 | TLS | OTA and module downloads go over TLS, except on ESP8266, see the next row. HTTP/JSON, UDP and TCP stay plaintext for now. |
 | OTA on ESP8266 | A signed image over plain HTTP, without TLS (2026-12-25). 22 kB of memory is free in normal use and 29 kB with the servers stopped, measured on a NodeMCU, and TLS needs 17 kB in one piece plus the handshake. The firmware is not secret; what matters is that a device never runs an image that the owner did not sign. An image without a public key has no OTA. Nothing changes for the other chips. |
 | Board in an update | A device refuses an image that was built for another board profile, on every chip (2026-12-25). On ESP8266 the board is in the signed trailer, elsewhere in a record in the image. |
-| Updates of battery nodes | The node asks at its heartbeat, and the bridge answers with an HMAC over the node's nonce (2026-12-25). The image comes over WiFi and TLS as on the always-on nodes, signed. It is kept when the bridge has answered the new image. The bridge that answers is to be a module of the C++ firmware. See [battery-node.md](battery-node.md#updating-a-node-that-sleeps). |
+| Updates of battery nodes | The node asks at its heartbeat, and the bridge answers with an HMAC over the node's nonce (2026-12-25). The image comes over WiFi and TLS as on the always-on nodes, signed. It is kept when the bridge has answered the new image. The bridge that answers is a module of the C++ firmware, [prometheus_bridge](../src/firmware/components/prometheus_bridge/README.md). See [battery-node.md](battery-node.md#updating-a-node-that-sleeps). |
 | Post-quantum | Hybrid key exchange (`X25519MLKEM768`) via Espressif's `esp-pqc` behind a build switch. Long-term goal, not required from day one. `esp-pqc` 0.1.0 is marked experimental, replaces ESP-IDF's mbedTLS, and does not list ESP32-S31, so this waits. |
 | Command authentication | Long-term goal: per-device shared key, HMAC over command plus a monotonic counter (HOTP-like, replay-safe). Not required from day one. Done in the firmware, see [command-authentication.md](command-authentication.md). |
 | Hardware security | Flash encryption, secure boot and related features go in a separate release profile, later. They are irreversible, so they stay off on prototype boards. |
@@ -82,9 +82,11 @@ src/firmware/
     prometheus_drivers/  one file per driver, written against a small bus interface
     prometheus_local_events/  sensor values on the display
     prometheus_battery/  sensor nodes that sleep: state machines, ESP-NOW to the bridge, deep sleep
+    prometheus_bridge/   receives from those nodes, and answers when they ask for an update
     prometheus_ota/      OTA over TLS, image format with signatures, keeping or giving up a new image
   boards/                board profiles (logical pin names to GPIOs)
   devices/nodetest/      main/, sdkconfig.defaults, partitions.csv; ESP32-C6 has its own table
+  devices/bridge/        nodetest with prometheus_bridge
   devices/room-sensor/   the battery node for ESP32-C6, see battery-node.md
   test/                  host tests of the core, the servers and the configuration files
 ```

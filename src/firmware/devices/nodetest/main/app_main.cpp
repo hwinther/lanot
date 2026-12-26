@@ -27,6 +27,10 @@
 #include "prometheus_ota/board.hpp"
 #include "prometheus_ota/confirm.hpp"
 #include "sdkconfig.h"
+#ifdef LANOT_WITH_BRIDGE /* devices/bridge */
+#include "prometheus/bridge.hpp"
+#include "prometheus/bridge_task.hpp"
+#endif
 
 // Built into the image by CMakeLists.txt, zero terminated. Loading them from the modules partition comes later.
 extern const char lanot_board_conf[] asm("_binary_lanot_board_conf_start");
@@ -72,7 +76,11 @@ struct Device {
     prometheus::IdfHal hal;
     prometheus::DeviceConfig config;
     prometheus::BoardProfile board;
+#ifdef LANOT_WITH_BRIDGE
+    prometheus::Node root{"Bridge"};
+#else
     prometheus::Node root{"NodeTest"}; /* the class name, which clients see in uname */
+#endif
     prometheus::ModuleManager modules{root};
     prometheus::Dispatcher dispatcher{root, platform}; /* one for all servers and the console */
     prometheus::NetworkServer server{dispatcher, root, server_options()};
@@ -90,6 +98,9 @@ static void start_core(Device &device)
     ESP_ERROR_CHECK(lanot_drivers_register());
     ESP_ERROR_CHECK(prometheus::register_local_events());
     ESP_ERROR_CHECK(prometheus::register_stats_command());
+#ifdef LANOT_WITH_BRIDGE
+    ESP_ERROR_CHECK(prometheus::register_idf_bridge([] { return !prometheus::ota::image_is_new(); }));
+#endif
 
     prometheus::ConfigError error = {};
     if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
@@ -168,6 +179,9 @@ static void on_network(void *ctx, lanot_net_event_t event)
     if (event != LANOT_NET_EVENT_UP && event != LANOT_NET_EVENT_SETUP_OPENED) {
         return;
     }
+#ifdef LANOT_WITH_BRIDGE
+    prometheus::bridge_radio_started();
+#endif
     if (device.server_started || device.platform.stop_requested()) {
         return;
     }
@@ -201,6 +215,25 @@ static void start_network(Device &device, esp_err_t storage)
     }
 }
 
+#ifdef LANOT_WITH_BRIDGE
+static prometheus::Platform *console_platform;
+
+/* Commands of the console alone. The one of the bridge needs the core lock. */
+static bool run_local_command(const char *line, lanot_reply_t *reply)
+{
+    if (lanot_net_local_command(line, reply)) {
+        return true;
+    }
+    prometheus::LockGuard guard(*console_platform);
+    return prometheus::bridge_local_command(line, reply);
+}
+
+static bool hides_input(const char *line, size_t length)
+{
+    return lanot_net_hides_input(line, length) || prometheus::bridge_hides_input(line, length);
+}
+#endif
+
 extern "C" void app_main(void)
 {
     const esp_app_desc_t *app = esp_app_get_description();
@@ -230,6 +263,11 @@ extern "C" void app_main(void)
     prometheus::ConsoleHooks hooks;
     hooks.run = lanot_net_local_command;
     hooks.hides_input = lanot_net_hides_input;
+#ifdef LANOT_WITH_BRIDGE
+    console_platform = &device.platform;
+    hooks.run = run_local_command;
+    hooks.hides_input = hides_input;
+#endif
     static prometheus::SerialConsole console(device.dispatcher, hooks);
     const esp_err_t console_error = console.start();
     if (console_error != ESP_OK) {
@@ -237,6 +275,12 @@ extern "C" void app_main(void)
     }
 
     start_local_events(device);
+
+#ifdef LANOT_WITH_BRIDGE
+    if (prometheus::start_bridge_task() != LANOT_OK) {
+        ESP_LOGE(TAG, "no memory for the bridge");
+    }
+#endif
 
     start_network(device, storage);
 
