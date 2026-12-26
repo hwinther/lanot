@@ -98,8 +98,8 @@ The name of the board, best on two boards with the same image:
 - [ ] After `reset` the page of the board has the name at the top, and `NodeTest` below it. `uname` still says `NodeTest`.
 - [ ] `name Prøve 2` on the console, in a terminal with UTF-8: `name` answers it as typed. Backspace after `ø` takes one character.
 - [ ] `forget`: the setup network is `nodetest-` and six characters as before, and `name` still answers the name.
-- [ ] Without a key and with `allow_unsigned = true`, "Rename" on the page works. With a key (part 9) it is refused until the key is
-      entered on the page, and works after that.
+- [ ] Without a key, "Rename" on the page is refused with `this device has no key yet`, except on the setup network. With a key (part 9)
+      it is refused until the key is entered on the page, and works after that.
 
 ### 1.4 Servers
 
@@ -186,8 +186,8 @@ after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
       still answers.
 - [ ] `reset` restarts the board and the servers answer again.
 - [ ] `reset` sent over the network (`printf 'reset\r\n' | nc -u -w1 $ip 9195`)
-      answers `ok` and the board restarts, while the images have
-      `allow_unsigned = true` and the board has no key. Part 9 tests signatures.
+      to a board without a key answers `Refused: this device has no key yet`,
+      and the board does not restart. Part 9 tests signatures.
 
 ### 1.8 Existing clients
 
@@ -952,12 +952,11 @@ commands with `src/firmware/tools/send_command.py`.
 
 | | ESP32 | ESP8266 |
 |---|---|---|
-| Without a key, as shipped (`allow_unsigned = true`): the console says `is OPEN` at the start, `auth` ends in `unsigned`, and `reset` over the network works | [ ] | [ ] |
-| Without a key, in an image built without that option: the console warns at the start, `auth` ends in `nokey`, `reset`, `ota` and `die` over UDP, TCP and HTTP answer `Refused:` (HTTP 403), and `reset` on the console works | [ ] | [ ] |
+| Without a key, as shipped: the console says `has no key` at the start, `auth` ends in `nokey`, `reset`, `ota` and `die` over UDP, TCP and HTTP answer `Refused:` (HTTP 403), and `reset` on the console works | [ ] | [ ] |
 | Phone on the setup network of a new device: the setup page scans and connects, still without a key | [ ] | [ ] |
 | `key <64 hex digits>` on the console shows stars, answers `Key stored`, and `auth` ends in `key` | [ ] | [ ] |
 | The device ID in `auth` is the MAC address that the router shows | [ ] | [ ] |
-| With the key set and still `allow_unsigned = true`, also after a restart: `reset` without a signature is refused; signed, over UDP and over HTTP, it answers `ok` and the board restarts | [ ] | [ ] |
+| With the key set, also after a restart: `reset` without a signature is refused; signed, over UDP and over HTTP, it answers `ok` and the board restarts | [ ] | [ ] |
 | The same signed datagram again, before and after the restart: `Refused: number already used` | [ ] | [ ] |
 | `auth` after the restart: the number is at most 64 higher than the one used, and the key is still there | [ ] | [ ] |
 | Power cut right after a signed command, ten times: the number in `auth` never goes down | [ ] | [ ] |
@@ -968,6 +967,7 @@ commands with `src/firmware/tools/send_command.py`.
 | The same through the hub | [ ] | [ ] |
 | A device without a key gets one from a phone on its setup network, on the card "Access" | [ ] | [ ] |
 | Writing a new image without `erase-flash` keeps the key and the number | [ ] | [ ] |
+| Optional, after `key none`, with your own build that has `allow_unsigned = true`: the console says `is OPEN` at the start, `auth` ends in `unsigned`, and `reset` over the network works. With the key set again it is refused without a signature | [ ] | [ ] |
 
 ## What to report back
 

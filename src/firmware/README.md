@@ -135,8 +135,8 @@ Over the network, `connect` and the `Network` commands `wc`, `wf`, `wa` and `wn`
 **Commands that restart, update or reconfigure the device need a signature over the network:** `reset`, `die`, `ota` and `os`,
 `ou` (where updates come from), setting the clock with `dsv`, and `connect`, `wc`, `wf`, `wa` and setting the `name` from outside the setup network. The console may run all of them. A device
 without a key refuses them over the network. How to make a key and what a signed command looks like is in
-[command-authentication.md](../../docs/command-authentication.md). For now `allow_unsigned = true` in the nodetest configurations opens
-them all but `ou` on a device without a key, see [issue 85](https://github.com/hwinther/lanot/issues/85).
+[command-authentication.md](../../docs/command-authentication.md), and also the option `allow_unsigned`, which opens all but `ou` on
+a device without a key, for your own builds on the workbench.
 
 ## A name for each device
 

@@ -11,7 +11,6 @@ import contextlib
 import io
 import json
 import pathlib
-import re
 import runpy
 import signal
 import socket
@@ -20,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import warnings
 
@@ -49,14 +49,12 @@ def check(name, actual, expected):
 
 
 class Device(object):
-    """nodetest_sim with nodetest.conf, after some replacements in it."""
+    """nodetest_sim with nodetest.conf, after some replacements in it. `allow_unsigned` adds that option, which is not shipped."""
 
-    def __init__(self, program, address, *replacements, allow_unsigned=True):
-        text, options = re.subn(r'(?m)^allow_unsigned = .*\n', '', (FIRMWARE / 'devices/nodetest/nodetest.conf').read_text())
-        # As shipped until https://github.com/hwinther/lanot/issues/85 is done
-        assert options == 1
-        # `reset` and `die` without a key, as these clients were made for
-        text = 'allow_unsigned = %s\n' % str(allow_unsigned).lower() + text
+    def __init__(self, program, address, *replacements, allow_unsigned=False):
+        text = (FIRMWARE / 'devices/nodetest/nodetest.conf').read_text()
+        if allow_unsigned:
+            text = 'allow_unsigned = true\n' + text
         for old, new in replacements:
             assert old in text
             text = text.replace(old, new)
@@ -198,8 +196,16 @@ def schema():
         return json.load(response)
 
 
+def test_not_open():
+    """No shipped configuration of nodetest opens the protected commands."""
+    paths = sorted((FIRMWARE / 'devices/nodetest').glob('*.conf'))
+    check('configurations', [path.name for path in paths], ['nodetest.conf', 'nodetest.esp8266.conf'])
+    for path in paths:
+        check('allow_unsigned in ' + path.name, 'allow_unsigned' in path.read_text(), False)
+
+
 def test_shipped(program):
-    """The configuration as it is, with everything that it looks for connected."""
+    """The configuration as it is, with everything that it looks for connected, and without a key."""
     with Device(program, DEVICE) as device:
         for kind, make_client in (('udp', udp_client), ('tcp', tcp_client)):
             for path, arguments, expected in SAME:
@@ -219,7 +225,20 @@ def test_shipped(program):
         commands = ask(b'cap')
         print('cap is %d bytes: %s' % (len(commands), commands.decode()))
         check('cap', {b'ar', b'b0', b'sst', b'dv', b'sv'} <= set(commands.split()), True)
-        check('reset', device.lines().count('reset'), 2)
+
+        # Without a key the protected commands are refused, also the `reset` of the clients above
+        check('auth without a key', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 0 nokey')
+        for command in (b'reset', b'die', b'ota', b'os', b'connect ssid:password', b'name x'):
+            check(command, ask(command), b'Refused: this device has no key yet')
+        try:
+            urllib.request.urlopen('http://%s:8080/reset' % DEVICE, timeout=5).close()
+            check('http reset', 'answered', 'refused')
+        except urllib.error.HTTPError as error:
+            check('http reset', error.code, 403)
+            error.close()
+        call_once(tcp_client, 'die', {})
+        check('version after die', ask(b'version'), VERSION)
+        check('reset', device.lines().count('reset'), 0)
 
         # test/clients/nodetest.py as it is, except that its connection ends up here
         connect = socket.socket.connect
@@ -232,9 +251,6 @@ def test_shipped(program):
             socket.socket.connect = connect
         check('nodetest.py', output.getvalue().splitlines()[-1], 'tcp: %s' % VERSION)
 
-        call_once(tcp_client, 'die', {})
-        check('exit code after die', device.process.wait(10), 0)
-
 
 def test_signed(program):
     """tools/send_command.py, and that the device takes nothing else."""
@@ -243,7 +259,7 @@ def test_signed(program):
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         return result.returncode, result.stdout.decode().strip()
 
-    with tempfile.TemporaryDirectory() as folder, Device(program, DEVICE, allow_unsigned=False) as device:
+    with tempfile.TemporaryDirectory() as folder, Device(program, DEVICE) as device:
         key = pathlib.Path(folder) / 'key'
         key.write_text(bytes(range(32)).hex() + '\n')
         wrong = pathlib.Path(folder) / 'wrong'
@@ -309,8 +325,8 @@ def test_signing():
 
 
 def test_open_until_there_is_a_key(program):
-    """allow_unsigned = true, as shipped: it must not weaken a device with a key."""
-    with Device(program, DEVICE) as device:
+    """allow_unsigned = true, in a build of one's own: it must not weaken a device with a key."""
+    with Device(program, DEVICE, allow_unsigned=True) as device:
         check('open auth', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 0 unsigned')
         check('open reset', ask(b'reset'), b'ok')
         check('open name', ask('name Stue p\u00e5 hj\u00f8rnet'.encode()), b'ok')
@@ -321,6 +337,15 @@ def test_open_until_there_is_a_key(program):
         for command in (b'reset', b'die', b'os', b'name x', b'name\rvalue=x', b'dsv\rvalue=2024-01-02T03:04:05Z'):
             check(command, ask(command), b'Refused: needs a signature')
         check('resets', device.lines().count('reset'), 1)
+
+    # `reset` and `die` of the generated clients without a key, as they were made for
+    with Device(program, DEVICE, allow_unsigned=True) as device:
+        for make_client in (udp_client, tcp_client):
+            call_once(make_client, 'reset', {})
+        check('version after reset', ask(b'version'), VERSION)
+        check('resets by clients', device.lines().count('reset'), 2)
+        call_once(tcp_client, 'die', {})
+        check('exit code after die', device.process.wait(10), 0)
 
 
 def test_optional(program):
@@ -433,6 +458,7 @@ if __name__ == '__main__':
     test_generated()
     test_pieces()
     test_micropython()
+    test_not_open()
     test_shipped(sys.argv[1])
     test_optional(sys.argv[1])
     test_signing()
