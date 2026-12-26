@@ -1,3 +1,6 @@
 @import "./app.css";
 @source not "./hub-main.js";
 @source not "./hub-view.js";
+@source not "./update.js";
+@source not "./update-view.js";
+@source not "./firmware-view.js";

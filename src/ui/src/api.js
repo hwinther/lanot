@@ -176,6 +176,16 @@ export async function hubDevices() {
   }
 }
 
+// The images that the hub has for updates, or null when it has no catalogue.
+export async function hubFirmware() {
+  try {
+    return await request("hub/v1/firmware", {}, true);
+  } catch (error) {
+    if (error.kind === "missing") return null;
+    throw error;
+  }
+}
+
 // Changes something in the hub itself. `body` is an object with strings.
 export function hubPost(path, body) {
   return request(`hub/v1/${path}`, post(body), true);

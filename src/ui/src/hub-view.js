@@ -2,19 +2,17 @@
 import { hubDevices, hubPost } from "./api.js";
 import { h, statusBadge, style } from "./dom.js";
 import { hubPause, reconcile } from "./hub.js";
+import { announcer, put } from "./update-view.js";
+import { describe, describeOffer, isRunning } from "./update.js";
 
 const GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
 const CARD = `${style.card} relative flex min-w-0 flex-col gap-1 p-4 `;
 const text = (content = "") => h("p", { class: `${style.muted} wrap-anywhere empty:hidden` }, content);
-// Not when it is the same, or a selection in it is lost at every turn
-const put = (element, content) => {
-  if (element.textContent !== content) element.textContent = content;
-};
 const button = (label, onclick, kind = "plain") =>
   h("button", { type: "button", class: `${style[kind]} relative`, onclick }, label);
 
-// `list` is the first answer of hubDevices(), and `update(list)` gets the later ones.
-export function hubView(list, update) {
+// `list` is the first answer of hubDevices(), and `update(list)` gets the later ones. `updates` follows the update that runs.
+export function hubView(list, update, updates) {
   let closed = false;
   let timer;
   let failures = 0;
@@ -24,7 +22,20 @@ export function hubView(list, update) {
   const added = new Map(); // key -> card
   const found = new Map();
 
-  const title = h("h1", { class: "pt-6 pb-4 text-2xl font-semibold", tabindex: "-1" }, "Devices");
+  const title = h("h1", { class: "text-2xl font-semibold", tabindex: "-1" }, "Devices");
+  const header = h(
+    "header",
+    { class: "flex flex-wrap items-center justify-between gap-x-4 pt-4 pb-2" },
+    title,
+    h(
+      "a",
+      {
+        href: "#/firmware",
+        class: "inline-flex min-h-11 items-center text-sm text-teal-700 underline dark:text-teal-400",
+      },
+      "Firmware images",
+    ),
+  );
   const problem = h("div", { role: "alert" });
   const note = h("p", { role: "status", class: `${style.note.normal} pb-4 empty:hidden` });
   const none = text();
@@ -128,6 +139,7 @@ export function hubView(list, update) {
     const address = text();
     const board = text();
     const version = text();
+    const firmware = h("p", { class: "text-sm font-medium wrap-anywhere empty:hidden" });
     const seen = text();
     const link = h(
       "a",
@@ -147,6 +159,7 @@ export function hubView(list, update) {
       address,
       board,
       version,
+      firmware,
       seen,
       about.source === "discovered" ? forgetting(id, () => link.textContent, link) : null,
     );
@@ -160,10 +173,21 @@ export function hubView(list, update) {
         put(address, about.address ?? "");
         put(board, [about.chip, about.board].filter(Boolean).join(", "));
         put(version, about.version ? `Version ${about.version}` : "");
+        put(firmware, firmwareLine(id, about.firmware));
         const last = about.lastSeen ? `Last seen ${new Date(about.lastSeen).toLocaleString()}` : "Not seen yet";
         put(seen, about.status === "offline" ? last : "");
       },
     };
+  }
+
+  // How the update of a device goes, or else what there is for it. The hub is some seconds behind the device.
+  function firmwareLine(id, firmware) {
+    const { state } = updates;
+    if (state?.id === id && (isRunning(state) || state.phase !== "done" || firmware?.relation !== "same")) {
+      return describe(state, updates.now()).title;
+    }
+    const offer = describeOffer(firmware);
+    return offer ? [offer.title, offer.refused].filter(Boolean).join(". ") : "";
   }
 
   // "Forget", which asks before it does.
@@ -260,16 +284,20 @@ export function hubView(list, update) {
     };
   }
 
+  const announcing = announcer(updates);
+  const stop = updates.listen(show);
   document.addEventListener("visibilitychange", poll);
   document.title = title.textContent;
   show();
   timer = setTimeout(poll, hubPause(0, list.devices));
   return {
     title,
-    element: h("main", {}, title, problem, note, content),
+    element: h("main", {}, header, problem, note, content, announcing.element),
     close() {
       closed = true;
       clearTimeout(timer);
+      stop();
+      announcing.stop();
       document.removeEventListener("visibilitychange", poll);
     },
   };

@@ -37,6 +37,7 @@ node dev/server.mjs --setup                      # the same in setup mode
 node dev/server.mjs --setup --no-scan            # with firmware that cannot look for networks
 node dev/server.mjs --hub                        # a hub with three: one with its setup network open, one offline.
                                                  # Three more are found and wait to be added
+node dev/server.mjs --hub --updates              # a hub with images, and a device for each way that an update can go
 node dev/server.mjs --hub --empty                # a hub without devices or discovery
 node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the simulator
 ```
@@ -51,6 +52,10 @@ serves the page too, as a device does:
 docker build --target sim -t lanot-device-sim -f src/ui/Dockerfile .
 docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a device in setup mode, --key for one with the test key, --unsigned for an open one
 ```
+
+With `--updates` everything takes seconds instead of minutes. "Garage" wants the key `000102...1e1f` from
+[docs/command-authentication.md](../../docs/command-authentication.md#examples), "Cellar" has no key, and "Workshop" has no `url`.
+The steps of each device are in `dev/ota.mjs`, which the tests use too.
 
 `--open` is a device on a network, with its setup network opened by hand.
 
@@ -119,6 +124,45 @@ more, unless they are from the configuration of the hub. Which devices may be us
 - A card is the same element for as long as its device is in the list, so the focus and a name someone is typing stay.
 - When something else answers at an address, that is a new card. "Add" is therefore always about what the card shows, and the hub
   refuses it if that has changed.
+
+## Updating from the page
+
+Only the page of the hub has this. The list says for each device what [the hub has for it](../hub/README.md#updates-from-the-hub), and
+the page of the device has a card "Firmware" with the button. `src/update.js` has the rules, and `src/update-view.js` the card.
+
+**The button is not there** when the device would refuse the image, runs the same version, has no `trial` in its schema, or says that it has no
+public key (ESP8266), and while another device is being updated: one at a time. An older image that the device would take is offered as "Go back to".
+
+**Whether the device has a `url` cannot be seen before**, and neither can where it points. No command tells. So:
+
+- Without one, `start` answers `No update source configured`. The page says what that means and takes the button away.
+- If it points to another place, the device fetches what is there. When that fails or gives another version than the one of the hub, the page says so.
+
+**"Update" asks first**, after it has asked the hub and the device how things are now. If this browser does not have the key of the device,
+it leads to the card "Access" instead. The hub only passes the signed command on.
+
+| State                                         | How the page knows                                                                                                                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Connecting, downloading, checking, restarting | `mode`, with `progress` during the download                                                                                              |
+| Fetching, without answers                     | An ESP8266 that does not answer. A clock runs, and after 6 minutes the text says that it should have been back                           |
+| No answer                                     | Another chip that does not answer, which is most likely the restart                                                                      |
+| On trial                                      | `trial` is `true`, and another version runs than before. On ESP32 this is often over before the page has seen it                         |
+| Updated                                       | Another version runs than before, and `trial` is `false`                                                                                 |
+| Undone                                        | The old version runs since a restart, and `error` says that the update was undone                                                        |
+| Not updated                                   | The old version runs, with the `error` of the device. Or without one: it restarted, which is what a power cut looks like, or never began |
+| Not known                                     | See below                                                                                                                                |
+
+- **It asks every 2 seconds** while an update runs, and 5 seconds after each question without an answer, which itself takes the hub
+  up to 10 seconds. Not while the page is hidden. Otherwise the page asks no more than it did before.
+- **It gives up** 12 minutes after the start for an ESP8266. For the others after 20 minutes, or 5 without an answer. Then it says that it
+  does not know, and stops. "Look again" starts over, and so does the page by itself, once, if the device answers while its page is open.
+- **It goes on** while the page shows something else, and after a reload. For that, `sessionStorage` has the id of the device, the version that ran, the
+  one that was asked for, and when it started. All the rest comes from the device. The note is gone when the update has ended.
+- An update that was started somewhere else shows up when the page of the device is open.
+- A screen reader hears each new state, and a download every 25 percent. The clock is not read out.
+
+"Firmware images", at the top of the list, shows all of `GET /hub/v1/firmware`: the images, the files that cannot be used and why,
+and the last check of GitHub if the hub does that. It changes nothing.
 
 ## The device key
 
@@ -216,13 +260,14 @@ What the page needs from a hub. The paths of a device are the same as on the dev
 
 ### Updating a device
 
-The page does not do this yet. The hub has all it takes, when it has [a catalogue of images](../hub/README.md#updates-from-the-hub):
+How [the page](#updating-from-the-page) does it, and any other client can, when the hub has
+[a catalogue of images](../hub/README.md#updates-from-the-hub):
 
 1. `GET /hub/v1/devices` has `firmware` for a device that there is an image for: `version`, `relation` (`newer`, `older`, `same`,
    `different`), `signature`, and `refused` with the reason if the device will not install it.
 2. The node of the class `Ota` in the schema of the device has the methods below, at `POST /hub/v1/devices/<id>/api/<path>/<method>` with
    the path from the schema. `start` is signed like every command with `auth`. It answers with a text: `Update started`, or why not.
-3. Then ask `mode`, `progress`, `error` and `version`, for example every second. `mode` is `connecting`, `downloading`, `verifying` and
+3. Then ask `mode`, `progress`, `error` and `version`, for example every two seconds. `mode` is `connecting`, `downloading`, `verifying` and
    `restarting`. Back at `idle` without a restart means that it failed, and `error` tells why.
 4. When the device answers after the restart, `uname` has the version that runs and `trial` whether it can still go back:
 

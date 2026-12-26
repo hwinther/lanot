@@ -436,8 +436,8 @@ with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery),
 
 Do 6.6 (ESP8266) or part 7 (ESP32) first: they test the update itself, and this only where it comes from. The hub needs a
 [catalogue](../src/hub/README.md#updates-from-the-hub), and the image on the device a `url` that points to it, as in
-[`src/hub/deploy/README.md`](../src/hub/deploy/README.md#firmware-images). There is no button on the page yet, so start with
-the serial console or with `src/firmware/tools/send_command.py`. Do not commit the address.
+[`src/hub/deploy/README.md`](../src/hub/deploy/README.md#firmware-images). Start the first one with
+the serial console or with `src/firmware/tools/send_command.py`, and then [one from the page](#from-the-page). Do not commit the address.
 
 For each, with an image one commit newer than the one on the device:
 
@@ -455,6 +455,25 @@ For each, with an image one commit newer than the one on the device:
 - [ ] ESP32: the log shows no error about the certificate. Which one the gateway uses, and the chain (`openssl s_client
   -connect <host>:443 -servername <host>`): ______
 - [ ] ESP8266: the console shows that only the trailer was fetched for `already installed`: it takes about a second.
+
+#### From the page
+
+The page of the hub has only updated made-up devices. With a newer image in the catalogue, open the page of the device there:
+
+| | ESP8266 | ESP32 |
+|---|---|---|
+| The list says "Update to" the version, and "Firmware images" has the image with its signature | [ ] | [ ] |
+| Without the key in this browser, "Update" leads to the field for it | [ ] | [ ] |
+| After "Update" and the confirmation: | [ ] "fetching, without answers" with a clock, for ______ s | [ ] a percentage that counts up |
+| It ends with "Updated", without a reload, and the header has the new version. Was "on trial" seen? | [ ] ______ | [ ] ______ |
+| Reload the page in the middle of another one: it goes on | [ ] | [ ] |
+| An image that crashes (6.6 C, part 7): "Undone", with the old version | [ ] | [ ] |
+| Pull the plug during the download, and put it back: "Not updated" | [ ] | [ ] |
+
+- [ ] Leave the plug out: the page gives up, after 12 minutes for the ESP8266 and 5 for the ESP32, and "Look again" works after it is back.
+- [ ] An image on the device without `url`: the page says that the configuration has none, and the button goes away.
+- [ ] One of them on a phone, with the screen off for a while in between: ______
+- [ ] One of them with a screen reader. Which one, and was it too much or too little: ______
 
 ## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
 
