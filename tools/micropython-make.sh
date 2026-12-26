@@ -5,10 +5,13 @@ cd micropython
 # The version string and the firmware file names come from git describe, so CI
 # builds (shallow submodule clone) need the history and tags. The upstream
 # release tag is fetched separately because the fork may not carry it.
+# The submodule's remote is an SSH address, and a CI checkout keeps no credentials
+# for it, so fetch over HTTPS: the fork is public.
+origin=$(git remote get-url origin | sed 's#^git@github.com:#https://github.com/#')
 if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-    git fetch -q --unshallow origin
+    git fetch -q --unshallow "$origin"
 fi
-git fetch --tags -q
+git fetch --tags -q "$origin"
 git fetch -q https://github.com/micropython/micropython.git refs/tags/v1.29.0:refs/tags/v1.29.0
 echo "Building $(git describe --tags --dirty --always)"
 
