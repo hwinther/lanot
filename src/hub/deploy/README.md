@@ -27,7 +27,7 @@ This repository has two series of tags:
 
 | Tag | Releases | Workflow |
 |---|---|---|
-| `hub-v<version>` | The hub: the image `ghcr.io/hwinther/lanot/hub:<version>` and the manifests | `container.yml` |
+| `hub-v<version>` | The hub: the image `ghcr.io/hwinther/lanot/hub:<version>`, the manifests, and a GitHub Release | `container.yml`, which ends with `hub-release.yml` |
 | `v<version>` | The firmware, with a GitHub Release | `release.yml` |
 
 They have nothing to do with each other: a new version of the hub is not a new version of the firmware, nor the other way
@@ -41,7 +41,18 @@ git tag hub-v<version> origin/main
 git push origin hub-v<version>
 ```
 
-There is no GitHub Release for the hub. The tag, the image and the artifact are the release.
+When the image and the manifests are published, `hub-release.yml` creates the GitHub Release "Hub `<version>`". It has the digests
+of both, how to verify the signatures, and the pull requests that changed `src/hub` or `src/ui` since the previous `hub-v` tag
+([`release-notes.sh`](release-notes.sh)). It is never marked as the latest release: that is always one of the firmware.
+
+If only the last step fails, run the failed job again. For a tag that is published but has no release, or to write the text anew:
+
+```bash
+gh workflow run hub-release.yml --ref main -f tag=hub-v<version>
+```
+
+This publishes nothing. It takes the digests that the version has in the registry now, and **replaces the text of a release that is
+there**, with anything that was added to it by hand.
 
 ## Contract
 

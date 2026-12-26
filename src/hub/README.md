@@ -28,7 +28,8 @@ a login in front, and a way to the network of the devices.
 ### Releases
 
 The hub and the firmware are released on their own. A tag `hub-v<version>` is a release of the hub, and only of the hub. A tag
-`v<version>` is one of the firmware, and only of that. So a new version of one says nothing about the other. How to make a release is in
+`v<version>` is one of the firmware, and only of that. So a new version of one says nothing about the other. Both get a GitHub Release,
+and the one marked as latest is always of the firmware. How to make a release is in
 [deploy/README.md](deploy/README.md#releasing).
 
 ## Configuration

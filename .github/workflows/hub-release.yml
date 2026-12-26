@@ -1,0 +1,108 @@
+name: Hub release
+
+# Creates the GitHub Release for a tag of the hub, `hub-v<version>`, or updates the one that is there. It publishes nothing:
+# container.yml calls it when the image and the manifests are out.
+#
+# By hand, for a tag that is already published: run it on main with the tag. The digests are then looked up in the registry.
+#
+# "Latest" belongs to the firmware, whose releases have the tags v<version>. A release of the hub never gets it.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      image_digest:
+        type: string
+        required: true
+      manifests_digest:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A tag of the hub that is already published, such as hub-v1.2.3"
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  # Apart from the job below, so that the one that can write has neither the repository nor anything from it to run.
+  notes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      # Full history with the tags, for the changes since the previous release of the hub.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Write the text
+        id: notes
+        env:
+          TAG: ${{ inputs.tag }}
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+          MANIFESTS_DIGEST: ${{ inputs.manifests_digest }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^hub-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag is not a release of the hub, such as hub-v1.2.3."
+            exit 1
+          fi
+          # Both packages are public.
+          digest() {
+            docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY/$1:${TAG#hub-v}" --format '{{json .Manifest}}' | jq -er .digest
+          }
+          [ -n "$IMAGE_DIGEST" ] || IMAGE_DIGEST=$(digest hub)
+          [ -n "$MANIFESTS_DIGEST" ] || MANIFESTS_DIGEST=$(digest manifests)
+          src/hub/deploy/release-notes.sh "$TAG" "$IMAGE_DIGEST" "$MANIFESTS_DIGEST" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          end="end-$(openssl rand -hex 16)"
+          {
+            echo "notes<<$end"
+            cat "$RUNNER_TEMP/notes.md"
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: notes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: hub-release-${{ inputs.tag }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      # --latest=false in both cases: without it, GitHub makes a new release the latest one.
+      - name: Create or update the release
+        env:
+          NOTES: ${{ needs.notes.outputs.notes }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          args=("$TAG" --title "Hub ${TAG#hub-v}" --notes-file "$RUNNER_TEMP/notes.md" --latest=false --verify-tag)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "${args[@]}" --draft=false
+          else
+            gh release create "${args[@]}"
+          fi
+
+      - name: Check that the latest release is not one of the hub
+        run: |
+          set -euo pipefail
+          latest=$(gh release list --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          echo "Latest release: ${latest:-none}"
+          if [[ "$latest" == hub-* ]]; then
+            echo "::error::$latest is marked as the latest release. Give the mark back: gh release edit <tag of the firmware> --latest"
+            exit 1
+          fi

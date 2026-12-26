@@ -24,6 +24,7 @@ WiFi bring-up and provisioning, the successor of `src/core/prometheus/pnetwork.p
   could open it, and so could a restarted access point.
 - The setup network closes after 5 minutes (`setup_window_s`), counted from the last time someone joined it or
   sent credentials. Without credentials the radio is then off, until a restart or `lanot_net_open_setup()`.
+- With `station_only`, which the [battery nodes](../../../../docs/battery-node.md) use, the setup network never opens.
 - New credentials are stored after they have worked. If they fail three times, the device goes back to what it
   did before. The setup network stays up meanwhile, and for 10 seconds after, so that the new address can be read.
 

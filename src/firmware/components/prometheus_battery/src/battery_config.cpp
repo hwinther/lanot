@@ -177,6 +177,30 @@ class Loader {
     return take("i2c0.sda", out.sda) && take("i2c0.scl", out.scl);
   }
 
+  // The same name and `url` as on the always-on nodes. prometheus_ota checks the rest of the URL.
+  bool updates(size_t section, BatteryConfig& out) {
+    const char* name = device_.module_name(section);
+    if (out.update_url != nullptr) return fail("there is more than one [Ota]");
+    out.update_url = device_.module_option(section, "url");
+    if (out.update_url == nullptr) return fail("%s: url is not set", name);
+    if (strncmp(out.update_url, "https://", 8) != 0) return fail("%s: url has to start with https://", name);
+    int32_t listen = 50;
+    int32_t pause = 86400;
+    out.min_battery_mv = 3600;
+    if (!number(name, "listen", device_.module_option(section, "listen"), 5, 1000, &listen) ||
+        !number(name, "pause", device_.module_option(section, "pause"), 60, 2592000, &pause) ||
+        !number(name, "min_battery", device_.module_option(section, "min_battery"), 0, 100000, &out.min_battery_mv)) {
+      return false;
+    }
+    out.listen_ms = static_cast<uint32_t>(listen);
+    out.update_pause_s = static_cast<uint32_t>(pause);
+    const char* text = device_.module_option(section, "allow_unsigned_images");
+    if (text != nullptr && !parse_bool(text, &out.allow_unsigned_images)) {
+      return fail("%s: allow_unsigned_images is not true or false", name);
+    }
+    return true;
+  }
+
   bool sections(BatteryConfig& out) {
     struct Type {
       const char* name;
@@ -187,6 +211,7 @@ class Loader {
         {"Bridge", &Loader::bridge, false},       {"Contact", &Loader::contact, true},
         {"Motion", &Loader::motion, true},        {"Switch", &Loader::light_switch, true},
         {"Battery", &Loader::battery, true},      {"Hdc1080", &Loader::climate, false},
+        {"Ota", &Loader::updates, false},
     };
     for (size_t i = 0; i < device_.module_count(); ++i) {
       if (!device_.module_enabled(i)) continue;
@@ -196,9 +221,15 @@ class Loader {
       }
       if (found == nullptr) return fail("a sleeping node has no module %s", device_.module_type(i));
       if (found->in_messages && !message_part("section name", device_.module_name(i))) return false;
+      if (found->in_messages && strcmp(device_.module_name(i), kFirmwareSource) == 0) {
+        return fail("the name %s is taken, the node reports its version with it", kFirmwareSource);
+      }
       if (!(this->*found->load)(i, out)) return false;
     }
     if (!has_bridge_) return fail("there is no [Bridge]");
+    if (out.update_url != nullptr && out.min_battery_mv > 0 && out.battery_gpio == kNoPin) {
+      return fail("[Ota] needs a [Battery], or min_battery = 0 to update whatever the battery has");
+    }
     if (out.sensor_count == 0 && out.battery_gpio == kNoPin && out.climate_section < 0) {
       return fail("there is nothing to report: no sensor, no battery");
     }
@@ -218,6 +249,22 @@ class Loader {
 lanot_err_t load_battery_config(const DeviceConfig& device, const BoardProfile& board, const ChipPins& chip,
                                 BatteryConfig* out, BatteryConfigError* error) {
   return Loader(device, board, chip, *error).load(*out) ? LANOT_OK : LANOT_ERR_INVALID_ARG;
+}
+
+int load_first_config(const char* const* texts, size_t count, const BoardProfile& board, const ChipPins& chip,
+                      DeviceConfig* device, BatteryConfig* out, BatteryConfigError* errors) {
+  for (size_t i = 0; i < count; ++i) {
+    errors[i].message[0] = '\0';
+    if (texts[i] == nullptr || *texts[i] == '\0') continue;
+    ConfigError problem = {};
+    if (device->parse(texts[i], strlen(texts[i]), &problem) != LANOT_OK) {
+      snprintf(errors[i].message, sizeof errors[i].message, "line %u: %s", static_cast<unsigned>(problem.line),
+               problem.message);
+      continue;
+    }
+    if (load_battery_config(*device, board, chip, out, &errors[i]) == LANOT_OK) return static_cast<int>(i);
+  }
+  return -1;
 }
 
 }  // namespace prometheus

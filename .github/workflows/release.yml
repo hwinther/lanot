@@ -94,11 +94,17 @@ jobs:
       
       - name: Create Release
         if: github.event_name == 'push'
+        # The notes start at the previous tag of the firmware. Left to itself GitHub picks a tag, and the hub has tags here too
+        # (hub-v*). A version without a suffix, like v1.2.3, follows the previous one without.
         run: |
+          previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")' |
+            awk -v tag="$TAG" '/^v[0-9]/ && (tag ~ /-/ || !/-/)' | sort -V |
+            awk -v tag="$TAG" '$0 == tag { print last } { last = $0 }')
+          echo "Notes since: ${previous:-chosen by GitHub}"
           gh release create "$TAG" \
             dist/* \
             --title "Release $TAG" \
-            --generate-notes
+            --generate-notes ${previous:+--notes-start-tag "$previous"}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}

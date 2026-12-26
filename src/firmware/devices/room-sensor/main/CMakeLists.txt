@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_main.cpp"
     PRIV_REQUIRES esp_app_format esp_system esp_timer log
-                  prometheus_battery prometheus_core prometheus_platform_idf
+                  prometheus_battery prometheus_core prometheus_ota prometheus_platform_idf
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
 
@@ -24,13 +24,16 @@ set(LANOT_CONF "" CACHE STRING "The configuration to build in, an absolute path.
 set(conf "${LANOT_CONF}")
 if(NOT conf)
     set(conf "${CMAKE_CURRENT_LIST_DIR}/../room-sensor.${board}.conf")
-    message(WARNING "LANOT_CONF is not set. This image has the example ${conf}, which has no address of a bridge: it "
-                    "starts, says so and does nothing else.")
+    message(STATUS "LANOT_CONF is not set. This image has the example ${conf}, which has no address of a bridge: it "
+                   "uses the configuration that is stored on the node, or says so when there is none.")
 endif()
 if(NOT EXISTS "${conf}")
     message(FATAL_ERROR "There is no configuration ${conf}: set LANOT_CONF to the absolute path of one")
 endif()
 message(STATUS "room-sensor: board ${board}, configuration ${conf}")
+
+# The name also goes into the image on its own, for updates: see prometheus_ota/board.hpp
+target_compile_definitions(${COMPONENT_LIB} PRIVATE LANOT_BOARD_NAME="${board}")
 
 # TEXT adds a terminating zero.
 target_add_binary_data(${COMPONENT_LIB} "${board_file}" TEXT RENAME_TO lanot_board_conf)

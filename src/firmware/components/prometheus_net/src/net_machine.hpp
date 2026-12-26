@@ -42,8 +42,9 @@ class Machine {
   static constexpr int64_t kSetupGrace = 10000;  // so that whoever set it up can read the new address
   static constexpr int64_t kScanTimeout = 10000;  // it takes about 3 seconds
 
-  // `setup_window` in milliseconds, or kNever.
-  Machine(Radio& radio, int64_t setup_window) : radio_(radio), window_(setup_window) {}
+  // `setup_window` in milliseconds, or kNever. With `station_only` the setup network never opens.
+  Machine(Radio& radio, int64_t setup_window, bool station_only = false)
+      : radio_(radio), window_(setup_window), station_only_(station_only) {}
 
   // `stored` is nullptr without credentials.
   void start(const Credentials* stored, int64_t now);
@@ -101,6 +102,7 @@ class Machine {
 
   Radio& radio_;
   const int64_t window_;
+  const bool station_only_;
 
   Station station_ = Station::kIdle;
   int64_t step_at_ = kNever;

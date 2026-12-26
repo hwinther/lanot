@@ -1,8 +1,7 @@
 # prometheus_battery
 
 Sensor nodes that sleep on a battery and report to the ESP-NOW bridge. Used by the device
-[`room-sensor`](../../devices/room-sensor/), on ESP32-C6. What it is for, what it does for power and how a node is to be set up and
-updated later is in [docs/battery-node.md](../../../../docs/battery-node.md).
+[`room-sensor`](../../devices/room-sensor/), on ESP32-C6. What it is for, what it does for power and how a node is updated is in [docs/battery-node.md](../../../../docs/battery-node.md).
 
 | File | Content |
 |---|---|
@@ -10,12 +9,16 @@ updated later is in [docs/battery-node.md](../../../../docs/battery-node.md).
 | `prometheus/battery_config.hpp` | Reads the configuration and refuses what cannot work |
 | `prometheus/battery_node.hpp` | What happens at each wake-up: what to send, when to give up, what to wake up for |
 | `prometheus/climate.hpp` | Temperature and humidity from the HDC1080 driver |
-| `prometheus/low_power_hal.hpp` | What the chip has to do. An interface, so that the rest is tested without one |
-| `prometheus/low_power_idf.hpp` | The same on ESP-IDF, for ESP32-C6. The only file that needs ESP-IDF |
+| `prometheus/node_protocol.hpp` | The question to the bridge and its answer, with their MACs |
+| `prometheus/node_updater.hpp` | When to stay awake for an update, and whether a new image is kept |
+| `prometheus/low_power_hal.hpp`, `prometheus/update_hal.hpp` | What the chip has to do. Interfaces, so that the rest is tested without one |
+| `prometheus/low_power_idf.hpp`, `prometheus/node_update_idf.hpp` | The same on ESP-IDF, for ESP32-C6. The only files that need ESP-IDF |
 
 ## Configuration
 
-A file like the one of `nodetest`, built into the image. There is an example for each board in `devices/room-sensor/`.
+A file like the one of `nodetest`, built into the image or [stored on the node](../../../../docs/battery-node.md#preparing-a-node). The stored
+one is used when the one in the image cannot be, which is the case for the examples. There is one for each board in
+`devices/room-sensor/`.
 
 ```ini
 device = room-sensor
@@ -47,6 +50,11 @@ splits messages on it. `enabled = false` turns a section off.
 | | `mode` | `button` | `button`: each press changes between `on` and `off`. `level`: follows the pin, for a switch that stays | `ROOM_SENSOR_SWITCH_BUTTON` |
 | `[Battery battery]` | `pin` | none | Millivolts, with each heartbeat | `ROOM_SENSOR_BATTERY_GPIO` |
 | | `divider` | 2000 | Battery voltage divided by pin voltage, times 1000 | `ROOM_SENSOR_BATTERY_DIVIDER_PERMILLE` |
+| `[Ota ota]` | `url` | none | Where updates come from, `https://` only. `{board}` and `{target}` are replaced. Without this section the node never asks for one | new |
+| | `listen` | 50 | Milliseconds to wait for the answer of the bridge, 5 to 1000 | new |
+| | `pause` | 86400 | Seconds between two attempts to update, 60 to 2592000. Doubles when the same version fails again | new |
+| | `min_battery` | 3600 | Millivolts, no update below that. 0 switches the check off, and is needed without `[Battery]` | new |
+| | `allow_unsigned_images` | `false` | Update also with a firmware that has no public key | new |
 | `[Hdc1080 hdc1080]` | `addr`, `hz` | 0x40, 400000 | `temperature` and `humidity`, with each heartbeat. On `i2c0` | new |
 | Board profile | `antenna.enable`, `antenna.select` | none | An antenna switch, both pins low | `ROOM_SENSOR_XIAO_ANTENNA` |
 
@@ -54,7 +62,7 @@ splits messages on it. `enabled = false` turns a section off.
 
 Refused at the start, with the reason in the log: a sensor on a pin that cannot wake the chip (only GPIO 0 to 7 can on ESP32-C6), a
 battery on a pin without ADC (GPIO 0 to 6 have it), one GPIO used twice, the antenna switch and I2C included, an address that is
-the placeholder or a group, a section of an unknown kind, and nothing to report. A misspelt key is not noticed.
+the placeholder or a group, a section of an unknown kind or with the name `firmware`, and nothing to report. A misspelt key is not noticed.
 
 ## Behaviour
 
@@ -66,8 +74,10 @@ the placeholder or a group, a section of an unknown kind, and nothing to report.
   sent afterwards, the latest state only.
 - **The bridge is looked for on the other channels** when it has not answered three times, and the channel that works is remembered
   during sleep.
-- **The heartbeat sends everything**, so that Home Assistant recovers from what it missed and can tell that the node is alive. What
-  does not arrive stays due, battery and climate included.
+- **The heartbeat sends everything**, and the version as `office_firmware_v1.2.3`. So Home Assistant recovers from what it missed and can
+  tell that the node is alive. What does not arrive stays due, battery and climate included.
+- **After a heartbeat the node may ask for an update** and stay awake for it, see
+  [Updating a node that sleeps](../../../../docs/battery-node.md#updating-a-node-that-sleeps).
 - **Motion:** `on` at the first motion. The pin is ignored for the hold time and then watched for as long again, so `off` comes one to
   two hold times after the last motion. A PIR triggers again every few seconds while someone moves, and waking up for each of them
   would drain the battery. With the hold time, motion that goes on costs short wake-ups without radio.
@@ -86,4 +96,7 @@ crash. After a crash or a supply voltage that was too low, the first message wai
 with a clock, pins that change and a bridge that can be away, on another channel or impossible to hear, and starts the node anew for
 each wake-up with nothing but the retained state. It also reads the examples and the board profiles.
 
-`low_power_idf.cpp` is only compiled. **Nothing in it has run on a chip.**
+`node_update_test.cpp` does the same for updates: a bridge that signs with OpenSSL, false and repeated answers, two slots with a
+bootloader that goes back, and a power cut at every step.
+
+`low_power_idf.cpp` and `node_update_idf.cpp` are only compiled. **Nothing in them has run on a chip.**

@@ -11,7 +11,7 @@ with 4 MB of flash, which shares the components. The plan and the decisions behi
 | `devices/room-sensor/` | A sensor node for ESP32-C6 that sleeps on a battery, see [docs/battery-node.md](../../docs/battery-node.md) |
 | `esp8266/` | The project for ESP8266: build, flash, limits and what is missing, see [esp8266/README.md](esp8266/README.md) |
 | `test/` | Host tests, see [Tests](#tests) |
-| `tools/` | `ota_image.py`, which packs and signs images for updates, and `send_command.py`, which signs and sends a [command](../../docs/command-authentication.md) |
+| `tools/` | `ota_image.py`, which packs and signs images for updates, `send_command.py`, which signs and sends a [command](../../docs/command-authentication.md), and `node_nvs.py`, which makes what a [battery node](#a-battery-node) has stored |
 | `boards/` | Board profiles: which GPIO a logical pin is on, see [boards/README.md](boards/README.md) |
 
 ## Building
@@ -46,6 +46,17 @@ docker run --rm -v "$PWD:/lanot" -v "$conf:/node.conf:ro" -w /lanot/src/firmware
   idf.py -B "build/room-sensor-$board" -DSDKCONFIG="build/room-sensor-$board/sdkconfig" -DIDF_TARGET=esp32c6 \
   -DLANOT_DEVICE=room-sensor -DLANOT_BOARD="$board" -DLANOT_CONF=/node.conf build merge-bin -o room-sensor.bin
 ```
+
+Or take the image from CI, without a configuration of its own, and store one on the node, with the key and the WiFi network for
+updates if it is to have them. `$private` is a folder outside the repository:
+
+```sh
+docker run --rm -v "$PWD:/lanot:ro" -v "$private:/private" -w /private ghcr.io/hwinther/lanot/esp-idf-6:6.1.1 \
+  python /lanot/src/firmware/tools/node_nvs.py --conf office.conf --key-file office.key --wifi-file wifi.txt office-nvs.bin
+```
+
+[docs/battery-node.md](../../docs/battery-node.md#preparing-a-node) has the files and how to write the result. `ota.bin` in the build folder is
+the file for updates. Its name does not have the board, so add that when you publish it.
 
 The keys are in [prometheus_battery](components/prometheus_battery/README.md#configuration). Flashing a board that sleeps is in
 [docs/battery-node.md](../../docs/battery-node.md#flashing-a-node-that-sleeps).
@@ -118,7 +129,8 @@ Over the network, `connect` and the `Network` commands `wc`, `wf`, `wa` and `wn`
 **Commands that restart, update or reconfigure the device need a signature over the network:** `reset`, `die`, `ota` and `os`,
 setting the clock with `dsv`, and `connect`, `wc`, `wf` and `wa` from outside the setup network. The console may run all of them. A device
 without a key refuses them over the network. How to make a key and what a signed command looks like is in
-[command-authentication.md](../../docs/command-authentication.md).
+[command-authentication.md](../../docs/command-authentication.md). For now `allow_unsigned = true` in the nodetest configurations opens
+them all on a device without a key, see [issue 85](https://github.com/hwinther/lanot/issues/85).
 
 ## First flash
 
@@ -168,7 +180,7 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
    printf 'cap\r\nwm\r\nquit\r\n' | nc -w3 $ip 9195
    ```
 5. Type `reset`. The board should be back at the same address by itself.
-6. Give it a [device key](../../docs/command-authentication.md#the-key), or `reset` and `ota` will only work on this console.
+6. Give it a [device key](../../docs/command-authentication.md#the-key), or anyone on the network can use `reset` and `ota`.
 
 ## Updating over the network
 

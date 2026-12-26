@@ -47,7 +47,7 @@ serves the page too, as a device does:
 
 ```sh
 docker build --target sim -t lanot-device-sim -f src/ui/Dockerfile .
-docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a device in setup mode, --key for one with the test key
+docker run --rm -p 8080:8080 lanot-device-sim           # add --setup for a device in setup mode, --key for one with the test key, --unsigned for an open one
 ```
 
 `--open` is a device on a network, with its setup network opened by hand.
@@ -116,6 +116,7 @@ the device, and the page then signs every command whose method has `auth` in the
   speak plain HTTP. The page asks `auth` for the number right before each signed command.
 - **A device without a key** gets it here too, but only on its own setup network: when the page was opened at 192.168.4.1. On other
   networks the page tells to use the serial console, since the key would be readable on the way.
+- **A device that is open**, without a key and with `allow_unsigned` on, gets a warning on the card.
 - With older firmware, which has no `commands` in the schema, there is no such card.
 
 ## WiFi setup

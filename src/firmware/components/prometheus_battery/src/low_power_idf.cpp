@@ -3,6 +3,7 @@
 #include <sys/time.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include "driver/rtc_io.h"
 #include "esp_adc/adc_cali.h"
@@ -13,14 +14,16 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_now.h"
+#include "esp_random.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
-#include "nvs_flash.h"
 #include "prometheus/battery_config.hpp"
+#include "prometheus/node_update_idf.hpp"
 #include "soc/soc_caps.h"
 
 namespace prometheus {
@@ -47,15 +50,23 @@ void on_sent(const esp_now_send_info_t*, esp_now_send_status_t status) {
 
 gpio_num_t num(int gpio) { return static_cast<gpio_num_t>(gpio); }
 
-// The calibration of the radio is in there. Without it every start of the radio would calibrate again, which takes far
-// longer than sending. Nothing else is, so it can be erased.
-esp_err_t start_storage() {
-  esp_err_t error = nvs_flash_init();
-  if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-    error = nvs_flash_erase();
-    if (error == ESP_OK) error = nvs_flash_init();
+struct Received {
+  uint8_t length;
+  char data[ESP_NOW_MAX_DATA_LEN];
+};
+QueueHandle_t received_messages;
+uint8_t listen_to[kBridgeAddressSize];
+
+// In the WiFi task. Longer ones, which newer versions of ESP-NOW have, are not from a bridge.
+void on_received(const esp_now_recv_info_t* info, const uint8_t* data, int length) {
+  if (length <= 0 || length > ESP_NOW_MAX_DATA_LEN || (info->des_addr[0] & 1) != 0 ||
+      memcmp(info->src_addr, listen_to, sizeof listen_to) != 0) {
+    return;
   }
-  return error;
+  Received message;
+  message.length = static_cast<uint8_t>(length);
+  memcpy(message.data, data, static_cast<size_t>(length));
+  xQueueSend(received_messages, &message, 0);
 }
 
 }  // namespace
@@ -142,7 +153,9 @@ lanot_err_t IdfLowPowerHal::read_millivolts(int gpio, int32_t* millivolts) {
 // --- Radio ---
 
 lanot_err_t IdfLowPowerHal::radio_start(const uint8_t bridge[kBridgeAddressSize], uint8_t channel) {
-  ESP_RETURN_ON_ERROR(start_storage(), kTag, "NVS");
+  // The calibration of the radio is in there. Without it every start would calibrate again, which takes far longer than
+  // sending
+  ESP_RETURN_ON_ERROR(start_node_storage(), kTag, "NVS");
   ESP_RETURN_ON_ERROR(esp_netif_init(), kTag, "esp_netif_init");
   ESP_RETURN_ON_ERROR(esp_event_loop_create_default(), kTag, "esp_event_loop_create_default");
   const wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
@@ -174,6 +187,35 @@ bool IdfLowPowerHal::radio_send(const char* data, size_t length) {
   ulTaskNotifyTake(pdTRUE, 0);  // from a message whose answer came too late
   if (esp_now_send(bridge_, reinterpret_cast<const uint8_t*>(data), length) != ESP_OK) return false;
   return ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(kAcknowledgeTimeoutMs)) != 0 && acknowledged;
+}
+
+lanot_err_t IdfLowPowerHal::radio_listen() {
+  if (received_messages != nullptr) return LANOT_OK;
+  std::copy(bridge_, bridge_ + kBridgeAddressSize, listen_to);
+  received_messages = xQueueCreate(4, sizeof(Received));
+  if (received_messages == nullptr) return LANOT_ERR_NO_MEM;
+  return esp_now_register_recv_cb(on_received);
+}
+
+size_t IdfLowPowerHal::radio_receive(char* data, size_t size, int64_t until_us) {
+  Received message;
+  while (true) {
+    const int64_t left_ms = (until_us - now_us() + 999) / 1000;
+    if (left_ms <= 0) return 0;
+    if (xQueueReceive(received_messages, &message, pdMS_TO_TICKS(static_cast<uint32_t>(left_ms))) != pdTRUE) continue;
+    if (message.length > size) continue;
+    memcpy(data, message.data, message.length);
+    return message.length;
+  }
+}
+
+// Truly random while the radio is on.
+void IdfLowPowerHal::random(uint8_t* data, size_t size) { esp_fill_random(data, size); }
+
+void IdfLowPowerHal::radio_stop() {
+  esp_now_deinit();
+  esp_wifi_stop();
+  esp_wifi_deinit();
 }
 
 // --- Sleep ---
