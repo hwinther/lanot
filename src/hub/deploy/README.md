@@ -88,22 +88,28 @@ either of them. An example with addresses that are reserved for documentation:
     "enabled": true,
     "ranges": ["192.0.2.0/24"],
     "stateFile": "/var/lib/lanot-hub/state.json"
+  },
+  "firmware": {
+    "directory": "/var/lib/lanot-hub/firmware",
+    "publicKeys": ["<what `ota_image.py public-key` prints>"]
   }
 }
 ```
 
-- **`stateFile` has to be in `/var/lib/lanot-hub`**, where the volume is. Anywhere else the hub cannot write, and it does
-  not start.
-- Leave out `listen` and `ui`: the probes and the Service expect the defaults.
+- **`stateFile` and `firmware.directory` have to be in `/var/lib/lanot-hub`**, where the volume is. Anywhere else the hub
+  cannot write. Without a place for `stateFile` it does not start.
+- Leave out `listen`, `firmware.listen` and `ui`: the probes and the Service expect the defaults.
+- `publicKeys` has public keys only. Leave it out if the images are not signed; an ESP8266 then takes none of them.
 - `allowedHosts` is not needed, because the hub adds `APP_HOST`. Names in the file count as well.
-- A field with an unknown name is an error. `devices` and `discovery` can each be left out.
+- A field with an unknown name is an error. `devices`, `discovery` and `firmware` can each be left out.
 - Copied as it is, the example is refused: `192.0.2.0/24` is not a private network. Put the real range there.
 - The hub reads the file when it starts. **After a change, restart it**: `kubectl rollout restart deployment/lanot-hub`.
 
 ### Volume
 
-`PersistentVolumeClaim/lanot-hub-state`, 1 GiB, ReadWriteOnce, has the devices that people have approved. That is a few
-kilobytes; the size is the smallest that storage drivers in general accept. The pod is replaced and not rolled over, since
+`PersistentVolumeClaim/lanot-hub-state`, 1 GiB, ReadWriteOnce, has the devices that people have approved and the [firmware
+images](#firmware-images), at most 32 MiB of them in use. The size is the smallest that storage drivers in general accept.
+The pod is replaced and not rolled over, since
 only one can have the volume.
 
 It gets the default StorageClass of the cluster. For another one, patch it in the Flux `Kustomization`, before the first
@@ -121,7 +127,39 @@ spec:
         value: <class>
 ```
 
-If the volume is lost, the devices are found again and have to be approved again.
+If the volume is lost, the devices are found again and have to be approved again, and the images have to be put there again.
+
+### Firmware images
+
+For [updates from the hub](../README.md#updates-from-the-hub). Off until `firmware` is in the configuration. Each image is
+signed [as for every release](../../firmware/components/prometheus_ota/README.md#signing), on the machine that has the
+private key, and then given to the hub:
+
+```sh
+kubectl -n <namespace> exec -i deploy/lanot-hub -- /usr/bin/lanot-hub -add-firmware < <image>-<board>.ota.bin
+```
+
+It answers for example `nodetest/esp32/nodemcu-32s v1.3.0, signature: valid`. The hub reads from the file which device, chip
+and board it is for and puts it there, in place of an earlier one, also when that was newer. A file that is damaged or not
+signed with one of `publicKeys` is refused. The hub offers it within 10 seconds, without a restart. To take an image back:
+
+```sh
+kubectl -n <namespace> exec deploy/lanot-hub -- /usr/bin/lanot-hub -remove-firmware nodetest/esp32/nodemcu-32s
+```
+
+There is no `kubectl cp`, because the image of the hub has no `tar` and no shell.
+
+**The address in the devices.** Each device only fetches from `url` in its own configuration, under `[Ota ota]`, so this is
+built into the firmware that is flashed the first time. Do not commit the real names:
+
+```ini
+# ESP32, ESP32-C6 and ESP32-S31
+url = https://hub.example/firmware/nodetest/{target}/{board}.ota.bin
+# ESP8266: plain HTTP, to the address from the list below
+url = http://<address for ESP8266>/firmware/nodetest/{target}/{board}.ota.bin
+```
+
+The device puts its chip and board in the places in braces. A port other than 80 goes behind the address.
 
 ### Cluster requirements
 
@@ -133,6 +171,8 @@ If the volume is lost, the devices are found again and have to be approved again
   and everyone who reaches it can control the devices.
 - Ingress to TCP 8080 **from the gateway only** (Traefik is on the host network). Another pod that can
   reach the Service gets past the login.
+- Only for [firmware images](#firmware-images): ingress to TCP 8081 from the gateway, and what is in the [list
+  below](#for-updates-from-the-hub).
 - Egress from the pod:
 
   | To | Port | For |
@@ -146,9 +186,52 @@ If the volume is lost, the devices are found again and have to be approved again
   the devices are on a VLAN of their own, the router and its firewall have to let the nodes in, or the pods if their addresses are not
   translated on the way out.
 
+### For updates from the hub
+
+What the cluster has to provide before `firmware` is turned on. TCP 8081 has the images and nothing else, so it needs no
+login. Whoever reaches it can fetch an image whose device, chip and board they know or guess, and see its version. There is
+no list.
+
+1. **Ingress to TCP 8081 of the pod from the gateway.** `HTTPRoute/lanot-hub-firmware` sends `https://<APP_HOST>/firmware`
+   there, on the same listener as the page and without `authelia-forwardauth`. A login that the gateway puts in front of
+   everything would have to leave this path out. Devices send no cookies and cannot follow a redirect to a login page.
+2. **The network of the devices can reach that listener**, TCP 443, and resolve `APP_HOST` to it.
+3. **A certificate chain that ends at a root the devices know.** They have the common roots of ESP-IDF 6.1.1, ISRG Root X1
+   and X2 among them, so the default chains of Let's Encrypt are fine. The newer Root YE and Root YR are not in it: leave out
+   the alternative chains that end there. The gateway has to send the intermediate certificates, and offer TLS 1.2 with
+   ECDHE.
+4. **For ESP8266, a way in over plain HTTP** to the same TCP 8081. It has no TLS, and it does not follow redirects, so **a
+   gateway that sends HTTP on to HTTPS does not work**. Either:
+   - a `Service` of type `LoadBalancer` with an address on a network that the devices reach. This passes the gateway by, and
+     with it any redirect:
+
+     ```yaml
+     apiVersion: v1
+     kind: Service
+     metadata:
+       name: lanot-hub-firmware
+     spec:
+       type: LoadBalancer
+       selector:
+         app: lanot-hub
+       ports:
+       - name: firmware
+         port: 80
+         targetPort: firmware
+     ```
+
+   - or an `HTTPRoute` like `lanot-hub-firmware` on a listener of the gateway for plain HTTP that does not redirect. With
+     Traefik a redirect that is set on the entry point applies before any route, so it takes an entry point of its own.
+
+   Only the network of the devices should be let in there, by the network policy (ingress to TCP 8081 from its range) or the
+   firewall. These are not in the manifests, because the choice and the address belong to the cluster. Nothing on this way is
+   secret, and the device checks the signature.
+5. Nothing new for egress. The devices fetch from the hub, not the other way round.
+
 ### Resource names
 
-`Deployment/lanot-hub`, `Service/lanot-hub`, `PersistentVolumeClaim/lanot-hub-state`, `HTTPRoute/lanot-hub`. Flux prunes
+`Deployment/lanot-hub`, `Service/lanot-hub`, `PersistentVolumeClaim/lanot-hub-state`, `HTTPRoute/lanot-hub`,
+`HTTPRoute/lanot-hub-firmware`. Flux prunes
 anything that disappears from the artifact, the volume included, so rename deliberately.
 
 ## Not here yet

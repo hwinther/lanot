@@ -57,6 +57,10 @@ lanot_ota_start_t lanot_ota_start(void);
 
 void lanot_ota_get_status(lanot_ota_status_t *status);
 
+/* Whether the running image came over the network and is not confirmed yet, so that the previous one may still come back.
+ * False for an image that was flashed over USB. */
+bool lanot_ota_on_trial(void);
+
 /* Registers the module "Ota" and the command `ota`. Call it once, after core_init and before the configuration is
  * loaded. */
 lanot_err_t lanot_ota_register(void);

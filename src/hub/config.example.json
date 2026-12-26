@@ -3,5 +3,6 @@
   "devices": [
     { "id": "living-room", "name": "Living room", "address": "192.0.2.10" },
     { "id": "greenhouse", "name": "Greenhouse", "address": "192.0.2.11:8080" }
-  ]
+  ],
+  "firmware": { "directory": "/var/lib/lanot-hub/firmware" }
 }
