@@ -612,7 +612,8 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
 - [ ] No watchdog reset and no `rst cause` during the download. Seconds it took: ______ and `verifying`: ______
 - [ ] After the restart: `partition ota_1`, `new image on trial, start 1 of 3`, and a minute after it has its address
       `new image confirmed: it is on the network`. `version` says B. The WiFi credentials are still there.
-- [ ] `ota` within that first minute is refused with `The running image is still on trial`.
+- [ ] `ota` within that first minute is refused with `The running image is still on trial`, and `ot` says `True`. After the
+      line `new image confirmed` it says `False`, and also after `reset`.
 - [ ] `reset` after that: no line about a trial.
 - [ ] Publish A again: `the image is older than the running one`, and the servers keep answering.
 - [ ] The same update once more with the other kind of server, from A flashed over USB. The first step is shorter.
@@ -650,6 +651,8 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
       `restarting`. Other commands still answer meanwhile. Time it took: ______
 - [ ] After the restart the log says that the new image is confirmed, and
       `version` and `ov` show the new version. WiFi credentials are still there.
+- [ ] With the router off right before the restart, `ot` on the serial console says `True`. Router on: `False` as soon as the log
+      says that the image is confirmed.
 - [ ] `ota` again: `oe` says `already installed`. A third one right after is
       refused because it is too soon.
 - [ ] Power off in the middle of a download: the board starts the old image.
