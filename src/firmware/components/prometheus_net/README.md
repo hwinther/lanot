@@ -15,7 +15,8 @@ WiFi bring-up and provisioning, the successor of `src/core/prometheus/pnetwork.p
 
 ## Behaviour
 
-- With stored credentials it connects. A failed attempt is repeated after 1, 2, 4, ... and at most 60 seconds.
+- With stored credentials it connects. A failed attempt is repeated after 1, 2, 4, ... and at most 30 seconds, 60 on
+  battery nodes (`station_only`).
 - Without credentials it opens the setup network, `<device name>-<end of the MAC address>`, WPA2/WPA3, at
   192.168.4.1.
 - The setup network also opens when the stored credentials fail five times and have not worked since startup.
@@ -53,12 +54,23 @@ WiFi bring-up and provisioning, the successor of `src/core/prometheus/pnetwork.p
 - `lanot_net_config_t::power_save` is what counts. When it is zero, as for the [battery nodes](../../../../docs/battery-node.md), the
   driver is left alone.
 
+## The signal
+
+A device with mains power looks at the signal every 5 seconds while it is connected, for `lowest_rssi` and `disconnect_rssi`. The driver
+has the number from the last beacon that it received, so the radio does nothing for it, and nothing is written to flash.
+
+- It costs one short wake-up of the network task. On ESP8266 `esp_wifi_sta_get_ap_info()` copies a structure, with interrupts off for
+  the length of two short copies. Neither time was measured.
+- The driver gives up after 6 seconds without a beacon, so with `beacon timeout` the last sample is the last beacon that was heard.
+  With other reasons it is up to 5 seconds older than the disconnect. A dip between two samples is not seen.
+- Battery nodes do not look, and always answer `None`.
+
 ## A device keeps dropping off
 
 Look at these in order:
 
 1. **`stats`**, on the console or over the network. It ends with
-   `WiFi: connected for 812 s, 2 disconnects, the last 874 s ago: 200 beacon timeout`. The counters start at zero with the device,
+   `WiFi: connected for 812 s, lowest signal -78 dBm, 2 disconnects, the last 874 s ago at -76 dBm: 200 beacon timeout`. The counters start at zero with the device,
    so a short time without any disconnects can also mean that the device has restarted; the log tells.
 
    | Reason | Usually |
@@ -72,7 +84,8 @@ Look at these in order:
    supported` in the second. The reasons of failed attempts to get back, often `201 no AP found`, are only in the log.
 2. **The signal at both ends.** `rssi` is how well the device hears the access point. The access point has its own number for the device, and
    the two can differ much: a device that sends weakly still hears well. As a rule of thumb, below about -70 dBm expect trouble, and look
-   for a number that falls before each disconnect.
+   for a number that falls before each disconnect. `lowest_rssi` and `disconnect_rssi` tell that for the device: when they are good and
+   the access point still sees a weak signal, the device sends badly.
 3. **Power.** Sending takes short peaks of hundreds of mA. Try another USB port, cable and supply, not a hub.
 4. **Placement.** Turn the board, move it away from metal, other boards and USB 3 cables, and swap places with one that works. If the
    trouble stays at the place it is not the board.
@@ -114,6 +127,8 @@ power_save = off
 | `disconnects` | `wd` | Connections lost since the start. Not attempts that failed, nor what `connect` and `forget` end |
 | `last_disconnect` | `wl` | How many seconds ago the last one was, `None` when there was none |
 | `disconnect_reason` | `wy` | Why, such as `200 beacon timeout`, `None` when there was none |
+| `lowest_rssi` | `wb` | The weakest signal since the start, dBm |
+| `disconnect_rssi` | `wx` | The last signal before the last disconnect, dBm. `None` when there was none, or nothing was measured in time |
 | `setup_open` | `wo` | Whether the setup network is open, so that `connect` and `forget` work |
 | `connect` | `wc` | Takes `ssid` and `password` |
 | `forget` | `wf` | Erases the credentials and opens the setup network |

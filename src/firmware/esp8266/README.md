@@ -121,10 +121,10 @@ on GPIO, in `bit_bang.hpp`. "Interrupts off" includes those of the WiFi hardware
 
 | | Bytes |
 |---|---|
-| Static data memory | 25,756, or 25,780 with a public key. It was 25,060 without drivers, updates and signed commands |
+| Static data memory | 26,012, or 26,036 with a public key. It was 25,060 without drivers, updates and signed commands |
 | Heap for the devices | 1,460 with all of them connected, 1 kB of it for the picture of the SSD1306 |
 | Stack of the task `events` | 3,072, and about 100 for the task |
-| **Expected free** | **about 16,800** with everything connected, of 22,040 before, and **11,900** at the lowest, of 17,212 |
+| **Expected free** | **about 16,400** with everything connected, of 22,040 before, and **11,500** at the lowest, of 17,212 |
 
 The last line is what was measured on a board with the first step, minus the lines above, so it has to be measured too. To get
 back about 3 kB, take `[LocalEvents events]` out of the configuration: then the task is not started. What an update needs on
@@ -268,13 +268,13 @@ while it is open:
 
 | | Free |
 |---|---|
-| Before | 16,800 |
-| The signature is checked for the first time, with the servers running and the connection closed | **5,400** |
-| Downloading, the servers stopped | 17,100 |
-| The signature is checked again | 12,500 |
+| Before | 16,400 |
+| The signature is checked for the first time, with the servers running and the connection closed | **5,000** |
+| Downloading, the servers stopped | 16,700 |
+| The signature is checked again | 12,100 |
 
 So an update fits together with the drivers. The first check is the tight place: if a client causes the largest dip seen so
-far, 4.8 kB, at that moment, only about 600 bytes are left. If memory runs out there, nothing has been written, and the check
+far, 4.8 kB, at that moment, only about 200 bytes are left. If memory runs out there, nothing has been written, and the check
 fails; but other tasks could run out too. Without `LocalEvents` there would be 3.2 kB more.
 
 `LocalEvents` keeps running during an update, and the display shows sensor values, not progress. It takes no more memory

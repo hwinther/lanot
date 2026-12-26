@@ -71,7 +71,8 @@ typedef struct {
     const char *device_name;
     /* How long the setup network stays open. 0 is LANOT_NET_SETUP_WINDOW_DEFAULT_S. */
     uint32_t setup_window_s;
-    /* Never opens the setup network, for a battery node that joins for a minute. Without credentials nothing happens. */
+    /* For a battery node that joins for a minute: never opens the setup network, waits up to 60 seconds between attempts
+     * instead of 30, and does not look at the signal. Without credentials nothing happens. */
     bool station_only;
     lanot_net_power_save_t power_save;
     lanot_net_callback_t callback; /* may be NULL */
@@ -90,13 +91,15 @@ typedef struct {
     int rssi;                         /* dBm; 0 when not connected */
 } lanot_net_status_t;
 
-/* How steady the connection has been since the start. A disconnect is a connection that was lost: neither an attempt that
+/* How steady the connection has been since the start, in RAM only. A disconnect is a connection that was lost: neither an attempt that
  * failed, nor one that a command ended. */
 typedef struct {
     bool connected;
     uint32_t connected_s;       /* how long now; 0 when not connected */
     uint32_t disconnects;
     uint32_t last_disconnect_s; /* how long ago. This and the rest only when there was one */
+    int lowest_rssi;            /* dBm, since the start; 0 when not known, as always with station_only */
+    int last_rssi;              /* dBm, at most 5 seconds before the last disconnect; 0 when not known */
     uint8_t reason;             /* why, a number of the SDK (wifi_err_reason_t); 0 when only the address was lost */
     const char *reason_name;    /* static, NULL when there was none */
 } lanot_net_link_t;
@@ -143,7 +146,8 @@ lanot_err_t lanot_net_register(void);
  * sense, or there is no such module. */
 lanot_net_power_save_t lanot_net_configured_power_save(void);
 
-/* For register_stats_command: "; WiFi: connected for 812 s, 2 disconnects, the last 874 s ago: 200 beacon timeout". Between
+/* For register_stats_command: "; WiFi: connected for 812 s, lowest signal -78 dBm, 2 disconnects, the last 874 s ago at -76
+ * dBm: 200 beacon timeout". Between
  * lanot_reply_begin and lanot_reply_end. */
 void lanot_net_write_link(lanot_reply_t *reply);
 

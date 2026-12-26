@@ -151,6 +151,7 @@ lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
 
 lanot_err_t lanot_net_get_link(lanot_net_link_t* link) {
   g_network.advance();
+  if (g_network.machine().link().connected) g_network.machine().on_signal(-58);  // as in the status
   *link = describe_link(g_network.machine().link(), g_network.time(), Sdk::kIdf);
   return LANOT_OK;
 }

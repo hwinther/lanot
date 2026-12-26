@@ -107,7 +107,8 @@ class Network final : public Radio {
  public:
   explicit Network(const lanot_net_config_t& config)
       : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config), config.station_only),
-        power_save_(config.power_save) {
+        power_save_(config.power_save),
+        sample_signal_(!config.station_only) {
     make_hostname(config.device_name, status_.hostname);
     uint8_t mac[6] = {};
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
@@ -148,6 +149,7 @@ class Network final : public Radio {
   esp_err_t load();
   [[noreturn]] void loop();
   void handle(const Message& message);
+  void sample_signal();
   void publish();
   void update_scan() { scan_.update(machine_.scanning(), machine_.can_scan(), machine_.setup_open()); }
   void collect_scan();
@@ -160,6 +162,7 @@ class Network final : public Radio {
   void* const callback_ctx_;
   Machine machine_;
   const lanot_net_power_save_t power_save_;
+  const bool sample_signal_;
   QueueHandle_t queue_ = nullptr;
   esp_netif_t* station_netif_ = nullptr;
   esp_netif_t* setup_netif_ = nullptr;
@@ -168,6 +171,7 @@ class Network final : public Radio {
   wifi_mode_t radio_mode_ = WIFI_MODE_NULL;
   bool radio_started_ = false;
   bool power_save_logged_ = false;
+  int64_t signal_at_ = 0;  // when to look at the signal next
   esp_ip4_addr_t address_ = {};
   Credentials stored_ = {};
   bool has_stored_ = false;
@@ -250,8 +254,10 @@ void Network::loop() {
   machine_.start(has_stored_ ? &stored_ : nullptr, now_ms());
   stored_ = {};
   while (true) {
+    sample_signal();
     publish();
-    const int64_t next = machine_.next();
+    int64_t next = machine_.next();
+    if (sample_signal_ && machine_.link().connected && signal_at_ < next) next = signal_at_;
     TickType_t ticks = portMAX_DELAY;
     if (next != Machine::kNever) {
       int64_t delay = next - now_ms();
@@ -263,6 +269,15 @@ void Network::loop() {
     if (xQueueReceive(queue_, &message, ticks) == pdTRUE) handle(message);
     machine_.tick(now_ms());
   }
+}
+
+// Nothing goes on the air for this: the driver has it from the last beacon.
+void Network::sample_signal() {
+  const int64_t now = now_ms();
+  if (!sample_signal_ || !machine_.link().connected || now < signal_at_) return;
+  signal_at_ = now + kSignalInterval;
+  int rssi = 0;
+  if (esp_wifi_sta_get_rssi(&rssi) == ESP_OK) machine_.on_signal(rssi);
 }
 
 void Network::handle(const Message& message) {

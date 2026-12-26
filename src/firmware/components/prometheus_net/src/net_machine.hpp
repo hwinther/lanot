@@ -37,13 +37,16 @@ class Machine {
   static constexpr int64_t kNever = INT64_MAX;
   static constexpr int64_t kConnectTimeout = 30000;  // including DHCP; the same as in pnetwork.py
   static constexpr int64_t kFirstRetry = 1000;       // doubles for every failure
-  static constexpr int64_t kLastRetry = 60000;
+  static constexpr int64_t kLastRetry = 30000;
+  static constexpr int64_t kLastRetryStationOnly = 60000;  // every attempt costs a battery node a scan of all channels
+  static constexpr int64_t kSetupRetry = 60000;            // an attempt disturbs the setup network
   static constexpr int kTrialAttempts = 3;     // before new credentials are given up
   static constexpr int kFallbackAttempts = 5;  // before the setup network opens
   static constexpr int64_t kSetupGrace = 10000;  // so that whoever set it up can read the new address
   static constexpr int64_t kScanTimeout = 10000;  // it takes about 3 seconds
 
-  // `setup_window` in milliseconds, or kNever. With `station_only` the setup network never opens.
+  // `setup_window` in milliseconds, or kNever. `station_only` is for battery nodes: the setup network never opens, and
+  // the pauses between attempts get longer.
   Machine(Radio& radio, int64_t setup_window, bool station_only = false)
       : radio_(radio), window_(setup_window), station_only_(station_only) {}
 
@@ -54,6 +57,7 @@ class Machine {
   void on_connected(int64_t now);  // has an IP address
   // `reason` is the number of the SDK, only for link().
   void on_disconnected(lanot_net_error_t error, int64_t now, uint8_t reason = 0);
+  void on_signal(int rssi);  // dBm, of the network it is connected to
   void on_address_lost(int64_t now);
   void on_setup_client(bool joined, int64_t now);
   void on_scan_done();

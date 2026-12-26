@@ -43,9 +43,11 @@ lanot_net_link_t describe_link(const LinkHistory& history, int64_t now, Sdk sdk)
   link.connected = history.connected;
   if (history.connected) link.connected_s = seconds_since(history.connected_at);
   link.disconnects = history.disconnects;
+  link.lowest_rssi = history.lowest_rssi;
   if (history.disconnects > 0) {
     link.last_disconnect_s = seconds_since(history.lost_at);
     link.reason = history.reason;
+    link.last_rssi = history.lost_rssi;
     link.reason_name = reason_name(history.reason, sdk);
   }
   return link;

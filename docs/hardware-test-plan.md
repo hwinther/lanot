@@ -154,8 +154,8 @@ after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
 - [ ] The log says `power save off` once, and never `wifi:pm start, type: 1`,
       which is modem sleep.
 - [ ] An hour after the start, without touching the access point, the end of
-      `stats`: disconnects ______ reason ______ connected for ______ s, and
-      `wr` ______ dBm. With none, turn the access point off and on: `wd` goes
+      `stats`: disconnects ______ reason ______ connected for ______ s,
+      `wr` ______ `wb` ______ `wx` ______ dBm. With none, turn the access point off and on: `wd` goes
       up by 1, `wy` says `200 beacon timeout` and `wt` starts from 0. If they
       go up by themselves, see
       [A device keeps dropping off](../src/firmware/components/prometheus_net/README.md#a-device-keeps-dropping-off).
@@ -471,8 +471,8 @@ it at 74880: the ROM prints why it restarted, and a line `rst cause` that repeat
 
 ### 6.4 Memory
 
-`stats` on the console prints them all. Without the drivers it was 22,040 free and 17,212 at the lowest. With them, about 18,300
-and 13,400 are expected with nothing connected, and 16,800 and 11,900 with everything. After `die` about 7 kB more is free.
+`stats` on the console prints them all. Without the drivers it was 22,040 free and 17,212 at the lowest. With them, about 17,900
+and 13,000 are expected with nothing connected, and 16,400 and 11,500 with everything. After `die` about 7 kB more is free.
 
 | When | Free | Lowest |
 |---|---|---|
@@ -612,7 +612,7 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
 | After the restart, on trial | | | |
 | Two minutes later, confirmed | | | |
 
-- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,400 free is
+- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,000 free is
       expected, and less while a request is answered. Lowest: ______ Under 3 kB, try again without `[LocalEvents events]`: ______
 - [ ] The display goes on showing values during the download, and is right after a failed update too.
 - [ ] The log line `update: ... bytes of stack never used`: ______ and lowest memory: ______ **Under 500 bytes of stack or 3 kB of
