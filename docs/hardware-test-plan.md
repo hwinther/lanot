@@ -477,14 +477,22 @@ The page of the hub has only updated made-up devices. With a newer image in the 
 
 ### 5.6 A release
 
-After the key is committed and v0.3.0 is tagged, see [`firmware-release.md`](firmware-release.md). Needs 5.5 first.
+After [the setup](firmware-release.md#setting-up-the-signing) is done, with both public keys committed, and v0.3.0 is tagged. Needs 5.5 first.
 
-- [ ] Before the tag: a dry run of the workflow "Release" on `main` is green, and its artifact `assets` has 11 `.full.bin`.
-- [ ] The tag makes a draft with the list at the top. The hub does not offer anything from it.
-- [ ] `release.py publish --check` before signing refuses. After `sign` it accepts.
-- [ ] A `.full.bin` from the draft over USB: `version` says exactly `v0.3.0`, and `oh` `False` until `ou url=...`.
-- [ ] After publishing: the hub has all 11 images in `/hub/v1/firmware`, and no `problems`. Hours it took: ______
-- [ ] A device with an older image and the key gets it from the hub. An unsigned image is refused with `not signed`, on an ESP32 too.
+- [ ] Before the tag: a dry run of the workflow "Release" on `main` is green, and its artifact `assets` has 11 `.full.bin` and 11 `.unsigned.bin`.
+      It did not ask for approval, and the jobs `sign` and `release` were skipped.
+- [ ] The tag builds everything, and then the job `sign` waits for approval. There is no release or draft yet.
+- [ ] A `.full.bin` from the artifact `assets` over USB: `version` says exactly `v0.3.0`, and `oh` `False` until `ou url=...`.
+- [ ] After the approval: `sign` names `lanot-ci.pub.pem` for all 11 images, and there is no part of the key in its log.
+- [ ] The release is published and is the latest one. It has 11 `.ota.bin`, 11 `.full.bin`, no `.unsigned.bin`, and `sha256sum -c SHA256SUMS` accepts all files.
+- [ ] The hub has all 11 images in `/hub/v1/firmware`, and no `problems`. Hours it took: ______
+- [ ] A device with an older image and the keys gets it from the hub. An unsigned image is refused with `not signed`, on an ESP32 too.
+
+With the reserve key, once, for a later version, so that it is known to work before it is needed:
+
+- [ ] Reject the approval: `release` is skipped, and there is no release. `release.py draft` makes the draft. The hub does not offer anything from it.
+- [ ] `release.py publish --check` before signing refuses. After `sign` with the reserve key it accepts.
+- [ ] After `publish`, a device with the image from CI installs the one that is signed with the reserve key.
 
 ## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
 

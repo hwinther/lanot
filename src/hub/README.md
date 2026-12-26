@@ -341,8 +341,9 @@ The hub can also fetch the images itself, from the releases of one repository, a
 **No release has images that the hub can use yet.** [`docs/firmware-release.md`](../../docs/firmware-release.md) has how the next one gets them.
 Until then this finds nothing, and says so by having no `release` in the API.
 
-- **`publicKeys` is required.** Nothing from GitHub is used unless one of those keys has signed it. So whoever takes over the
-  repository or the account can offer no image that the owner has not signed. That matters most for ESP32, ESP32-C6 and
+- **`publicKeys` is required.** Nothing from GitHub is used unless one of those keys has signed it. So whoever can
+  only change a release, or the answer of GitHub, can offer no other image. It does not help against someone who takes over the account of the owner: that
+  can [approve a signature](../../docs/firmware-release.md#what-to-trust). Give it both keys, the one for CI and the reserve key. That matters most for ESP32, ESP32-C6 and
   ESP32-S31, which install anything as long as their firmware has no public key: here the hub is what stops it. They can
   still get an older signed image, if the hub has none for them yet.
 - **Which release:** the one with the highest tag `v1.2.3` that has files `*.ota.bin`, among the last 100 releases. Not those
@@ -367,9 +368,9 @@ not used. A repository that was renamed has to be changed in the configuration.
 
 #### What a release has to have
 
-A tag `v<version>` and one signed `.ota.bin` for each device, chip and board. The workflow `release.yml` builds them without a signature and
-makes a draft. The owner signs them and publishes it, see [`docs/firmware-release.md`](../../docs/firmware-release.md). Until it is published the hub does
-not see it, and it never takes the files that end in `.unsigned.bin` or `.full.bin`. For your own builds, use `-add-firmware`.
+A tag `v<version>` and one signed `.ota.bin` for each device, chip and board. The workflow `release.yml` builds them, and signs
+and publishes them when the owner has approved it, see [`docs/firmware-release.md`](../../docs/firmware-release.md). Until then the hub does
+not see them, and it never takes the files that end in `.unsigned.bin` or `.full.bin`. For your own builds, use `-add-firmware`.
 
 ### Where devices fetch
 

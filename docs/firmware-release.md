@@ -3,22 +3,21 @@
 From a tag to an update that devices install. The C/C++ firmware and MicroPython have releases `v<version>`. The hub has its own,
 `hub-v<version>`, see [`src/hub/deploy/README.md`](../src/hub/deploy/README.md#releasing). Those never affect the version of the firmware.
 
-**None of this has run for a real release yet**, and nothing on a device. The program for the owner is tested against a stand-in for
-GitHub, see [below](#what-is-tested).
+**None of this has run for a real release yet**, and nothing on a device. What has been tried is [below](#what-is-tested).
 
 | Who | What |
 |---|---|
-| GitHub Actions | Builds all images, without signatures, and makes a **draft** of the release. It has no private key |
-| The owner | Checks and signs the images on their own machine, puts them in the draft and publishes it |
+| GitHub Actions | Builds all images. Then a job of its own signs them, with a key that it only gets after the owner has approved it, and another one publishes the release |
+| The owner | Tags, looks at what was built, and approves. Also has a second key, the **reserve key**, that is not in GitHub |
 | The hub | Offers the signed images of the newest published release to the devices |
 
-Releases here are immutable: nothing can be added after publishing. That is why the signature goes in while it is a draft. **If the owner
-never signs, it stays a draft, and nobody is offered anything.**
+**The approval publishes the release.** Releases here are immutable: nothing can be added or changed afterwards. If the owner never approves, there is no
+release, and nobody is offered anything.
 
 ## Once
 
-1. **Make the key pair and commit the public key**, see [`src/firmware/keys`](../src/firmware/keys/README.md#the-first-key). It has to be on `main`
-   before the tag.
+1. **Set up GitHub, make the two key pairs and commit the public keys**, see [the next section](#setting-up-the-signing). All of it has to be done,
+   and the public keys on `main`, before the tag.
 2. **Flash each device over USB with an image that has the key.** That is `<name>.full.bin` of a release, at offset 0:
 
    ```sh
@@ -38,7 +37,42 @@ never signs, it stays a draft, and nobody is offered anything.**
 
    `http://` for ESP8266, and `bridge` in place of `nodetest` for a bridge. A battery node has it in
    [its configuration](battery-node.md#preparing-a-node).
-4. **Give the hub the public key and the repository**, see [images from GitHub releases](../src/hub/README.md#images-from-github-releases).
+4. **Give the hub both public keys and the repository**, see [images from GitHub releases](../src/hub/README.md#images-from-github-releases).
+
+## Setting up the signing
+
+Once, by the owner. **In this order:** when a workflow uses an environment that does not exist, GitHub makes one without any protection.
+
+1. **The environment.** On GitHub: Settings, Environments, New environment, with the name `firmware-signing`. In it:
+   - Turn on "Required reviewers" and add yourself. Leave "Prevent self-review" **off**, or you cannot approve a tag that you have pushed.
+   - Turn **off** "Allow administrators to bypass configured protection rules".
+   - "Save protection rules".
+   - "Deployment branches and tags": "Selected branches and tags", "Add deployment branch or tag rule", ref type **Tag**, name pattern `v*`.
+     No rule for a branch.
+2. **Who can make the tags.** Settings, Rules, Rulesets, New ruleset, New tag ruleset:
+   - Name `firmware release tags`, enforcement status "Active".
+   - Bypass list: "Repository admin", always.
+   - Target tags: "Include by pattern", `v*`. The tags of the hub, `hub-v*`, are not among them.
+   - Rules: "Restrict creations", "Restrict updates" and "Restrict deletions".
+3. **Check it** before there is a key. This has to show `required_reviewers` with you as the only one, `prevent_self_review` `false`,
+   and one policy, `v*` for a `tag`:
+
+   ```sh
+   gh api repos/hwinther/lanot/environments/firmware-signing
+   gh api repos/hwinther/lanot/environments/firmware-signing/deployment-branch-policies
+   ```
+
+4. **The two key pairs**, see [`src/firmware/keys`](../src/firmware/keys/README.md#the-first-keys). Commit both public keys with a pull request.
+5. **The secret.** The key for CI, which has no password:
+
+   ```sh
+   gh secret set FIRMWARE_SIGNING_KEY --env firmware-signing --repo hwinther/lanot < <private>/lanot-ci.key.pem
+   gh secret list --env firmware-signing --repo hwinther/lanot
+   shred -u <private>/lanot-ci.key.pem
+   ```
+
+   It must not be a secret of the repository, since every workflow could read that. The file is not needed any more: GitHub never shows
+   the secret again, but the reserve key can do everything that this one can.
 
 ## Each release
 
@@ -51,40 +85,72 @@ never signs, it stays a draft, and nobody is offered anything.**
    git fetch origin && git tag v0.3.0 origin/main && git push origin v0.3.0
    ```
 
-2. Wait for the workflow "Release". It makes the draft, with this list at the top of its notes.
-3. Sign. `gh` has to be logged in, and `openssl` installed. The checkout has to be up to date with `main`:
+2. Wait until the workflow "Release" has built everything and its job `sign` waits for approval.
+3. **Look before you approve.** It is the last chance:
+   - The run is for the tag that you have pushed, and you know what was merged since the last release.
+   - Try one image: download the artifact `assets` of the run and write a `.full.bin` to a board over USB.
+
+     ```sh
+     gh run download <run> --repo hwinther/lanot --name assets --dir <folder>
+     ```
+
+4. **Approve:** in the run, "Review deployments", `firmware-signing`, "Approve and deploy". GitHub gives up after 30 days.
+5. The job `sign` signs each image and checks it with the public keys in `src/firmware/keys`. If one is wrong, or the secret belongs to none of those
+   keys, it fails and nothing is published. Correct the secret and use "Re-run failed jobs". Then the job `release` publishes
+   the images. It refuses if there is a release or a draft for the tag already.
+6. The hub looks every 6 hours, see [`interval`](../src/hub/README.md#images-from-github-releases), and soon after a restart. Start the update on the page, or with `ota` signed.
+
+**To drop a version,** reject it, and tag a higher one. A tag that is used again for another commit gives two images with one version.
+**After publishing,** a bad release is replaced by a higher version. The hub and the ESP8266 never go back.
+
+## With the reserve key
+
+For when GitHub must not sign, because [its key has leaked](#when-the-key-in-github-has-leaked), or cannot. The workflow only builds, and the owner signs
+on their own machine, with `gh` logged in, `openssl` installed and a checkout that is up to date with `main`.
+
+1. Tag as for each release. When the job `sign` waits, **reject it**. The run then counts as failed, but its images are there.
+2. Make a draft of the release from them, sign, check and publish:
 
    ```sh
-   src/firmware/tools/release.py sign v0.3.0 --key <private>/lanot-ota.key.pem
-   ```
-
-   It checks that the tag is on `main`, and that each image in the draft is the one from the workflow run, for the right
-   device, chip, board and version, with the public key in it. Then it asks for the password once, has `openssl` sign, uploads the signed
-   images and removes the unsigned ones from the draft. If it is cut off, run it again.
-4. Try it: a `.full.bin` over USB, or a signed image on one device within reach, from `directory` of the hub or any web server.
-5. Publish. `--check` does everything but that:
-
-   ```sh
+   src/firmware/tools/release.py draft v0.3.0
+   src/firmware/tools/release.py sign v0.3.0 --key <private>/lanot-reserve.key.pem --public-key src/firmware/keys/lanot-reserve.pub.pem
    src/firmware/tools/release.py publish v0.3.0 --check
    src/firmware/tools/release.py publish v0.3.0
    ```
 
-   It downloads the draft again, and **refuses if a signed image is missing, not signed with a key in `src/firmware/keys`, or not
-   what the workflow has built**, or if there is any other file. It takes the list out of the notes and asks for the version before it publishes.
-6. The hub looks every 6 hours, see [`interval`](../src/hub/README.md#images-from-github-releases), and soon after a restart. Start the update on the page, or with `ota` signed.
+`sign` checks that the tag is on `main`, and that each image in the draft is the one from the workflow run, for the right device, chip, board and version,
+with a public key from `src/firmware/keys` in it. It asks for the password once, has `openssl` sign, uploads the signed images and removes the unsigned ones. If
+it is cut off, run it again. `publish` downloads the draft again, and **refuses if a signed image is missing, not signed with a key in `src/firmware/keys`, or not
+what the workflow has built**, or if there is any other file. It asks for the version before it publishes.
 
-**To drop a version,** delete the draft and tag a higher one. A tag that is used again for another commit gives two images with one version.
-**After publishing,** a bad release is replaced by a higher version. The hub and the ESP8266 never go back.
+Do it within 90 days of the build. GitHub deletes the files of the run after that. To drop the version, delete the draft and tag a higher one.
 
-Sign within 90 days of the build. GitHub deletes the checksums of the run after that, and `release.py` does not go on without them.
+## When the key in GitHub has leaked
+
+Whoever has it can sign for every device that knows its public key. Such a device has to get an image without that key, and the reserve key signs it.
+
+1. Take the key out of GitHub, and look at how it got out:
+
+   ```sh
+   gh secret delete FIRMWARE_SIGNING_KEY --env firmware-signing --repo hwinther/lanot
+   ```
+
+2. Take the old public key out of `publicKeys` of the hub, and keep the reserve key there. The hub then offers nothing that was signed with the old one.
+3. With a pull request, delete `src/firmware/keys/lanot-ci.pub.pem`. Make a new pair for CI, and commit its public key as `lanot-ci-2.pub.pem`. The reserve
+   key stays.
+4. Tag a higher version and publish it [with the reserve key](#with-the-reserve-key). The devices accept it, since they know that key.
+5. **Install it on every device.** Until then a device still trusts the leaked key. One that cannot be reached needs USB.
+6. Then set the new key as the secret, as in step 5 of [the setup](#setting-up-the-signing), and add its public key to the hub. Later releases are approved as before.
+
+If the reserve key is lost or stolen, it is the other way round: a release signed in GitHub that has a new reserve key in place of the old one.
 
 ## What is in a release
 
 | File | For |
 |---|---|
-| `lanot-<device>-<chip>-<board>.ota.bin` | Updates over the network. Signed by the owner |
+| `lanot-<device>-<chip>-<board>.ota.bin` | Updates over the network. Signed |
 | `lanot-<device>-<chip>-<board>.full.bin` | USB, at offset 0. Not signed: whoever has the device in hand can flash anything |
-| `lanot-<device>-<chip>-<board>.unsigned.bin` | Only in the draft. The hub does not look at files with this name |
+| `lanot-<device>-<chip>-<board>.unsigned.bin` | **Not in a release**, only in the artifact `assets` of the run, and in a draft until it is signed. It is the `.ota.bin` without the signature, and no device with a key takes it |
 | `SHA256SUMS` | All of them |
 | Others | MicroPython, as before |
 
@@ -108,17 +174,24 @@ A tag with something behind the version, such as `v0.2.4-mpy1.20-fix`, is for Mi
 
 ## What to trust
 
-- **The signature means that the owner has signed what the workflow built from a commit on `main`.** It does not mean that the owner has built it. Someone
-  who can change `main` or the workflow without being noticed gets their code signed. Look at what was merged before signing.
-- `release.py` compares the draft with the checksums of the workflow run, since everyone who may write to the repository can change a draft.
-- Run `release.py` from your own checkout, since the public keys it trusts are the ones there.
-- A key in GitHub Actions would save the steps by hand. But then everyone who can run a workflow with access to it, and every action in that job, can sign
-  for every device. That is why it is not done.
+- **The GitHub account of the owner is the root of trust.** Whoever controls it can approve a release, change the environment, the workflow and `main`, and so
+  sign for every device. Before, that took the private key on the machine of the owner as well. The same goes for a token of the account that may approve
+  deployments or change settings, also one that `gh` keeps on a computer. So: a passkey or a security key for the account, and few tokens, with few rights.
+- **The signature means that the workflow built it from a commit on `main`, and that somebody with that account approved it.** Someone who can change `main` or the workflow
+  without being noticed gets their code signed. Look at what was merged before you approve.
+- The job with the key is small on purpose: `release.py` and `openssl`, the actions from GitHub for the checkout and the artifacts, no builds, and no right to
+  change a release. But it runs `release.py` from the tag. That is code from the repository, so a change to it or to `release.yml` deserves a careful review.
+- GitHub cannot take the key back from a job that has read it. If one that should not have run was approved, treat the key as leaked.
+- The reserve key does not depend on GitHub, as long as it is never there. It is the way back, also when the account is lost: devices take what it has signed from any server.
+- On the way with the reserve key, `release.py` compares the draft with the checksums of the workflow run, since everyone who may write to the repository can change a
+  draft. Run it from your own checkout, since the public keys it trusts are the ones there.
 
 ## What is tested
 
-- `src/firmware/test/release_test.py`, in CI: the whole way with throwaway keys and a stand-in for `gh`, and that it refuses what is missing, changed or wrongly signed.
+- `src/firmware/test/release_test.py`, in CI, with throwaway keys: signing in a folder as the job `sign` does, the whole way with the reserve key with a stand-in for `gh`,
+  and that both refuse what is missing, changed or wrongly signed.
 - A test of the hub with a release that has exactly these files.
 - **The workflow without publishing:** Actions, "Release", "Run workflow", on `main`. It builds everything, and keeps the result as the artifact
-  `assets` of the run. It makes no draft and touches no release.
-- **Only a real tag shows** that the draft is made, that `gh` finds a draft by its tag, and what the hub does with a real release.
+  `assets` of the run. It does not ask for approval, signs nothing and touches no release.
+- **Only a real tag shows** that the environment asks for approval and gives the key, that the jobs `sign` and `release` work on GitHub, that `release.py draft` finds
+  the files of a rejected run, and what the hub does with a real release.

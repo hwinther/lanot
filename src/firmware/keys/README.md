@@ -4,34 +4,48 @@ Every `*.pub.pem` in this folder goes into every image that is built, on all chi
 that are signed with one of them. Four at most. **There is none yet**, so for now ESP8266 images have no updates over the
 network, and the other chips do not check signatures.
 
-Only public keys. They are not secret. The private key stays with the owner: not here, not in GitHub, not in the build.
+Only public keys. They are not secret. There should be two:
+
+| File | The private key |
+|---|---|
+| `lanot-ci.pub.pem` | A secret of the environment `firmware-signing` on GitHub. The workflow signs releases with it, after the owner has approved |
+| `lanot-reserve.pub.pem` | Only with the owner, with a password: not here, not in GitHub, not in the build. For the day when the other one has leaked or is lost |
+
+With only one of them on the devices, losing it means USB for every device.
 `.gitignore` lets nothing but `*.pub.pem` in, and the build refuses a file with a private key in it.
 
-## The first key
+## The first keys
 
-Once, by the owner. `<private>` is a folder on a machine or token that is backed up. `openssl` asks for a password for the
-private key:
+Once, by the owner, after [the environment is set up](../../../docs/firmware-release.md#setting-up-the-signing). `<private>` is a folder on a machine or
+token that is backed up. The reserve key gets a password, which `openssl` asks for. The one for CI cannot have one:
 
 ```sh
-openssl ecparam -name prime256v1 -genkey -noout | openssl ec -aes256 -out <private>/lanot-ota.key.pem
-openssl ec -in <private>/lanot-ota.key.pem -pubout -out src/firmware/keys/lanot-ota.pub.pem
-src/firmware/tools/ota_image.py public-key src/firmware/keys/lanot-ota.pub.pem
+umask 077
+openssl ecparam -name prime256v1 -genkey -noout | openssl ec -aes256 -out <private>/lanot-reserve.key.pem
+openssl ec -in <private>/lanot-reserve.key.pem -pubout -out src/firmware/keys/lanot-reserve.pub.pem
+openssl ecparam -name prime256v1 -genkey -noout -out <private>/lanot-ci.key.pem
+openssl ec -in <private>/lanot-ci.key.pem -pubout -out src/firmware/keys/lanot-ci.pub.pem
+chmod 644 src/firmware/keys/*.pub.pem
+src/firmware/tools/ota_image.py public-key src/firmware/keys/lanot-reserve.pub.pem
+src/firmware/tools/ota_image.py public-key src/firmware/keys/lanot-ci.pub.pem
 ```
 
-Commit `lanot-ota.pub.pem` with a pull request. What changes from then on:
+The last two lines print what the hub needs in `publicKeys`. Commit both `.pub.pem` files with a pull request, and
+[give GitHub the private key for CI](../../../docs/firmware-release.md#setting-up-the-signing). What changes from then on:
 
 - **ESP8266** gets updates over the network. The image has to have a version from a tag, so a build needs the tags of the
   repository or `-DPROJECT_VER=v1.2.3`.
 - **The other chips** refuse what is not signed, see [Signing](../components/prometheus_ota/README.md#signing).
-- An image from CI trusts the key too, but CI cannot sign.
+- An image from any other workflow trusts the keys too, but only the job `sign` of a release can sign.
 
-If the private key is lost, devices with the key can only be updated over USB. If it is stolen, change keys: whoever has it
-can sign for every device that knows it.
+If both private keys are lost, devices can only be updated over USB. If one is stolen, change it: whoever has it can sign for every
+device that knows it.
 
 ## Changing keys
 
-1. Put the new public key beside the old one. Make a release, signed with the old key. Install it on every device.
-2. Sign the next release with the new key, without the old file here.
+- **The one in GitHub has leaked:** [a release signed with the reserve key](../../../docs/firmware-release.md#when-the-key-in-github-has-leaked) that does not have it any more.
+- **To replace one in peace:** put the new public key in place of the old one here. Make a release signed with the *other* key, which the devices
+  know already, and install it on every device. Then begin to use the new one.
 
 ## Your own build
 
