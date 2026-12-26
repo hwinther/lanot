@@ -150,6 +150,8 @@ It says so in the log at startup, in `oe`, and in the answer to `ota`.
 
 ### What the owner does
 
+For releases, see [`docs/firmware-release.md`](../../../docs/firmware-release.md). This is for your own build.
+
 `<private>` is a folder on a machine or token that is backed up. The private key
 never comes near the build, this repository or the device. The key pair is made [once](../keys/README.md#the-first-key). The commands are run from the root of the repository.
 

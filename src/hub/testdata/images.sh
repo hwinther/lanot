@@ -2,9 +2,10 @@
 # Makes the files for image_test.go: small images for each chip, packed and signed with src/firmware/tools/ota_image.py and
 # openssl the way the documentation says. The keys exist in <folder> while this runs, and only there.
 #
-#   images.sh <ota_image.py> <new folder>
+#   images.sh <src/firmware/tools> <new folder>
 set -eu
-tool=$1
+tool=$1/ota_image.py
+release=$1/release.py
 mkdir "$2"
 cd "$2"
 
@@ -64,4 +65,17 @@ image space.bin esp32 'v1 3' board-esp32
 python3 "$tool" pack space.bin bad.version
 head -c 1600 /dev/zero >module.bin
 python3 "$tool" pack --type module module.bin bad.module
+# A release with the files that release.py puts in one
+mkdir release
+python3 "$release" matrix | python3 -c 'import json, sys
+for image in json.load(sys.stdin): print(image["device"], image["target"], image["board"])' >release.txt
+while read -r device chip board; do
+    project=lanot-$device
+    if [ "$chip" = esp8266 ]; then project=$project-esp8266; fi
+    image image.bin "$chip" v1.3.0 "$board" "$project"
+    sign image.bin one "release/lanot-$device-$chip-$board.ota.bin"
+    cp image.bin "release/lanot-$device-$chip-$board.full.bin"
+done <release.txt
+echo MicroPython >release/NODEMCU32S-v1.29.0.bin
+echo checksums >release/SHA256SUMS
 rm ./*.pem ./*.bin to_sign signature

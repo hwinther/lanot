@@ -151,7 +151,7 @@ There is no `kubectl cp`, because the image of the hub has no `tar` and no shell
 
 **From GitHub releases.** The hub can [fetch the images itself](../README.md#images-from-github-releases). The volume is
 writable, so it has a place for them: `"releases": {"repository": "hwinther/lanot", "cache": "/var/lib/lanot-hub/releases"}`
-in `firmware`. It takes egress to GitHub, and `publicKeys`. No release has images for it yet.
+in `firmware`. It takes egress to GitHub, and `publicKeys`. No release has images for it yet, see [`docs/firmware-release.md`](../../../docs/firmware-release.md).
 
 **The address in the devices.** Each device only fetches from the address that is
 [stored on it](../../firmware/components/prometheus_ota/README.md#the-address-on-the-device), or that was built in as `url`. On its serial

@@ -185,6 +185,41 @@ func TestReleases(t *testing.T) {
 	}
 }
 
+// A release as release.yml and release.py make it: every signed image is taken, for its board, and nothing else.
+func TestReleaseOfTheFirmware(t *testing.T) {
+	g := newGitHub(t)
+	folder := os.Getenv("LANOT_TEST_IMAGES")
+	images := strings.Split(strings.TrimSpace(string(fixture(t, "release.txt"))), "\n")
+	entries, err := os.ReadDir(filepath.Join(folder, "release"))
+	if err != nil || len(images) < 11 || len(entries) != 2*len(images)+2 {
+		t.Fatalf("%v, %d images, %d files", err, len(images), len(entries))
+	}
+	files := map[string]string{}
+	for _, entry := range entries {
+		files[entry.Name()] = "release/" + entry.Name()
+	}
+	g.publish(t, "v1.3.0", files)
+	g.publish(t, "v1.4.0", files, "draft") // the next one, which nobody has published
+	c := g.catalogue(t, t.TempDir())
+	checkReleases(t, c, "")
+	lookAgain(c)
+	found, problems := c.now()
+	if len(found) != len(images) || len(problems) != 0 || g.sent != len(images) || c.releases.now().Release != "v1.3.0" {
+		t.Errorf("%d images, %v, %d downloads, %+v", len(found), problems, g.sent, c.releases.now())
+	}
+	for _, image := range images {
+		slot := strings.ReplaceAll(image, " ", "/")
+		if img := found[slot]; img == nil || img.Version != "v1.3.0" || img.source != "release" {
+			t.Errorf("%s: %+v", slot, img)
+		}
+		rec := do(c, "GET", "/firmware/"+slot+".ota.bin", "")
+		want := fixture(t, "release/lanot-"+strings.ReplaceAll(image, " ", "-")+".ota.bin")
+		if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), want) {
+			t.Errorf("%s: %d", slot, rec.Code)
+		}
+	}
+}
+
 func TestReleasesNeverGoBack(t *testing.T) {
 	g, folder := newGitHub(t), t.TempDir()
 	g.publish(t, "v1.2.0", map[string]string{"a.ota.bin": "esp32.older"})
