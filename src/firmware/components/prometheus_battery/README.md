@@ -74,12 +74,15 @@ the placeholder or a group, a section of an unknown kind or with the name `firmw
   sent afterwards, the latest state only.
 - **The bridge is looked for on the other channels** when it has not answered three times, and the channel that works is remembered
   during sleep.
-- **The heartbeat sends everything**, and the version as `office_firmware_v1.2.3`. What does not arrive stays due, battery and climate
-  included.
+- **The heartbeat sends everything**, and the version as `office_firmware_v1.2.3`. So Home Assistant recovers from what it missed and can
+  tell that the node is alive. What does not arrive stays due, battery and climate included.
 - **After a heartbeat the node may ask for an update** and stay awake for it, see
   [Updating a node that sleeps](../../../../docs/battery-node.md#updating-a-node-that-sleeps).
 - **Motion:** `on` at the first motion. The pin is ignored for the hold time and then watched for as long again, so `off` comes one to
-  two hold times after the last motion.
+  two hold times after the last motion. A PIR triggers again every few seconds while someone moves, and waking up for each of them
+  would drain the battery. With the hold time, motion that goes on costs short wake-ups without radio.
+- **Button:** one message per press, none on release. Since `on` and `off` take turns, let Home Assistant toggle the light on any
+  change. A rocker switch, or a touch module in toggle mode, holds its state and takes `mode = level`.
 - After power-on and every reset everything is sent once, and a button starts as `off`.
 
 Different from the C project that this comes from: a battery message that does not arrive also leads to a backoff, and is sent again

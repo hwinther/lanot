@@ -1,6 +1,6 @@
 """Single source of truth for the lanot room sensor 01a: parts, nets, placement.
 
-DRAFT. Battery powered ESP32-C6 node for the esp32c6-room-sensor firmware.
+DRAFT. Battery powered ESP32-C6 node for the room-sensor firmware (src/firmware/devices).
 The generator scripts live in ../../board-02a/gen and read this file through
 LANOT_DESIGN_DIR (see build.sh). Schematic positions are in units of 2.54 mm;
 board positions are in mm relative to the top left corner of the board.
@@ -64,10 +64,10 @@ def conn(ref, value, nets, sch, pcb, lab, labels=None, kind=None, lab_off=1.7):
 # GPIO 0-6 are also ADC1. The sensor pins match the firmware defaults.
 MX, MY = 30.0, 11.5     # module centre; the antenna ends at the top board edge
 GPIO = {
-    "IO0": "DOOR",          # ROOM_SENSOR_DOOR_GPIO
-    "IO1": "PIR",           # ROOM_SENSOR_PIR_GPIO
-    "IO2": "SW",            # ROOM_SENSOR_SWITCH_GPIO
-    "IO3": "VBAT_SENSE",    # ROOM_SENSOR_BATTERY_GPIO (ADC1 channel 3)
+    "IO0": "DOOR",          # door0 in the board profile
+    "IO1": "PIR",           # pir0
+    "IO2": "SW",            # switch0
+    "IO3": "VBAT_SENSE",    # battery0 (ADC1 channel 3)
     "IO4": "AUX",           # spare wake-capable input
     "IO5": "LED",           # find-the-switch LED, an LP pin so it can be held
     "IO6": "SDA",           # also LP I2C SDA

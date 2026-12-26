@@ -8,7 +8,7 @@ and sleeps again. The firmware is the device `room-sensor` in [`src/firmware`](.
 tried, and no emulator has them. Every figure for power on this page is an estimate. Part 8 of the
 [hardware test plan](hardware-test-plan.md) is for that.
 
-It comes from `src/devices/esp32c6-room-sensor`, a C project of its own. The messages are the same, `<room>_<source>_<state>`,
+It comes from a C project of its own, which was in `src/devices/esp32c6-room-sensor`. The messages are the same, `<room>_<source>_<state>`,
 so a node can take the place of a MicroPython `esp32-room-*` device without a change to the bridge. New is `<room>_firmware_<version>`
 with each heartbeat.
 
@@ -70,6 +70,17 @@ XIAO ESP32C6. From data sheets and other people's measurements; **nothing here w
 40 uA is about 1 mAh a day. The list expects 1.8 mAh a day with 200 wake-ups, so it counts on about 4 uAh for each of them, and
 2.5 to 3 years from a cell of 3000 mAh. That cost of a wake-up is the least certain figure of all, and the one this firmware
 decides.
+
+## Connecting the sensors
+
+Contacts and buttons go between the pin and 3V3, and a motion sensor has its output on the pin. High means closed, pressed or motion.
+
+- **Each pin needs a pull-down.** The one in the chip (`pull_down = true`) is handy on a breadboard, but a closed switch leaks about
+  70 uA through it, more than everything else together. For a battery, set it to `false` and connect 1 to 10 Mohm from the
+  pin to GND.
+- **Only GPIO 0 to 7 can wake the chip.** On the headers of a XIAO those are D0, D1 and D2. GPIO 4 to 7 are pads on the back.
+- **A XIAO cannot measure its battery by itself.** It takes two equal resistors, such as 2 x 1 Mohm, from the battery to GND, with
+  the middle on a pin with ADC (GPIO 0 to 6). With three sensors on D0 to D2, that is a pad on the back.
 
 ## Flashing a node that sleeps
 
