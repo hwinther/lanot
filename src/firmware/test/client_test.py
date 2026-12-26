@@ -9,6 +9,7 @@ in deploy/clients have the sending and receiving code of src/core/client_proxy_g
 """
 import contextlib
 import io
+import json
 import pathlib
 import re
 import runpy
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 import warnings
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
@@ -191,6 +193,11 @@ def ask(command):
         return connection.makefile('rb').readline().rstrip(b'\r\n')
 
 
+def schema():
+    with urllib.request.urlopen('http://%s:8080/schema/v2' % DEVICE, timeout=5) as response:
+        return json.load(response)
+
+
 def test_shipped(program):
     """The configuration as it is, with everything that it looks for connected."""
     with Device(program, DEVICE) as device:
@@ -257,6 +264,18 @@ def test_signed(program):
         check('characters', send(key, 'sst', 'text=a & b=\u00e6%20+'), (0, 'a & b=\u00e6%20+'))
         check('reset', device.lines().count('reset'), 2)
 
+        # The name of the device: open to read, signed to set, and the same text on every way in
+        name = 'Bl\u00e5b\u00e6r & \u00f8l'
+        check('no name', ask(b'name'), b'None')
+        check('name unsigned', ask(b'name Loft'), b'Refused: needs a signature')
+        check('name', send(key, 'name', 'value=' + name), (0, 'ok'))
+        check('name afterwards', ask(b'name'), name.encode())
+        check('name in the schema', schema()['name'], name)
+        check('device in the schema', schema()['device'], 'NodeTest')
+        check('uname with a name', ask(b'uname').split()[1], b'NodeTest')
+        check('name with a line break', send(key, 'name', 'value=a\u2028b'),
+              (0, 'A name cannot have control or invisible characters'))
+
         # The generated clients
         clients = (('udp', udp_client), ('tcp', tcp_client),
                    ('http', lambda: localtestclient.LocalTestJsonRestClient(DEVICE)))
@@ -265,6 +284,8 @@ def test_signed(program):
                 client = make_client()
             client.set_device_key(key.read_text())
             check(kind + ' reset', call(client, 'reset', {}), b'ok')
+            check(kind + ' name', client.signed(b'name', value='Bl\u00e5b\u00e6r_' + kind), b'ok')
+            check(kind + ' name afterwards', ask(b'name'), ('Bl\u00e5b\u00e6r_' + kind).encode())
             check(kind + ' clock', client.signed(b'dsv', value='2024-01-02T03:04:05Z'), b'2024-1-2T03:04:05Z')
             client.set_device_key(wrong.read_text())
             try:
@@ -292,10 +313,12 @@ def test_open_until_there_is_a_key(program):
     with Device(program, DEVICE) as device:
         check('open auth', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 0 unsigned')
         check('open reset', ask(b'reset'), b'ok')
+        check('open name', ask('name Stue p\u00e5 hj\u00f8rnet'.encode()), b'ok')
+        check('open name afterwards', ask(b'name'), 'Stue p\u00e5 hj\u00f8rnet'.encode())
         device.process.send_signal(signal.SIGUSR1)  # someone at the console sets the test key
         device.wait_for('Key stored')
         check('auth with a key', ask(b'auth'), b'lanot1 a0b1c2d3e4f5 0 key')
-        for command in (b'reset', b'die', b'os', b'dsv\rvalue=2024-01-02T03:04:05Z'):
+        for command in (b'reset', b'die', b'os', b'name x', b'name\rvalue=x', b'dsv\rvalue=2024-01-02T03:04:05Z'):
             check(command, ask(command), b'Refused: needs a signature')
         check('resets', device.lines().count('reset'), 1)
 

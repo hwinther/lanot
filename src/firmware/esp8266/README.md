@@ -121,10 +121,10 @@ on GPIO, in `bit_bang.hpp`. "Interrupts off" includes those of the WiFi hardware
 
 | | Bytes |
 |---|---|
-| Static data memory | 25,752, or 25,776 with a public key. It was 25,060 without drivers, updates and signed commands |
+| Static data memory | 25,820, and 24 more with a public key. 68 of it is for the name of the device. It was 25,060 without drivers, updates and signed commands |
 | Heap for the devices | 1,460 with all of them connected, 1 kB of it for the picture of the SSD1306 |
 | Stack of the task `events` | 3,072, and about 100 for the task |
-| **Expected free** | **about 16,800** with everything connected, of 22,040 before, and **11,900** at the lowest, of 17,212 |
+| **Expected free** | **about 16,700** with everything connected, of 22,040 before, and **11,800** at the lowest, of 17,212 |
 
 The last line is what was measured on a board with the first step, minus the lines above, so it has to be measured too. To get
 back about 3 kB, take `[LocalEvents events]` out of the configuration: then the task is not started. What an update needs on
@@ -132,7 +132,7 @@ top is [below](#memory-during-an-update).
 
 Drivers run on the task that asks: `lanot_server` for the network, `console`, and `events` for the display. On the emulated CPU
 the deepest command of the drivers takes 2,500 bytes over HTTP, 260 more than the deepest without them, and 1,656 on the
-console, 184 more. Checking a signature takes 2,496 in all, without what NVS needs when the counter is saved. The updates of the display take 1,952. The Hal, the sockets, the console and interrupts come on top. So
+console, 184 more. Checking a signature takes 2,496 in all, also when it is for a new name, without what NVS needs when the counter or the name is saved. The updates of the display take 1,952. The Hal, the sockets, the console and interrupts come on top. So
 about 2,100 of 6,144 should stay unused in `lanot_server`, 1,200 of 4,096 in `console`, and 800 of 3,072 in `events`.
 
 ## Updates over the network

@@ -7,6 +7,7 @@ set(prometheus_core_sources
     src/c_api.cpp
     src/command_table.cpp
     src/config.cpp
+    src/device_name.cpp
     src/dispatcher.cpp
     src/frame.cpp
     src/json.cpp

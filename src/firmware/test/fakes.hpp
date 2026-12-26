@@ -215,6 +215,22 @@ class FakeAuthStore : public prometheus::AuthStore {
 // 000102...1f, which nobody should use for a device.
 constexpr char kTestKey[] = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 
+// The same for the name of the device.
+class FakeNameStore : public prometheus::NameStore {
+ public:
+  std::string stored;
+  int writes = 0;
+  bool writable = true;
+
+  void load(char (&name)[prometheus::kMaxDeviceName + 1]) override { snprintf(name, sizeof name, "%s", stored.c_str()); }
+  bool save(const char* name) override {
+    if (!writable) return false;
+    ++writes;
+    stored = name;
+    return true;
+  }
+};
+
 // For tests of what commands do: anyone may run them, as before there were signatures.
 inline void open_commands(prometheus::Dispatcher& dispatcher) {
   static FakeAuthStore store;

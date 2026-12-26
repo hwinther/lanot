@@ -531,7 +531,8 @@ void test_schema() {
   CHECK(has("\"unit\": null, \"auth\": \"signed_or_setup\", \"args\""));
   const std::string end =
       "], \"commands\": [{\"command\": \"die\", \"auth\": \"signed\"}, {\"command\": \"reset\", \"auth\": \"signed\"}, "
-      "{\"command\": \"key\", \"auth\": \"local\"}, {\"command\": \"join\", \"auth\": \"signed_or_setup\"}, "
+      "{\"command\": \"key\", \"auth\": \"local\"}, {\"command\": \"name\", \"auth\": \"signed_or_setup\"}, "
+      "{\"command\": \"join\", \"auth\": \"signed_or_setup\"}, "
       "{\"command\": \"stats\", \"auth\": \"open\"}]}";
   CHECK_STR(sink.text.substr(sink.text.size() - std::min(sink.text.size(), end.size())), end);
   device.dispatcher.set_reset_enabled(false);

@@ -28,6 +28,13 @@ WiFi bring-up and provisioning, the successor of `src/core/prometheus/pnetwork.p
 - New credentials are stored after they have worked. If they fail three times, the device goes back to what it
   did before. The setup network stays up meanwhile, and for 10 seconds after, so that the new address can be read.
 
+## Names
+
+- The setup network is called after `device_name`, which comes from the configuration, so it is the same for every device with that
+  firmware up to the end of the MAC address.
+- The host name is made of `own_name` when the owner has [named the device](../../README.md#a-name-for-each-device), else of
+  `device_name`. `lanot_net_set_own_name()` changes it, from the next time the device joins a network.
+
 ## Passwords
 
 - The password of the setup network is random (60 bits), made the first time that network opens, after the radio

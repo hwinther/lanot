@@ -9,6 +9,44 @@ namespace {
 
 bool is_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
+// What U+00C0 to U+00FF look like without their marks. Others become a hyphen, as spaces do; æ is not one letter.
+constexpr char kLatin[] = "aaaaaa-ceeeeiiiidnooooo-ouuuuy--aaaaaa-ceeeeiiiidnooooo-ouuuuy-y";
+static_assert(sizeof kLatin == 64 + 1, "one for each");
+
+// False when there is nothing in `name` that can be in a host name.
+bool host_name_of(const char* name, char (&out)[LANOT_NET_HOSTNAME_SIZE]) {
+  size_t used = 0;
+  bool hyphen = false;
+  for (const char* p = name; *p != '\0'; ++p) {
+    char letters[3] = {*p, '\0', '\0'};
+    const auto byte = static_cast<unsigned char>(p[0]);
+    const auto next = static_cast<unsigned char>(p[1]);  // the terminating zero at the end
+    if (byte >= 'A' && byte <= 'Z') letters[0] = static_cast<char>(byte + ('a' - 'A'));
+    const bool pair = next >= 0x80 && next <= 0xBF;
+    if (byte == 0xC3 && pair) {
+      letters[0] = kLatin[next - 0x80];
+      if (next == 0x86 || next == 0xA6) memcpy(letters, "ae", 2);
+      ++p;
+    } else if (pair && (byte == 0xCC || (byte == 0xCD && next < 0xB0))) {
+      ++p;  // a mark on the letter before it, which is how macOS and iOS may write å
+      continue;
+    }
+    const char c = letters[0];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) {
+      hyphen = used > 0;
+      continue;
+    }
+    const size_t length = strlen(letters);
+    if (used + (hyphen ? 1 : 0) + length >= sizeof out) break;
+    if (hyphen) out[used++] = '-';
+    hyphen = false;
+    memcpy(out + used, letters, length);
+    used += length;
+  }
+  out[used] = '\0';
+  return used != 0;
+}
+
 }  // namespace
 
 bool make_credentials(const char* ssid, const char* password, Credentials* out) {
@@ -29,23 +67,9 @@ bool make_credentials(const char* ssid, const char* password, Credentials* out) 
   return true;
 }
 
-void make_hostname(const char* device_name, char (&out)[LANOT_NET_HOSTNAME_SIZE]) {
-  size_t used = 0;
-  bool hyphen = false;
-  for (const char* p = device_name; *p != '\0'; ++p) {
-    char c = *p;
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
-    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) {
-      hyphen = used > 0;
-      continue;
-    }
-    if (used + (hyphen ? 2 : 1) >= sizeof out) break;
-    if (hyphen) out[used++] = '-';
-    hyphen = false;
-    out[used++] = c;
-  }
-  out[used] = '\0';
-  if (used == 0) strcpy(out, "lanot");
+void make_hostname(const char* own_name, const char* device_name, char (&out)[LANOT_NET_HOSTNAME_SIZE]) {
+  if (own_name != nullptr && host_name_of(own_name, out)) return;
+  if (!host_name_of(device_name, out)) strcpy(out, "lanot");
 }
 
 void make_setup_ssid(const char* device_name, const uint8_t (&mac)[6], char (&out)[LANOT_NET_SSID_SIZE]) {

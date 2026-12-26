@@ -102,7 +102,8 @@ class Network final : public Radio {
  public:
   explicit Network(const lanot_net_config_t& config)
       : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config), config.station_only) {
-    make_hostname(config.device_name, status_.hostname);
+    snprintf(device_name_, sizeof device_name_, "%s", config.device_name);
+    make_hostname(config.own_name, device_name_, status_.hostname);
     uint8_t mac[6] = {};
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
     make_setup_ssid(config.device_name, mac, status_.setup_ssid);
@@ -116,6 +117,7 @@ class Network final : public Radio {
   void status(lanot_net_status_t* out);
   bool setup_password(char* buffer, size_t size);
   esp_err_t set_credentials(const Credentials& credentials);
+  void set_own_name(const char* own_name);
   lanot_err_t scan();
   lanot_err_t network(size_t index, char (&name)[LANOT_NET_SSID_SIZE]);
   esp_err_t request(Message::Type type);
@@ -146,11 +148,13 @@ class Network final : public Radio {
   bool scan_channel();
   void collect_scan();
   esp_err_t start_radio();
+  esp_err_t apply_hostname();
   esp_err_t prepare_setup_password();
   esp_err_t configure_setup();
 
   const lanot_net_callback_t callback_;
   void* const callback_ctx_;
+  char device_name_[LANOT_NET_HOSTNAME_SIZE];
   Machine machine_;
   QueueHandle_t queue_ = nullptr;
 
@@ -330,9 +334,8 @@ void Network::on_event(void* self, esp_event_base_t base, int32_t id, void* data
   } else {
     switch (id) {
       case WIFI_EVENT_STA_START: {
-        // The interface exists from here on: the SDK's own handler came first. DHCP sends the name.
-        const esp_err_t err =
-            tcpip_adapter_set_hostname(TCPIP_ADAPTER_IF_STA, static_cast<Network*>(self)->status_.hostname);
+        // The interface exists from here on: the SDK's own handler came first
+        const esp_err_t err = static_cast<Network*>(self)->apply_hostname();
         if (err != ESP_OK) ESP_LOGW(kTag, "hostname: %s", esp_err_to_name(err));
         return;
       }
@@ -403,6 +406,11 @@ esp_err_t Network::request(Message::Type type) {
   Message message = {};
   message.type = type;
   return xQueueSend(queue_, &message, 0) == pdTRUE ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+void Network::set_own_name(const char* own_name) {
+  MutexGuard guard(mutex_);
+  make_hostname(own_name, device_name_, status_.hostname);
 }
 
 esp_err_t Network::set_credentials(const Credentials& credentials) {
@@ -507,7 +515,19 @@ void Network::set_radio(bool station, bool setup) {
   }
 }
 
+// DHCP sends the name, so another one counts from the next connection.
+esp_err_t Network::apply_hostname() {
+  char hostname[LANOT_NET_HOSTNAME_SIZE];
+  {
+    MutexGuard guard(mutex_);
+    strcpy(hostname, status_.hostname);
+  }
+  return tcpip_adapter_set_hostname(TCPIP_ADAPTER_IF_STA, hostname);
+}
+
 bool Network::connect(const Credentials& credentials) {
+  // Fails when the station has not started yet, and then on_event() does it
+  (void)apply_hostname();
   wifi_config_t config = {};
   // Both may fill their field completely, without a terminating zero.
   memcpy(config.sta.ssid, credentials.ssid, strlen(credentials.ssid));
@@ -626,6 +646,12 @@ lanot_err_t lanot_net_set_credentials(const char* ssid, const char* password) {
   Credentials credentials;
   if (!make_credentials(ssid, password, &credentials)) return LANOT_ERR_INVALID_ARG;
   return g_network != nullptr ? g_network->set_credentials(credentials) : LANOT_ERR_INVALID_STATE;
+}
+
+lanot_err_t lanot_net_set_own_name(const char* own_name) {
+  if (g_network == nullptr) return LANOT_ERR_INVALID_STATE;
+  g_network->set_own_name(own_name);
+  return LANOT_OK;
 }
 
 lanot_err_t lanot_net_forget(void) {

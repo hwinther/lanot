@@ -19,7 +19,7 @@ The property is `auth` in the table of each command (`lanot_auth_t` in
 | `auth` | Over the network | From the setup network | Console | Commands |
 |---|---|---|---|---|
 | `signed` | signed | signed | yes | `reset`, `die`, `ota`, `os` (start an update) |
-| `signed_or_setup` | signed | yes | yes | `connect`, `wc`, `wf` (forget), `wa` (scan, which takes the radio off its channel) |
+| `signed_or_setup` | signed | yes | yes | `connect`, `wc`, `wf` (forget), `wa` (scan, which takes the radio off its channel), and `name` with a name: without one it only reads, which is open |
 | `signed_args` | reads without its arguments, signed with them | the same | yes | `dsv` (reads the DS1307, or sets its clock) |
 | `local` | no | yes, with limits | yes | `key` |
 | none, or `open` | yes | yes | yes | everything else |
@@ -31,6 +31,9 @@ as that, because anyone can write any sender on it.
 Outputs (LED, NeoPixel, display, the pins and infrared of the Nano) stay open on purpose. They are what the device is for,
 existing clients use them without a key, and nothing of it is stored. A device that switches something that matters needs a
 module of its own with `LANOT_SIGNED` in its table.
+
+[`name`](../src/firmware/README.md#a-name-for-each-device) gives the device another name. It is signed because the owner knows the
+device by it: someone who can swap the names of two devices can make the owner switch the wrong one.
 
 `rescan` is open too: it finds out again what is connected, and forgets nothing.
 

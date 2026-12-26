@@ -949,6 +949,8 @@ void test_setup_clients() {
   Dispatcher dispatcher(root, platform);
   FakeAuthStore no_key;
   dispatcher.auth().begin(no_key, "a0b1c2d3e4f5");
+  FakeNameStore names;
+  dispatcher.name().begin(names);
   const std::string refused = "Refused: this device has no key yet";
   for (const bool setup : {false, true}) {
     ServerOptions options = loopback_options();
@@ -967,9 +969,17 @@ void test_setup_clients() {
     CHECK_STR(exchange(server, udp, "j\rx=1\n"), refused + "\r\n");
     CHECK_EQ(g_asked, 0);
     CHECK_STR(exchange(server, tcp, "j\rx=1\n"), setup ? "1\r\n" : refused + "\r\n");
+    // The name of the device, in both forms. Anyone may read it
+    CHECK_STR(exchange(server, udp, u8"name Kj\u00f8kken & bod\r\n"), refused + "\r\n");
+    CHECK_STR(exchange(server, tcp, u8"name Kj\u00f8kken & bod\r\nname\r\n"),
+              setup ? u8"ok\r\nKj\u00f8kken & bod\r\n" : refused + "\r\nNone\r\n");
+    CHECK_STR(exchange(server, udp, "name\r\n"), setup ? u8"Kj\u00f8kken & bod\r\n" : "None\r\n");
+    CHECK_STR(http_result(http_get(server, "name?value=B%C3%A5t%20%26%20bod")),
+              setup ? "200 {\"value\": \"ok\"}" : "403 {\"value\": \"" + refused + "\"}");
+    CHECK_STR(http_result(http_get(server, "name")), setup ? "200 {\"value\": \"B\\u00e5t & bod\"}" : "200 {\"value\": null}");
     CHECK_STR(http_result(http_get(server, "j?x=1")), setup ? "200 {\"value\": \"1\"}" : "403 {\"value\": \"" + refused + "\"}");
   }
-  CHECK_EQ(g_asked, 2);
+  CHECK_EQ(g_asked, 6);  // once for each command over TCP and HTTP
   CHECK_EQ(g_setup_client, htonl(INADDR_LOOPBACK));
   CHECK_EQ(g_setup_local, htonl(INADDR_LOOPBACK));
 }

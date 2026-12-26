@@ -42,6 +42,7 @@ run() {  # <name> <arguments> <source>...
 
 run unit '' test/unit_test.cpp test/c_module.c
 run auth '' test/auth_test.cpp
+run name '' test/name_test.cpp
 run qr '"test/golden/qr.txt"' test/qr_test.cpp
 run bus '' test/bus_test.cpp
 run drivers '' test/drivers_test.cpp

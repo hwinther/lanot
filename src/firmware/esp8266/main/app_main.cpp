@@ -24,6 +24,7 @@
 #include "prometheus_esp8266/platform.hpp"
 #include "prometheus_idf/auth_store.hpp"
 #include "prometheus_idf/console.hpp"
+#include "prometheus_idf/name_store.hpp"
 #include "prometheus_idf/stats.hpp"
 #include "prometheus_ota/board.hpp"
 #include "prometheus_ota/confirm.hpp"
@@ -177,6 +178,8 @@ void start_network(Device& device, esp_err_t storage) {
     config.device_name = name != nullptr ? name : "lanot";
     config.callback = on_network;
     config.callback_ctx = &device;
+    const prometheus::LockGuard guard(device.platform);  // someone may be typing another name on the console
+    config.own_name = device.dispatcher.name().get();
     error = lanot_net_start(&config);
   }
   if (error != ESP_OK) ESP_LOGE(kTag, "no network: %s", esp_err_to_name(error));
@@ -200,6 +203,7 @@ extern "C" void app_main(void) {
   prometheus::ota::set_servers(servers_for_update(device));
   start_core(device);
   prometheus::start_auth(device.dispatcher, device.config);
+  prometheus::start_name(device.dispatcher, [](const char* name) { (void)lanot_net_set_own_name(name); });
 
   // Before the network, so that it can be used when the network does not start.
   prometheus::ConsoleHooks hooks;

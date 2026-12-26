@@ -17,8 +17,9 @@ struct Credentials {
 // digits for the password.
 bool make_credentials(const char* ssid, const char* password, Credentials* out);
 
-// Lower case letters, digits and single hyphens, as host names require. "lanot" if nothing is left.
-void make_hostname(const char* device_name, char (&out)[LANOT_NET_HOSTNAME_SIZE]);
+// Lower case letters, digits and single hyphens, as host names require: "Kjøkken 2" becomes kjokken-2. `own_name` may be
+// nullptr or empty. If nothing is left of it, it is made from `device_name`, and then it is "lanot".
+void make_hostname(const char* own_name, const char* device_name, char (&out)[LANOT_NET_HOSTNAME_SIZE]);
 
 // "<device name>-<last three bytes of the MAC address>"
 void make_setup_ssid(const char* device_name, const uint8_t (&mac)[6], char (&out)[LANOT_NET_SSID_SIZE]);
