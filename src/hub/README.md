@@ -17,8 +17,8 @@ docker run --rm --read-only --cap-drop ALL -p 8080:8080 -p 8081:8081 \
   -v "$PWD/config.json:/etc/lanot-hub/config.json:ro" lanot-hub
 ```
 
-The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set, and an image when told
-to with `-add-firmware`. `GET /healthz` says
+The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set, an image when told
+to with `-add-firmware`, and the images it fetches from GitHub when `releases` is set. `GET /healthz` says
 that the hub runs, not that devices answer.
 
 ### Kubernetes
@@ -269,7 +269,8 @@ for each device what there is for it. Off until `firmware` is in the configurati
 
 | Field | Default | Meaning |
 |---|---|---|
-| `directory` | none | Where the images are. It may be missing or empty at first. |
+| `directory` | none | Where the images are that someone puts there. It may be missing or empty at first. |
+| `releases` | off | [Images from GitHub](#images-from-github-releases), next to `directory` or instead of it |
 | `listen` | `:8081` | Address where devices fetch them, without a login. Not the one of the page. |
 | `publicKeys` | none | Up to all the public keys that your devices have. With any, an image without a good signature by one of them is left out. |
 
@@ -298,6 +299,78 @@ works as well, best under another name first. The running hub only reads, and lo
   does two things: a mistake shows before a device is asked to fetch the file, and what is not signed by the owner does not
   get in. The devices do not rely on it. They check for themselves.
 
+### Images from GitHub releases
+
+The hub can also fetch the images itself, from the releases of one repository, and keep them:
+
+```json
+{
+  "firmware": {
+    "directory": "/var/lib/lanot-hub/firmware",
+    "publicKeys": ["<what `ota_image.py public-key` prints>"],
+    "releases": { "repository": "hwinther/lanot", "cache": "/var/lib/lanot-hub/releases" }
+  }
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `repository` | none | `owner/name` on GitHub, public. Fixed when the hub starts: no request can name another. |
+| `cache` | none | Directory for the images, which the hub writes to. Apart from `directory`. |
+| `interval` | `6h` | Between two checks, at least `15m` |
+
+**No release has images that the hub can use yet**, see [what a release has to have](#what-a-release-has-to-have). Until then
+this finds nothing, and says so by having no `release` in the API.
+
+- **`publicKeys` is required.** Nothing from GitHub is used unless one of those keys has signed it. So whoever takes over the
+  repository or the account can offer no image that the owner has not signed. That matters most for ESP32, ESP32-C6 and
+  ESP32-S31, which install anything as long as their firmware has no public key: here the hub is what stops it. They can
+  still get an older signed image, if the hub has none for them yet.
+- **Which release:** the one with the highest tag `v1.2.3` that has files `*.ota.bin`, among the last 100 releases. Not those
+  of the hub, `hub-v1.2.3`, no drafts, no prereleases and no tags with something behind the number. A prerelease is for
+  trying out: put its image in `directory`.
+- **Which image:** what counts is in the file, as in the directory. The names of the files do not matter.
+- **Never back.** An image only replaces one with a lower version. Anything else is a problem in the API and the log, and the
+  hub keeps what it has, also when a release is deleted. To withdraw a bad image, publish a higher version or put another
+  image in `directory`.
+- **`directory` goes first.** For the same device, chip and board, the image that a person has put there is the one that is
+  offered, also when it is older.
+- A file is checked in memory and then moved into place in one step. One that is cut off, changed or not signed never gets
+  there.
+- When GitHub does not answer, the hub goes on with what it has, also after a restart. It tries again after 5 minutes, then
+  10, and so on up to `interval`, and waits longer when GitHub says so.
+- Without a token. GitHub allows 60 requests an hour for one address, and the hub makes one in each interval, with
+  `If-None-Match`, and then one for each new file, which do not count. A file it has is not fetched again.
+
+The hub asks `api.github.com` for the list and `github.com` for the files. A redirect is only followed from there to
+`release-assets.githubusercontent.com`, once and over HTTPS, and anything else is an error. The addresses in the answer are
+not used. A repository that was renamed has to be changed in the configuration.
+
+#### What a release has to have
+
+`release.yml` attaches the MicroPython images and nothing of the C/C++ firmware. The images that `firmware-build.yml` makes
+are artifacts of the workflow, not signed, and only those of the battery nodes are `.ota.bin` files. For the hub, a release
+`v<version>` needs one signed `.ota.bin` for each device, chip and board. Three things are in the way, and none of them can
+be solved without a decision:
+
+1. **The signature.** The owner has the key, and CI does not. The files can be signed on the owner's machine, or CI can be
+   given a key, and then whoever controls the repository can sign.
+2. **Releases here are immutable.** Nothing can be added once a release is published, so `gh release upload` afterwards does
+   not work. The signed files have to be there while it is a draft:
+
+   ```sh
+   gh release create v<version> --verify-tag --draft --generate-notes <image>-<board>.ota.bin ...
+   gh release edit v<version> --draft=false
+   ```
+
+   `release.yml` publishes at once when the tag is pushed. It would have to leave the release as a draft.
+3. **What is in the image.** The configuration of `nodetest` is built in, `url` and all. The one in the repository has no
+   `url`, so a device that installs an image from it **cannot be updated over the network again**. One with the `url` of your
+   hub in it shows that address to everyone. An ESP8266 image also needs the public key when it is built. The battery nodes
+   have solved the first part, with a configuration stored on the device. `nodetest` would need the same.
+
+Until then, use `-add-firmware`.
+
 ### Where devices fetch
 
 `GET` or `HEAD` of `/firmware/<device>/<chip>/<board>.ota.bin` on the address in `listen`, with `Range` for one part of the
@@ -318,18 +391,21 @@ In `GET /hub/v1/devices`, a device that the catalogue has an image for has `firm
 board in `uname`:
 
 ```json
-{ "version": "v1.3.0", "signature": "valid", "relation": "newer" }
+{ "version": "v1.3.0", "signature": "valid", "source": "directory", "relation": "newer" }
 ```
 
 | Field | |
 |---|---|
 | `version` | Of the image |
 | `relation` | Of that version to the one that runs: `newer`, `older`, `same`, or `different` when they have no order |
+| `source` | `directory` or `release` |
 | `signature` | `valid`; `unchecked` if there is one but no `publicKeys`; `none` |
 | `refused` | Why the device will not install it, in words. Missing if the hub knows no reason. An ESP8266 refuses what is not signed or not newer. The others install an older version. |
 
-`GET /hub/v1/firmware` has all of it, `{"images": [{"device", "chip", "board", "version", "signature", "size", "path"}],
-"problems": [{"file", "reason"}]}`. It is 404 when the catalogue is off. Neither can change anything.
+`GET /hub/v1/firmware` has all of it, `{"images": [{"device", "chip", "board", "version", "signature", "source", "size",
+"path"}], "problems": [{"source", "file", "reason"}]}`. With `releases` it also has `"releases": {"repository", "release",
+"checked", "error"}`: the release that was used, when GitHub last answered, and why the last check failed. It is 404 when the
+catalogue is off. Neither can change anything.
 
 **Starting an update needs nothing more.** It is the command `start` of the class `Ota`, signed in the browser and passed on
 like any other. How a client follows it is in [the README of the UI](../ui/README.md#updating-a-device).
