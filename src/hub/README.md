@@ -6,18 +6,19 @@ to the hub. One Go program without third-party modules; the file serving is the 
 
 This is the first part of [track G](../../docs/cpp-firmware-plan.md#track-g-web-ui-and-hub). Devices come from the
 configuration, and from [discovery](#discovery) when that is turned on. The page shows both, and there people add and forget
-the ones that discovery finds. Metrics and the USB page are not here yet, and neither are updates, for which there is
-[a proposal](#proposal-updates-from-the-hub).
+the ones that discovery finds. It can also have the images for [updates](#updates-from-the-hub). Metrics and the USB page are
+not here yet.
 
 ## Running
 
 ```sh
 docker build -t lanot-hub -f src/hub/Dockerfile .
-docker run --rm --read-only --cap-drop ALL -p 8080:8080 \
+docker run --rm --read-only --cap-drop ALL -p 8080:8080 -p 8081:8081 \
   -v "$PWD/config.json:/etc/lanot-hub/config.json:ro" lanot-hub
 ```
 
-The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set. `GET /healthz` says
+The image runs as uid 65532 and writes nothing, except the `stateFile` of discovery when that is set, and an image when told
+to with `-add-firmware`. `GET /healthz` says
 that the hub runs, not that devices answer.
 
 ### Kubernetes
@@ -44,6 +45,7 @@ A JSON file: `-config`, else `$LANOT_HUB_CONFIG`, else `/etc/lanot-hub/config.js
 | `allowedHosts` | any | Names, without port, that browsers use for the hub. **Set this**, see below. `$LANOT_HUB_ALLOWED_HOSTS` adds more, separated by commas; set but empty is an error. |
 | `devices` | none | `id` (letters, digits, `-`, `_`), `address` (`host` or `host:port`, port 8080 by default) and optionally `name` |
 | `discovery` | off | See [Discovery](#discovery) |
+| `firmware` | off | See [Updates from the hub](#updates-from-the-hub) |
 
 ## What it passes on
 
@@ -217,7 +219,8 @@ nobody looks, nothing is checked. Devices under `found` are left alone.
 
 ## Security
 
-**There is no login.** Anyone who can reach the hub can control the devices. Put a login in front of it, and keep the
+**There is no login.** Anyone who can reach the hub on the address of the page can control the devices. Put a login in front
+of it, and keep the
 devices on a network that only the hub reaches. Restarting, updating and WiFi changes also need the key of the device, unless its
 firmware is older or `allow_unsigned` is on. A hub that someone has broken into cannot make such commands, but it serves the page
 in which people enter their keys.
@@ -250,35 +253,106 @@ Left for later:
 A source must only return addresses that its own configuration allows, such as an address range, because the hub
 sends requests to whatever is in the list.
 
-## Proposal: updates from the hub
+## Updates from the hub
 
-Nothing of this is built. It is here so that it can be decided. Devices can already
-[update themselves](../firmware/components/prometheus_ota/README.md), and the hub would only make that visible and easy.
+The hub can have the images that devices [update themselves](../firmware/components/prometheus_ota/README.md) to, and tells
+for each device what there is for it. Off until `firmware` is in the configuration:
 
-1. **The hub has a catalogue**, a read-only directory with one file for each device, chip and board, such as
-   `NodeTest/esp8266/lolin-d1-mini.ota.bin`. The owner signs the files and puts them there. The hub never has the private key and cannot sign, so
-   a hub that someone has broken into can at most withhold updates or offer old ones.
-2. **The page shows "Update to v1.3.0"** when the catalogue has something else than what `uname` says, for one device at a
-   time at first. Every device on trial at once is how a bad release takes everything down.
-3. **The hub sends the command the device has**, `start` of `Ota`. No command takes an address, and that stays so: `url` in
-   the configuration of the device points to the hub once.
-4. **The hub follows it** with `mode`, `progress`, `error` and `version`, and shows downloading, restarting, on trial, done or
-   undone. An ESP8266 stops its servers during the download, so there the hub shows what it has sent of the file and then
-   waits for the device. After the restart, the version in `uname` tells which image runs.
+```json
+{
+  "firmware": {
+    "directory": "/var/lib/lanot-hub/firmware",
+    "publicKeys": ["<what `ota_image.py public-key` prints>"]
+  }
+}
+```
 
-| | ESP8266 | ESP32, ESP32-C6, ESP32-S31 |
+| Field | Default | Meaning |
 |---|---|---|
-| Gets the file by | Plain HTTP. The [signature](../firmware/components/prometheus_ota/FORMAT.md) is always checked, so the way there need not be trusted. | HTTPS only, from a server with a public certificate |
-| From the hub | Yes, at an address of its own such as `/firmware/...`. It should answer `Range`, which saves the device from reading the file twice, and has to be reachable without the login in front of the hub. | Only if a proxy with such a certificate is in front of the hub. Otherwise from the GitHub release, and the hub then only starts and follows the update. |
-| Older versions | Refused by the device | Installed. An old image from the catalogue would be too, which speaks for turning signing on and refusing them here as well. |
-| Trial | The image decides after a minute, and goes back at the fourth start | The bootloader goes back at the first restart before it is confirmed |
+| `directory` | none | Where the images are. It may be missing or empty at first. |
+| `listen` | `:8081` | Address where devices fetch them, without a login. Not the one of the page. |
+| `publicKeys` | none | Up to all the public keys that your devices have. With any, an image without a good signature by one of them is left out. |
 
-What it needs first:
+### The catalogue
 
-- ~~Authenticated commands.~~ Done: `start` needs a signature, which the page makes and the hub passes on.
-- **The device has to tell that it is on trial.** `mode` does not say so today; the hub could only see that a new version runs.
-- **A place in the file for the board.** The trailer of version 1 has neither board nor version, and version 2 has no board
-  either. Until then the catalogue has to be right about it, because nothing stops a device from taking the image of another board.
+One file for each device, chip and board: `<device>/<chip>/<board>.ota.bin`, such as
+`nodetest/esp8266/lolin-d1-mini.ota.bin`. The device is the name of the project in the image, `lanot-nodetest`, without
+`lanot-`.
+
+```sh
+lanot-hub -add-firmware < <image>.ota.bin             # checks it, and puts it where it belongs
+lanot-hub -remove-firmware nodetest/esp32/nodemcu-32s
+```
+
+With Kubernetes that is `kubectl exec`, see [deploy/README.md](deploy/README.md#firmware-images). Copying the files there
+works as well, best under another name first. The running hub only reads, and looks again when somebody asks, at most every
+10 seconds.
+
+- **What counts is in the file.** The hub reads it like the devices and
+  [`ota_image.py`](../firmware/components/prometheus_ota/FORMAT.md) do: the trailer, the checksum, the board, the device and
+  the version. A file whose name says something else is left out. So is one that is damaged, cut off, a module or for a chip
+  that the hub does not know. `GET /hub/v1/firmware` and the log say why.
+- An image is at most 4 MiB, all of them 32 MiB, and 512 files and folders are looked at. Links are not followed.
+- The images are kept in memory. So what a device gets is what was checked, also while a file is being replaced.
+- **The hub has no private key** and signs nothing. With `publicKeys` it checks signatures, which costs next to nothing and
+  does two things: a mistake shows before a device is asked to fetch the file, and what is not signed by the owner does not
+  get in. The devices do not rely on it. They check for themselves.
+
+### Where devices fetch
+
+`GET` or `HEAD` of `/firmware/<device>/<chip>/<board>.ota.bin` on the address in `listen`, with `Range` for one part of the
+file. Every other path is 404 and every other method 405. 32 transfers at a time, more get 503.
+
+This is **an address of its own, and not a path next to the page**, because devices cannot log in. On the same address, the
+login would have to be left out for one path, and any difference between how the proxy and the hub read a path would open the
+rest. Here there is no rest: the page and the API are not on this address. It can also be routed and firewalled by itself,
+which ESP8266 needs, as it cannot use TLS. `allowedHosts` does not apply, since devices use whatever name is in their `url`.
+
+**What someone without a login learns:** whether there is an image for a device, chip and board that they name, and the
+image, with its version. There is no list. The images have no secrets, and the source is public. An image with a
+configuration that is private, such as one that names your hosts, has that in it.
+
+### In the API
+
+In `GET /hub/v1/devices`, a device that the catalogue has an image for has `firmware`. It is matched by the name, chip and
+board in `uname`:
+
+```json
+{ "version": "v1.3.0", "signature": "valid", "relation": "newer" }
+```
+
+| Field | |
+|---|---|
+| `version` | Of the image |
+| `relation` | Of that version to the one that runs: `newer`, `older`, `same`, or `different` when they have no order |
+| `signature` | `valid`; `unchecked` if there is one but no `publicKeys`; `none` |
+| `refused` | Why the device will not install it, in words. Missing if the hub knows no reason. An ESP8266 refuses what is not signed or not newer. The others install an older version. |
+
+`GET /hub/v1/firmware` has all of it, `{"images": [{"device", "chip", "board", "version", "signature", "size", "path"}],
+"problems": [{"file", "reason"}]}`. It is 404 when the catalogue is off. Neither can change anything.
+
+**Starting an update needs nothing more.** It is the command `start` of the class `Ota`, signed in the browser and passed on
+like any other. How a client follows it is in [the README of the UI](../ui/README.md#updating-a-device).
+
+### What this does and does not protect
+
+- **No request makes a device fetch from somewhere else.** `start` has no address in it. A device uses `url` in its own
+  configuration.
+- **ESP8266** always checks the signature and takes only newer versions. A hub that someone has broken into can withhold
+  updates or offer a signed version between the running and the newest one, and nothing else.
+- **ESP32, ESP32-C6 and ESP32-S31** check signatures only when the firmware they run has a [public
+  key](../firmware/components/prometheus_ota/README.md#signing), and that is optional today. Without one they install
+  whatever is at `url`, so then a hub that someone has broken into can install anything at the next `start`. `publicKeys`
+  does not help against that. It keeps a wrong file out of a hub that is not broken into. With a key they still install an
+  older signed version.
+
+### Still missing
+
+- A button and the progress on the page.
+- Whether `url` of a device points to this hub. The hub cannot see that. After an attempt, `version` of `Ota` has what the
+  device was offered.
+- Updating several devices one after the other.
+- What has been sent of a file. An ESP8266 stops its servers while it fetches, so until it is back it just does not answer.
 
 ## Tests
 

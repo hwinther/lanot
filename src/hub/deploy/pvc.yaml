@@ -1,4 +1,4 @@
-# The devices that someone has approved, see README.md for the size.
+# The devices that someone has approved, and the firmware images. See README.md for the size.
 #
 # No storageClassName: the cluster's default class it is. A variable with an empty default would not
 # do. Unquoted by kustomize it becomes null, which works once, and after that every reconcile fails

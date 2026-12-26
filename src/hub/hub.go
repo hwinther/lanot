@@ -27,13 +27,14 @@ type hub struct {
 	cfg    config
 	source source
 	found  *discovery // nil when it is off
+	images *catalogue // nil when it is off
 	client *deviceClient
 	status *statusBoard
 }
 
 // newHub returns the handler for everything the hub serves, and a function that closes the files of the web UI.
-func newHub(cfg config, client *deviceClient, devices source, found *discovery) (http.Handler, func(), error) {
-	h := &hub{cfg: cfg, source: devices, found: found, client: client, status: newStatusBoard(client, nil)}
+func newHub(cfg config, client *deviceClient, devices source, found *discovery, images *catalogue) (http.Handler, func(), error) {
+	h := &hub{cfg: cfg, source: devices, found: found, images: images, client: client, status: newStatusBoard(client, nil)}
 	if found != nil {
 		h.status.told = found.told
 	}
@@ -60,6 +61,9 @@ func newHub(cfg config, client *deviceClient, devices source, found *discovery) 
 	if found != nil {
 		api.HandleFunc("POST /hub/v1/discovery/{id}/approve", h.approve)
 		api.HandleFunc("POST /hub/v1/discovery/{id}/forget", h.forget)
+	}
+	if images != nil {
+		api.HandleFunc("GET /hub/v1/firmware", images.list)
 	}
 	api.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, &apiError{http.StatusNotFound, "not_found", "The hub has no such address"})
@@ -125,6 +129,7 @@ func (h *hub) list(w http.ResponseWriter, _ *http.Request) {
 		Board    string    `json:"board,omitempty"`
 		Version  string    `json:"version,omitempty"`
 		LastSeen time.Time `json:"lastSeen,omitzero"`
+		Firmware *offer    `json:"firmware,omitempty"`
 	}
 	items := []item{}
 	devices := h.source.devices()
@@ -132,21 +137,20 @@ func (h *hub) list(w http.ResponseWriter, _ *http.Request) {
 	for _, d := range devices {
 		now := known[d.ID]
 		chip, board := now.seen.parts()
+		var firmware *offer
+		if h.images != nil {
+			firmware = h.images.offerFor(now.seen)
+		}
 		items = append(items, item{
 			d.ID, d.Name, d.Source, d.Address, now.status, now.seen.device, chip, board, now.version,
-			now.lastSeen.UTC().Truncate(time.Second),
+			now.lastSeen.UTC().Truncate(time.Second), firmware,
 		})
 	}
 	answer := map[string]any{"devices": items}
 	if h.found != nil {
 		answer["found"] = h.found.found()
 	}
-	body, err := json.Marshal(answer)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	send(w, http.StatusOK, body)
+	sendJSON(w, answer)
 }
 
 func (h *hub) read(w http.ResponseWriter, r *http.Request) {
@@ -265,6 +269,15 @@ func fail(w http.ResponseWriter, err error) {
 	}
 	body, _ := json.Marshal(map[string]string{"error": e.code, "message": e.message})
 	send(w, e.status, body)
+}
+
+func sendJSON(w http.ResponseWriter, answer any) {
+	body, err := json.Marshal(answer)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	send(w, http.StatusOK, body)
 }
 
 func send(w http.ResponseWriter, status int, body []byte) {

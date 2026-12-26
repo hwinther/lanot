@@ -1,6 +1,7 @@
 # Authelia forward-auth is part of the workload, not a cluster choice: the hub has no login, and
-# whoever reaches it controls the devices, so it must never be routed without the filter below. Any
-# rule added here needs it too.
+# whoever reaches it controls the devices, so port 8080 must never be routed without the filter below.
+# Any rule added here needs it too. What devices fetch without a login is on a port of its own, see
+# httproute-firmware.yaml.
 #
 # Attaches to the cluster's platform Gateway (listener `web`), which terminates TLS; the target
 # namespace must be allowed to attach routes and be granted the hostname. An ExtensionRef filter is a
