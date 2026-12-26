@@ -41,6 +41,7 @@ name has no board, so give it one when you publish it.
 | `progress` | `op` | Percent of the download |
 | `error` | `oe` | Why the last update was not installed or not kept, or `none` |
 | `version` | `ov` | The version the source offered last |
+| `trial` | `ot` | `True` while the running image is [on trial](#keeping-a-new-image), `False` when it is confirmed or came over USB |
 
 - No command takes a URL. Only the configuration decides where an image comes from. A redirect by that server is
   followed, but only to another `https://` address.
@@ -57,6 +58,9 @@ name has no board, so give it one when you publish it.
   cut or a broken download before that leaves the device on the image it was running.
 - Only over IPv4, like the servers.
 - One update at a time, and none while the running image is on trial.
+- To follow an update from outside: `version` of the device is the new one and `trial` is `True`, then `trial` is `False` and the
+  new image stays. If `version` is the old one and `oe` says that the update was undone, it did not work. Firmware from before
+  2026-12-26 has no `trial`, and its schema says so.
 - With `die` the servers stop, but an update that is running goes on and ends with a restart, which starts them again.
 
 ## Which server is trusted

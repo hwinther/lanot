@@ -88,12 +88,21 @@ static lanot_err_t ota_version(lanot_node_t *node, const lanot_args_t *args, lan
     return LANOT_OK;
 }
 
+/* A reading of its own and not a state of `mode`, which is about an update and says "idle" for all of the trial. */
+static lanot_err_t ota_trial(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_reply_bool(reply, lanot_ota_on_trial());
+    return LANOT_OK;
+}
+
 static const lanot_command_t ota_commands[] = {
     {"start", "s", true, LANOT_SIGNED, ota_start, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
     {"mode", "m", true, LANOT_OPEN, ota_mode, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"progress", "p", true, LANOT_OPEN, ota_progress, LANOT_READ, LANOT_TYPE_INT, "%", NULL},
     {"error", "e", true, LANOT_OPEN, ota_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"version", "v", true, LANOT_OPEN, ota_version, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"trial", "t", true, LANOT_OPEN, ota_trial, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
     LANOT_COMMAND_END,
 };
 

@@ -408,6 +408,8 @@ extern "C" lanot_ota_start_t lanot_ota_start(void) {
   return result;
 }
 
+extern "C" bool lanot_ota_on_trial(void) { return g_on_trial; }
+
 extern "C" void lanot_ota_get_status(lanot_ota_status_t* status) {
   portENTER_CRITICAL();
   *status = g_status;

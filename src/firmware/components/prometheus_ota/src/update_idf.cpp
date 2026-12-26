@@ -321,6 +321,8 @@ extern "C" lanot_ota_start_t lanot_ota_start(void) {
   return result;
 }
 
+extern "C" bool lanot_ota_on_trial(void) { return image_is_new(); }
+
 extern "C" void lanot_ota_get_status(lanot_ota_status_t* status) {
   taskENTER_CRITICAL(&g_status_lock);
   *status = g_status;
