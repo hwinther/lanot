@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""The images of a firmware release: which there are, and how the owner signs and publishes them. docs/firmware-release.md
-has the whole way. Needs Python 3.8, and for the owner's part `gh` and `openssl`.
+"""The images of a firmware release: which there are, and how they are signed and published. docs/firmware-release.md has the
+whole way. Needs Python 3.8, `openssl` to sign, and for the owner's part `gh`.
 
 In the workflow:
     release.py matrix                                      the images as JSON, for a job each
-    release.py collect VERSION FOLDER                      check what the jobs have built, write SHA256SUMS and notes.md
+    release.py collect VERSION FOLDER                      check what the jobs have built, and write SHA256SUMS
+    release.py sign-folder VERSION FOLDER OUTPUT --key KEY   sign the images in FOLDER, with a key without a password. No GitHub
 
-The owner, after the workflow has made the draft:
-    release.py sign v1.2.3 --key <private>/lanot-ota.key.pem    check the unsigned images, sign them, and put them in the draft
-    release.py publish v1.2.3 --check                           check everything in the draft
-    release.py publish v1.2.3                                   the same, and publish. This cannot be undone
+The owner, with the reserve key, when the workflow has built the images and must not or cannot sign them:
+    release.py draft v1.2.3                                make a draft of the release, with what the workflow has built
+    release.py sign v1.2.3 --key KEY --public-key KEY.pub.pem   check the unsigned images, sign them, and put them in the draft
+    release.py publish v1.2.3 --check                      check everything in the draft
+    release.py publish v1.2.3                              the same, and publish. This cannot be undone
 
 The private key is only given to openssl by name. This program does not read it.
 """
@@ -109,26 +111,6 @@ def matrix(_):
     print(json.dumps([dict(zip(('device', 'target', 'board'), image)) for image in IMAGES]))
 
 
-def notes(version, keys):
-    if keys:
-        steps = '''This is a draft. Nobody is offered anything until it is published, and then it cannot be changed. On your own machine, in
-an up-to-date checkout of `main`:
-
-- [ ] `src/firmware/tools/release.py sign {0} --key <private>/lanot-ota.key.pem`
-- [ ] Flash one `.full.bin` over USB and try it, or install one of the signed images on a device within reach
-- [ ] `src/firmware/tools/release.py publish {0} --check`, and read the notes below
-- [ ] `src/firmware/tools/release.py publish {0}`
-
-Sign within 90 days: the checksums of the workflow run are gone after that. To drop this version, delete the draft and tag a higher one.
-'''.format(version)
-    else:
-        steps = '''**There is no public key in `src/firmware/keys`, so nothing here can be installed over the network,** and `release.py`
-does not publish it. Add the key, delete this draft and tag a higher version. The images for USB work.
-'''
-    return '%s\n## Before publishing\n\n%s\nSee docs/firmware-release.md. `publish` removes this part.\n%s\n\n' % (
-        NOTES_START, steps, NOTES_END)
-
-
 def collect(args):
     """The folder has everything that goes in the release. Files that no image needs, such as MicroPython, are only counted
     in the checksums."""
@@ -153,8 +135,82 @@ def collect(args):
                 path.name.endswith(SIGNED) or path.name.endswith((UNSIGNED, FULL)) and path.name.rsplit('.', 2)[0] not in expected:
             fail('%s does not belong here' % path.name)
     write_sums(folder / SUMS, {path.name: digest(path) for path in folder.iterdir()})
-    args.notes.write_text(notes(args.version, keys))
     print((folder / SUMS).read_text(), end='')
+
+
+def public_key_of(private, keys, folder):
+    """The file in the repository with the public half of a private key that has no password."""
+    path = folder / 'public.pem'
+    result = subprocess.run(['openssl', 'pkey', '-in', str(private), '-passin', 'pass:', '-pubout', '-out', str(path)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if result.returncode != 0:
+        fail('openssl cannot read the private key. It has to be in PEM format, and without a password')
+    own = ota_image.read_public_key(path)
+    for key in keys:
+        if ota_image.read_public_key(key) == own:
+            return key
+    fail('the private key belongs to none of the public keys in the repository: %s' % ', '.join(key.name for key in keys))
+
+
+def sign_folder(args):
+    """OUTPUT gets the signed images, and the checksums of the release: those of FOLDER with the signed images in place of the
+    unsigned ones."""
+    keys = public_keys(args.keys)
+    if not keys:
+        fail('there is no public key in %s, see the README there' % args.keys)
+    if not args.key.is_file():
+        fail('there is no %s' % args.key)
+    sums = read_sums(args.folder / SUMS)
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        public = public_key_of(args.key, keys, folder)
+        signed = folder / 'signed'
+        signed.mkdir()
+        for image in IMAGES:
+            unsigned = args.folder / (name_of(image) + UNSIGNED)
+            if not unsigned.is_file() or unsigned.name not in sums:
+                fail('%s is missing' % unsigned.name)
+            if digest(unsigned) != sums[unsigned.name]:
+                fail('%s does not have the checksum in %s' % (unsigned.name, SUMS))
+            payload, _ = ota_image.split(unsigned.read_bytes())
+            check_payload(payload, image, args.version, keys)
+            path = signed / (name_of(image) + SIGNED)
+            sign_image(payload, public, args.key, '', path, folder)
+            check_signed(path, image, args.version, keys, sums)
+            print('signed    %s, with %s' % (path.name, public.name))
+        sums = {name: value for name, value in sums.items() if not name.endswith(UNSIGNED)}
+        sums.update({path.name: digest(path) for path in signed.iterdir()})
+        write_sums(signed / SUMS, sums)
+        shutil.copytree(signed, args.output)  # all or nothing
+
+
+# Signing --------------------------------------------------------------------------------------------------------------
+
+
+def openssl_sign(key, password, data, folder):
+    to_sign, signature = folder / 'to-sign', folder / 'signature'
+    to_sign.write_bytes(data)
+    result = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-passin', 'stdin', '-out', str(signature),
+                             str(to_sign)], input=password.encode() + b'\n')
+    if result.returncode != 0:
+        fail('openssl could not sign. Is it the right password?')
+    return ota_image.raw_signature(signature.read_bytes())
+
+
+def sign_image(payload, public, key, password, path, folder):
+    key_id = ota_image.key_id_of(ota_image.read_public_key(public))
+    header = ota_image.make_header(payload, ota_image.TYPES['app'], ota_image.ECDSA_P256_SHA256, key_id, 64)
+    path.write_bytes(ota_image.join(payload, header, openssl_sign(key, password, header, folder)))
+
+
+def check_signed(path, image, version, keys, sums):
+    """Signed with a key in the repository, and apart from the signature the file that the workflow has built. Which key it was."""
+    payload, key = ota_image.verify_image(path.read_bytes(), keys)
+    check_payload(payload, image, version, keys)
+    packed = ota_image.join(payload, ota_image.make_header(payload, ota_image.TYPES['app'], ota_image.NONE))
+    if hashlib.sha256(packed).hexdigest() != sums[name_of(image) + UNSIGNED]:
+        fail('%s is not what the workflow has built' % path.name)
+    return key
 
 
 # The owner ------------------------------------------------------------------------------------------------------------
@@ -165,6 +221,72 @@ def gh(*args):
     if result.returncode != 0:
         fail('gh %s failed' % ' '.join(map(str, args[:2])))
     return result.stdout.decode()
+
+
+def run_of(tag, repository):
+    """The workflow run for a tag on main. It does not have to be successful: without the key in GitHub, or without the approval, its
+    job `sign` fails. The artifacts are there as soon as the job `collect` has checked everything."""
+    commit = gh('api', 'repos/%s/commits/%s' % (repository, tag), '--jq', '.sha').strip()
+    if gh('api', 'repos/%s/compare/main...%s' % (repository, commit), '--jq', '.status').strip() not in ('identical', 'behind'):
+        fail('the commit of %s is not on main' % tag)
+    runs = json.loads(gh('run', 'list', '-R', repository, '--workflow', WORKFLOW, '--branch', tag, '--event', 'push',
+                         '--json', 'databaseId,headSha', '--limit', 20))
+    runs = [run['databaseId'] for run in runs if run['headSha'] == commit]
+    if not runs:
+        fail('there is no run of %s for %s at %s' % (WORKFLOW, tag, commit))
+    print('%s is commit %s, built by https://github.com/%s/actions/runs/%s' % (tag, commit, repository, runs[0]))
+    return runs[0]
+
+
+def number_of(tag):
+    return tuple(map(int, tag[1:].split('.')))
+
+
+def notes(tag):
+    """For the owner, at the top of a draft."""
+    return '''{1}
+## Before publishing
+
+This is a draft. Nobody is offered anything until it is published, and then it cannot be changed. On your own machine, in
+an up-to-date checkout of `main`:
+
+- [ ] `src/firmware/tools/release.py sign {0} --key <private>/lanot-reserve.key.pem --public-key src/firmware/keys/lanot-reserve.pub.pem`
+- [ ] Flash one `.full.bin` over USB and try it, or install one of the signed images on a device within reach
+- [ ] `src/firmware/tools/release.py publish {0} --check`, and read the notes below
+- [ ] `src/firmware/tools/release.py publish {0}`
+
+Sign within 90 days of the build: the checksums of the workflow run are gone after that. To drop this version, delete the draft and
+tag a higher one.
+
+See docs/firmware-release.md. `publish` removes this part.
+{2}
+
+'''.format(tag, NOTES_START, NOTES_END)
+
+
+def draft(args):
+    if not TAG.fullmatch(args.tag):
+        fail('%s is not a version like v1.2.3' % args.tag)
+    releases = json.loads(gh('release', 'list', '-R', args.repository, '--limit', 1000, '--json', 'tagName,isDraft'))
+    # GitHub allows several drafts for one tag, and the second would hide the first
+    if args.tag in [release['tagName'] for release in releases]:
+        fail('there is a release or a draft for %s already' % args.tag)
+    run = run_of(args.tag, args.repository)
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        files = folder / 'assets'
+        gh('run', 'download', run, '-R', args.repository, '-n', 'assets', '-D', files)
+        if read_sums(files / SUMS) != {path.name: digest(path) for path in files.iterdir() if path.name != SUMS}:
+            fail('the files of the run do not have the checksums in %s' % SUMS)
+        notes_file = folder / 'notes.md'
+        notes_file.write_text(notes(args.tag))
+        # Left to itself GitHub picks a tag to start the list of changes at, and the hub has tags here too
+        older = [release['tagName'] for release in releases if not release['isDraft'] and TAG.fullmatch(release['tagName'])
+                 and number_of(release['tagName']) < number_of(args.tag)]
+        since = ['--notes-start-tag', max(older, key=number_of)] if older else []
+        gh('release', 'create', args.tag, '-R', args.repository, '--draft', '--verify-tag', '--title', 'Release ' + args.tag,
+           '--notes-file', notes_file, '--generate-notes', *since, *sorted(files.iterdir()))
+    print('There is a draft for %s, with what to do next at the top of its notes' % args.tag)
 
 
 class Draft:
@@ -190,18 +312,8 @@ class Draft:
 
     def sums_of_run(self):
         """A draft can be changed by everyone who may write to the repository, the files of a run cannot."""
-        commit = gh('api', 'repos/%s/commits/%s' % (self.repository, self.tag), '--jq', '.sha').strip()
-        if gh('api', 'repos/%s/compare/main...%s' % (self.repository, commit), '--jq', '.status').strip() \
-                not in ('identical', 'behind'):
-            fail('the commit of %s is not on main' % self.tag)
-        runs = json.loads(gh('run', 'list', '-R', self.repository, '--workflow', WORKFLOW, '--branch', self.tag, '--event',
-                             'push', '--status', 'success', '--json', 'databaseId,headSha', '--limit', 20))
-        runs = [run['databaseId'] for run in runs if run['headSha'] == commit]
-        if not runs:
-            fail('there is no finished run of %s for %s at %s' % (WORKFLOW, self.tag, commit))
         folder = self.folder / 'run'
-        gh('run', 'download', runs[0], '-R', self.repository, '-n', 'checksums', '-D', folder)
-        print('%s is commit %s, built by https://github.com/%s/actions/runs/%s' % (self.tag, commit, self.repository, runs[0]))
+        gh('run', 'download', run_of(self.tag, self.repository), '-R', self.repository, '-n', 'checksums', '-D', folder)
         return read_sums(folder / SUMS)
 
     def download(self, names):
@@ -215,23 +327,7 @@ class Draft:
         return folder
 
     def check_signed(self, path, image):
-        """Signed with a key in the repository, and apart from the signature the file that the workflow has built."""
-        payload, key = ota_image.verify_image(path.read_bytes(), self.keys)
-        check_payload(payload, image, self.tag, self.keys)
-        packed = ota_image.join(payload, ota_image.make_header(payload, ota_image.TYPES['app'], ota_image.NONE))
-        if hashlib.sha256(packed).hexdigest() != self.run_sums[name_of(image) + UNSIGNED]:
-            fail('%s is not what the workflow has built' % path.name)
-        return packed, key
-
-
-def openssl_sign(key, password, data, folder):
-    to_sign, signature = folder / 'to-sign', folder / 'signature'
-    to_sign.write_bytes(data)
-    result = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-passin', 'stdin', '-out', str(signature),
-                             str(to_sign)], input=password.encode() + b'\n')
-    if result.returncode != 0:
-        fail('openssl could not sign. Is it the right password?')
-    return ota_image.raw_signature(signature.read_bytes())
+        return check_signed(path, image, self.tag, self.keys, self.run_sums)
 
 
 def sign(args):
@@ -255,7 +351,6 @@ def sign(args):
             fail('there are several public keys. Say which one belongs to the private key: --public-key <file>')
         if ota_image.read_public_key(public) not in [ota_image.read_public_key(key) for key in draft.keys]:
             fail('%s is not one of the keys in the repository' % public)
-        key_id = ota_image.key_id_of(ota_image.read_public_key(public))
         payloads = {}
         for image, name in wanted.items():
             data = (files / name).read_bytes()
@@ -269,9 +364,8 @@ def sign(args):
 
         password = getpass.getpass('Password of the private key (empty if it has none): ')
         for image, payload in payloads.items():
-            header = ota_image.make_header(payload, ota_image.TYPES['app'], ota_image.ECDSA_P256_SHA256, key_id, 64)
             path = output / (name_of(image) + SIGNED)
-            path.write_bytes(ota_image.join(payload, header, openssl_sign(args.key, password, header, folder)))
+            sign_image(payload, public, args.key, password, path, folder)
             draft.check_signed(path, image)
             print('signed    %s' % path.name)
 
@@ -301,7 +395,7 @@ def publish(args):
             fail('the draft does not have the files of a release')
         files = draft.download(expected)
         for name, image in signed.items():
-            _, key = draft.check_signed(files / name, image)
+            key = draft.check_signed(files / name, image)
             print('ok  %s, signed with %s' % (name, key.name))
         for name in sorted(others):
             if digest(files / name) != draft.run_sums[name]:
@@ -318,8 +412,8 @@ def publish(args):
             fail('the notes have only one of %s and %s' % (NOTES_START, NOTES_END))
         # An older line that gets a fix does not become the latest one
         releases = json.loads(gh('release', 'list', '-R', draft.repository, '--exclude-drafts', '--limit', 1000, '--json', 'tagName'))
-        numbers = [tuple(map(int, release['tagName'][1:].split('.'))) for release in releases if TAG.fullmatch(release['tagName'])]
-        latest = all(number < tuple(map(int, draft.tag[1:].split('.'))) for number in numbers)
+        numbers = [number_of(release['tagName']) for release in releases if TAG.fullmatch(release['tagName'])]
+        latest = all(number < number_of(draft.tag) for number in numbers)
         print('\n%s\n' % body.strip())
         if args.check:
             print('Everything is there. Not published, because of --check')
@@ -343,8 +437,18 @@ def main():
     sub.set_defaults(run=collect)
     sub.add_argument('version')
     sub.add_argument('folder', type=pathlib.Path)
-    sub.add_argument('--notes', type=pathlib.Path, default=pathlib.Path('notes.md'))
     sub.add_argument('--keys', type=pathlib.Path, default=KEYS)
+    sub = commands.add_parser('sign-folder')
+    sub.set_defaults(run=sign_folder)
+    sub.add_argument('version')
+    sub.add_argument('folder', type=pathlib.Path)
+    sub.add_argument('output', type=pathlib.Path, help='made by this')
+    sub.add_argument('--key', type=pathlib.Path, required=True, help='the private key, for openssl. Without a password')
+    sub.add_argument('--keys', type=pathlib.Path, default=KEYS, help='folder with the public keys')
+    sub = commands.add_parser('draft')
+    sub.set_defaults(run=draft)
+    sub.add_argument('tag')
+    sub.add_argument('-R', '--repository', default=REPOSITORY)
     for name, run in (('sign', sign), ('publish', publish)):
         sub = commands.add_parser(name)
         sub.set_defaults(run=run)
@@ -355,10 +459,10 @@ def main():
     commands.choices['sign'].add_argument('--public-key', type=pathlib.Path, help='needed when there are several')
     commands.choices['publish'].add_argument('--check', action='store_true', help='do not publish')
     args = parser.parse_args()
-    if args.command in ('sign', 'publish'):
-        for program in ('gh', 'openssl'):
-            if shutil.which(program) is None:
-                fail('%s is not installed' % program)
+    needed = {'draft': ['gh'], 'sign-folder': ['openssl'], 'sign': ['gh', 'openssl'], 'publish': ['gh', 'openssl']}
+    for program in needed.get(args.command, []):
+        if shutil.which(program) is None:
+            fail('%s is not installed' % program)
     args.run(args)
 
 

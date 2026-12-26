@@ -116,17 +116,17 @@ and X2 are in it. Its newer Root YE and Root YR are not, but the default chains 
 
 ## Signing
 
-Off until there is a key. The private key belongs to the owner of the devices and never comes near the build, this
-repository or the device. The public key is a file in [`src/firmware/keys`](../../keys/README.md), which also says how to make the
-pair, and **every image that is built with it there asks for signatures**. `-DLANOT_OTA_PUBLIC_KEY=<file.pub.pem>` takes another one instead,
+Off until there is a key. The private keys belong to the owner of the devices and never come near the build, the files of this
+repository or the device. The one that signs releases is in a protected environment on GitHub. The public keys are files in
+[`src/firmware/keys`](../../keys/README.md), which also says how to make the pairs, and **every image that is built with it there asks for signatures**. `-DLANOT_OTA_PUBLIC_KEY=<file.pub.pem>` takes another one instead,
 and `-DLANOT_OTA_PUBLIC_KEY=OFF` none.
 
-Releases are signed with `release.py`, see [`docs/firmware-release.md`](../../../../docs/firmware-release.md). An image from your own build is signed like
+Releases are signed by the workflow `release.yml`, see [`docs/firmware-release.md`](../../../../docs/firmware-release.md). An image from your own build is signed like
 this:
 
 ```sh
 src/firmware/tools/ota_image.py prepare <image>.ota.bin <key>.pub.pem to-sign
-openssl dgst -sha256 -sign <private>/lanot-ota.key.pem -out signature to-sign
+openssl dgst -sha256 -sign <private>/<key>.key.pem -out signature to-sign
 src/firmware/tools/ota_image.py attach <image>.ota.bin to-sign signature <image>-<board>.ota.bin
 src/firmware/tools/ota_image.py verify <image>-<board>.ota.bin <key>.pub.pem
 ```
@@ -140,7 +140,7 @@ What changes for an ESP32, ESP32-C6 or ESP32-S31 once it runs an image with a ke
 - The first image with a key can still come over the network, since the device does not check signatures before it runs that one. So try it on
   one device within reach of a USB cable, with one more update after it. A wrong key means that only USB can update the device.
 
-To change keys, publish an image with both, signed with the old one, and sign with the new one when every device runs it. If the private key is lost, only USB helps.
+To change keys, see [there](../../keys/README.md#changing-keys). If all private keys that a device knows are lost, only USB helps.
 
 ## Keeping a new image
 

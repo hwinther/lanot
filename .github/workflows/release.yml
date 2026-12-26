@@ -1,9 +1,10 @@
 name: Release
 
-# Builds the firmware for a tag v<version>, and makes a draft of its release: the C/C++ images and MicroPython. The owner signs the
-# images for updates on their own machine and publishes the draft, see docs/firmware-release.md. There is no key in here.
+# Builds the firmware for a tag v<version>, signs the images for updates and publishes the release: the C/C++ images and MicroPython.
+# The private key is a secret of the environment `firmware-signing`, and the job that uses it waits for the approval of the owner.
+# That approval is what publishes the release. See docs/firmware-release.md.
 #
-# By hand it is a dry run: it builds everything, keeps it as artifacts of the run and touches no release.
+# By hand it is a dry run: it builds everything, keeps it as artifacts of the run, signs nothing and touches no release.
 #
 # Tags with something behind the version, like v0.2.4-mpy1.20-fix, are for MicroPython only, and published at once.
 
@@ -48,8 +49,15 @@ jobs:
             version=$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*')
           fi
           [[ "$version" =~ ^v[0-9A-Za-z.-]+$ ]] || { echo "::error::Cannot use the version $version"; exit 1; }
+          # Here already, before anything is built and anyone is asked to approve it
           if [ "$firmware" = true ] && ! compgen -G 'src/firmware/keys/*.pub.pem' > /dev/null; then
-            echo "::warning::There is no public key in src/firmware/keys, so these images cannot be signed. See the README there."
+            message="There is no public key in src/firmware/keys, so these images cannot be signed. See the README there."
+            if [ "$GITHUB_EVENT_NAME" = push ]; then echo "::error::$message"; exit 1; fi
+            echo "::warning::$message"
+          fi
+          if [ "$firmware" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The commit of $version is not on main."
+            exit 1
           fi
           {
             echo "version=$version"
@@ -190,7 +198,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Everything in one folder, checked. In a job of its own, because the one that can write has nothing from the repository to run.
+  # Everything in one folder, checked. Apart from the job with the key and from the one that can write.
   collect:
     needs: [plan, micropython, firmware]
     if: ${{ !cancelled() && needs.micropython.result == 'success' && (needs.firmware.result == 'success' || needs.plan.outputs.firmware == 'false') }}
@@ -214,11 +222,9 @@ jobs:
 
       - name: Check them and write the checksums
         run: |
-          mkdir notes
           if [ "$FIRMWARE" = true ]; then
-            python3 src/firmware/tools/release.py collect "$VERSION" assets --notes notes/notes.md
+            python3 src/firmware/tools/release.py collect "$VERSION" assets
           else
-            : > notes/notes.md
             (cd assets && sha256sum -- *) > SHA256SUMS
             mv SHA256SUMS assets
           fi
@@ -232,15 +238,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Keep the notes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: notes
-          path: notes/notes.md
-          if-no-files-found: error
-          retention-days: 90
-
-      # `release.py sign` and `publish` compare the draft with this one.
+      # When the owner signs instead, `release.py sign` and `publish` compare the draft with this one.
       - name: Keep the checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -249,10 +247,62 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # The only job that can write. No checkout, and it runs nothing that was built.
-  draft:
+  # The only job with the private key. It starts when the owner has approved it, and builds nothing.
+  sign:
     needs: [plan, collect]
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.collect.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.plan.outputs.firmware == 'true' && needs.collect.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: firmware-signing
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      # For release.py and the public keys
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assets
+          path: assets
+
+      # printf is part of the shell, so the key is in no process list.
+      - name: Put the key in a file
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIRMWARE_SIGNING_KEY" ]; then
+            echo "::error::The environment firmware-signing has no secret FIRMWARE_SIGNING_KEY. See docs/firmware-release.md."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$FIRMWARE_SIGNING_KEY" > "$RUNNER_TEMP/firmware-signing-key.pem"
+
+      # It checks each signature with the public keys in the repository, and writes nothing if one is wrong.
+      - name: Sign the images
+        run: python3 src/firmware/tools/release.py sign-folder "$VERSION" assets signed --key "$RUNNER_TEMP/firmware-signing-key.pem"
+
+      - name: Delete the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firmware-signing-key.pem"
+
+      - name: Keep the signed images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 90
+
+  # The only job that can write. No checkout, and it runs nothing that was built.
+  release:
+    needs: [plan, collect, sign]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.collect.result == 'success' && (needs.sign.result == 'success' || needs.plan.outputs.firmware == 'false') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -268,15 +318,33 @@ jobs:
           name: assets
           path: assets
 
-      - name: Get the notes
+      - name: Get the signed images
+        if: needs.plan.outputs.firmware == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: notes
-          path: notes
+          name: signed
+          path: signed
+
+      # The signed images and their checksums take the place of the unsigned ones.
+      - name: Put the release together
+        run: |
+          set -euo pipefail
+          if [ "$FIRMWARE" = true ]; then
+            rm assets/*.unsigned.bin
+            cp signed/* assets
+          fi
+          cd assets
+          sha256sum --check --strict SHA256SUMS
+          if ! diff <(cut -c 67- SHA256SUMS | LC_ALL=C sort) <(find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort); then
+            echo "::error::These are not the files in SHA256SUMS."
+            exit 1
+          fi
 
       # The notes start at the previous tag of the firmware. Left to itself GitHub picks a tag, and the hub has tags here too
       # (hub-v*). A version without a suffix, like v1.2.3, follows the previous one without.
-      - name: Create the release
+      #
+      # gh uploads to a draft and publishes it last, so nobody sees half a release.
+      - name: Publish the release
         run: |
           set -euo pipefail
           # GitHub allows several drafts for one tag, and the second would hide the first.
@@ -288,10 +356,13 @@ jobs:
             awk -v tag="$TAG" '/^v[0-9]/ && (tag ~ /-/ || !/-/)' | sort -V |
             awk -v tag="$TAG" '$0 == tag { print last } { last = $0 }')
           echo "Notes since: ${previous:-chosen by GitHub}"
-          draft=()
-          if [ "$FIRMWARE" = true ]; then draft=(--draft); fi
-          gh release create "$TAG" assets/* "${draft[@]}" --verify-tag --title "Release $TAG" \
-            --notes "$(cat notes/notes.md)" --generate-notes ${previous:+--notes-start-tag "$previous"}
+          latest=()
           if [ "$FIRMWARE" = true ]; then
-            echo "$TAG is a draft. What to do with it is in its notes: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"
+            # An older line that gets a fix does not become the latest one, as in `release.py publish`
+            newest=$({ echo "$TAG"; gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName'; } |
+              awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -n 1)
+            if [ "$newest" = "$TAG" ]; then latest=(--latest=true); else latest=(--latest=false); fi
           fi
+          gh release create "$TAG" assets/* "${latest[@]}" --verify-tag --title "Release $TAG" \
+            --generate-notes ${previous:+--notes-start-tag "$previous"}
+          echo "Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

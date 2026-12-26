@@ -153,7 +153,7 @@ It says so in the log at startup, in `oe`, and in the answer to `ota`.
 For releases, see [`docs/firmware-release.md`](../../../docs/firmware-release.md). This is for your own build.
 
 `<private>` is a folder on a machine or token that is backed up. The private key
-never comes near the build, this repository or the device. The key pair is made [once](../keys/README.md#the-first-key). The commands are run from the root of the repository.
+never comes near the build, this repository or the device. The key for this is the reserve key, made [once](../keys/README.md#the-first-keys). The commands are run from the root of the repository.
 
 ```sh
 # For each board profile in use: build. The public key comes from src/firmware/keys
@@ -164,10 +164,10 @@ docker run --rm -v "$PWD:/lanot" -w /lanot/src/firmware/esp8266 \
 
 # For each board profile in use: sign, before the next build. The last folder gets the file
 image=src/firmware/esp8266/build/lanot-nodetest-esp8266
-src/firmware/tools/ota_image.py prepare $image.bin src/firmware/keys/lanot-ota.pub.pem to-sign
-openssl dgst -sha256 -sign <private>/lanot-ota.key.pem -out signature to-sign
+src/firmware/tools/ota_image.py prepare $image.bin src/firmware/keys/lanot-reserve.pub.pem to-sign
+openssl dgst -sha256 -sign <private>/lanot-reserve.key.pem -out signature to-sign
 src/firmware/tools/ota_image.py attach $image.bin to-sign signature .
-src/firmware/tools/ota_image.py verify lanot-nodetest-esp8266-<board>.ota.bin src/firmware/keys/lanot-ota.pub.pem
+src/firmware/tools/ota_image.py verify lanot-nodetest-esp8266-<board>.ota.bin src/firmware/keys/lanot-reserve.pub.pem
 ```
 
 1. Tell each device where the signed files will be, with `ou url=<address>` on its console after step 2, or in
@@ -188,7 +188,7 @@ src/firmware/tools/ota_image.py verify lanot-nodetest-esp8266-<board>.ota.bin sr
   a version the build stops. **A device only takes a newer version**: a higher tag, or more commits since the
   same one. Changes that are not committed do not count. To undo a release, publish the old code under a newer version, or
   use USB.
-- To change keys, or when the private key is lost or stolen, see [there](../keys/README.md#changing-keys).
+- To change keys, or when a private key is lost or stolen, see [there](../keys/README.md#changing-keys).
 - `ota_image.py` warns when an image does not know the key it is signed with.
 
 ### During an update

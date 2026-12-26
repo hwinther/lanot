@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""A whole release with tools/release.py: images as the workflow makes them, a draft, signing and publishing. Instead of GitHub
-there is a program `gh` that keeps the release in a folder. The keys exist for the duration of this test.
+"""A whole release with tools/release.py: images as the workflow makes them, signing them in a folder as the workflow does, and
+the way of the owner: a draft, signing and publishing. Instead of GitHub there is a program `gh` that keeps the release in a folder. The keys exist for the duration of this test.
 
     release_test.py                      with small made-up images
     release_test.py FOLDER KEY           with the images in FOLDER, built with KEY.pub.pem and signed with KEY.pem
@@ -23,7 +23,7 @@ import release  # noqa: E402
 TAG = 'v0.3.0'
 COMMIT = 'c0ffee' + 34 * '0'
 
-# state.json has the release, files/ its assets and run/ the artifact `checksums`. Every call that changes something is logged
+# state.json has the release, files/ its assets, run/ the artifact `checksums` and assets/ the other one. Every call that changes something is logged
 GH = r'''#!/usr/bin/env python3
 import fnmatch, json, os, pathlib, shutil, sys
 root = pathlib.Path(os.environ['FAKE_GH'])
@@ -45,8 +45,16 @@ if command == ['release', 'view']:
     assets = [{'name': path.name} for path in (root / 'files').iterdir()]
     print(json.dumps({'isDraft': state['isDraft'], 'body': state['body'], 'assets': assets}))
 elif command == ['release', 'list']:
-    assert '--exclude-drafts' in args
-    print(json.dumps([{'tagName': tag} for tag in state['published']]))
+    drafts = [] if '--exclude-drafts' in args else state['drafts']
+    print(json.dumps([{'tagName': tag, 'isDraft': tag in drafts} for tag in state['published'] + drafts]))
+elif command == ['release', 'create']:
+    assert '--draft' in args and '--verify-tag' in args and '--generate-notes' in args
+    (root / 'files').mkdir()
+    for name in args[args.index('--notes-start-tag') + 2:]:
+        shutil.copy(name, root / 'files')
+    body = pathlib.Path(option('--notes-file')[0]).read_text() + "## What's Changed\n* a change\n"
+    state.update(isDraft=True, drafts=[args[2]], since=option('--notes-start-tag')[0], body=body)
+    (root / 'state.json').write_text(json.dumps(state))
 elif command == ['release', 'download']:
     for path in (root / 'files').iterdir():
         if any(fnmatch.fnmatch(path.name, pattern) for pattern in option('-p')):
@@ -67,11 +75,11 @@ elif command == ['release', 'edit']:
     state.update(isDraft=False, latest='--latest=true' in args, body=pathlib.Path(option('--notes-file')[0]).read_text())
     (root / 'state.json').write_text(json.dumps(state))
 elif command == ['run', 'list']:
-    assert option('--event') == ['push'] and option('--status') == ['success'] and option('--workflow') == ['release.yml']
+    assert option('--event') == ['push'] and option('--workflow') == ['release.yml']
     print(json.dumps([{'databaseId': 6, 'headSha': 'another'}, {'databaseId': 7, 'headSha': state['run_commit']}]))
 elif command == ['run', 'download']:
-    assert args[2] == '7' and option('-n') == ['checksums']
-    shutil.copytree(root / 'run', option('-D')[0])
+    assert args[2] == '7' and option('-n')[0] in ('checksums', 'assets')
+    shutil.copytree(root / ('run' if option('-n') == ['checksums'] else 'assets'), option('-D')[0])
 elif args[0] == 'api':
     assert args[1].startswith('repos/someone/firmware/')
     print(state['on_main'] if '/compare/main...' in args[1] else state['commit'])
@@ -143,17 +151,33 @@ class World:
         return result.stdout
 
     def collect(self, **expected):
-        return self.run('collect', TAG, self.built, '--notes', self.folder / 'notes.md', '--keys', self.keys, **expected)
+        return self.run('collect', TAG, self.built, '--keys', self.keys, **expected)
 
-    def draft(self):
-        """What the job `draft` of the workflow does."""
-        for name in ('files', 'run'):
+    def finish_run(self):
+        """What the job `collect` of the workflow leaves behind. There is no release yet."""
+        for name in ('files', 'run', 'assets'):
             shutil.rmtree(self.gh / name, ignore_errors=True)
-        shutil.copytree(self.built, self.gh / 'files')
+        shutil.copytree(self.built, self.gh / 'assets')
         (self.gh / 'run').mkdir()
         shutil.copy(self.built / 'SHA256SUMS', self.gh / 'run')
-        self.change(isDraft=True, body=(self.folder / 'notes.md').read_text() + "## What's Changed\n* a change\n", log=[], commit=COMMIT,
-                    run_commit=COMMIT, on_main='behind', published=['v0.2.5', 'v0.2.4-mpy1.20-fix', 'hub-v0.9.0'])
+        self.change(isDraft=False, body='', log=[], commit=COMMIT, run_commit=COMMIT, on_main='behind', drafts=[],
+                    published=['v0.2.5', 'v0.2.4', 'v0.2.4-mpy1.20-fix', 'hub-v0.9.0', 'v0.10.0'])
+
+    def make_draft(self, tag=TAG, **expected):
+        return self.run('draft', tag, '-R', 'someone/firmware', **expected)
+
+    def draft(self):
+        self.finish_run()
+        self.make_draft()
+        self.change(published=['v0.2.5', 'v0.2.4-mpy1.20-fix', 'hub-v0.9.0'])
+
+    def sign_folder(self, key, output=None, **expected):
+        """What the job `sign` of the workflow does."""
+        output = output or self.folder / 'signed'
+        shutil.rmtree(output, ignore_errors=True)
+        text = self.run('sign-folder', TAG, self.built, output, '--key', key, '--keys', self.keys, **expected)
+        assert output.exists() == expected.get('ok', True)
+        return text
 
     @property
     def state(self):
@@ -180,6 +204,83 @@ class World:
 
 def folder_key(world):
     return '%s.pub.pem' % world.key
+
+
+def in_the_workflow(world):
+    """The job `sign`: with a key without a password, in a folder, and without GitHub."""
+    ci, signed = world.folder / 'ci.pem', world.folder / 'signed'
+    world.collect()
+    openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', ci)
+    world.sign_folder(ci, ok=False, says='belongs to none of the public keys')
+    openssl('ec', '-in', ci, '-pubout', '-out', world.keys / 'lanot-ci.pub.pem')
+    (world.gh / 'state.json').unlink(missing_ok=True)  # a call of gh would stop
+
+    says = world.sign_folder(ci, says='lanot-ci.pub.pem')  # finds the public key by itself, although there are two
+    assert ci.read_text().splitlines()[1] not in says
+    sums = release.read_sums(signed / 'SHA256SUMS')
+    names = {release.name_of(image) for image in release.IMAGES}
+    assert {path.name for path in signed.iterdir()} == {name + '.ota.bin' for name in names} | {'SHA256SUMS'}
+    for name in names:
+        payload, key = ota_image.verify_image((signed / (name + '.ota.bin')).read_bytes(), [world.keys / 'lanot-ci.pub.pem'])
+        assert payload == ota_image.split((world.built / (name + '.unsigned.bin')).read_bytes())[0]
+    # What the release job checks: the checksums are those of the release, with every other file as it was built
+    everything = {path.name: path for path in world.built.iterdir() if not path.name.endswith('.unsigned.bin')}
+    everything.update({path.name: path for path in signed.iterdir()})
+    del everything['SHA256SUMS']
+    assert sums == {name: release.digest(path) for name, path in everything.items()}
+
+    # Refusals. None of them leaves a folder with something in it
+    world.sign_folder(world.folder / 'one.pem', ok=False, says='without a password')
+    world.sign_folder(world.folder / 'none.pem', ok=False, says='there is no')
+    (world.folder / 'broken.pem').write_text('')
+    world.sign_folder(world.folder / 'broken.pem', ok=False, says='cannot read the private key')
+    path = world.built / (release.name_of(release.IMAGES[-1]) + '.unsigned.bin')
+    good = path.read_bytes()
+    path.write_bytes(good[:100] + bytes([good[100] ^ 1]) + good[101:])
+    world.sign_folder(ci, ok=False, says='does not have the checksum')
+    path.unlink()
+    world.sign_folder(ci, ok=False, says='is missing')
+    path.write_bytes(good)
+    openssl('ecparam', '-name', 'secp384r1', '-genkey', '-noout', '-out', world.folder / 'p384.pem')
+    world.sign_folder(world.folder / 'p384.pem', ok=False, says='is not an uncompressed P-256')
+    for key in world.keys.iterdir():
+        key.rename(world.folder / ('away.' + key.name))
+    world.sign_folder(ci, ok=False, says='there is no public key')
+    for key in world.folder.glob('away.*'):
+        key.rename(world.keys / key.name[len('away.'):])
+    (world.keys / 'lanot-ci.pub.pem').unlink()
+    (world.built / 'SHA256SUMS').unlink()
+
+
+def drafts(world):
+    """The owner makes the draft when the workflow has not signed."""
+    world.build()
+    world.collect()
+    world.finish_run()
+    world.make_draft(tag='v0.3.0-rc1', ok=False, says='is not a version')
+    for changed, says in ((dict(run_commit='another one'), 'there is no run'), (dict(on_main='diverged'), 'is not on main'),
+                          (dict(published=[TAG]), 'already'), (dict(drafts=[TAG]), 'already')):
+        world.finish_run()
+        world.change(**changed)
+        world.make_draft(ok=False, says=says)
+        assert not (world.gh / 'files').exists()
+    world.finish_run()
+    (world.gh / 'assets' / 'WIPY_write_flash.cmd').write_bytes(b'changed')
+    world.make_draft(ok=False, says='do not have the checksums')
+    world.finish_run()
+    world.make_draft()
+    assert world.state['isDraft'] and world.state['since'] == 'v0.2.5'
+    assert world.names() == {path.name for path in world.built.iterdir()}
+    assert 'release.py sign ' + TAG in world.state['body']
+
+    # Both public keys are in the repository, and the owner has the reserve key
+    shutil.copy(world.folder / 'two.pub.pem', world.keys / 'another.pub.pem')
+    world.sign(ok=False, says='several public keys')
+    world.run('sign', TAG, '-R', 'someone/firmware', '--keys', world.keys, '--key', world.folder / 'one.pem',
+              '--public-key', world.keys / 'lanot-ota.pub.pem', text='secret\n')
+    world.publish('--check', says='signed with lanot-ota.pub.pem')
+    (world.keys / 'another.pub.pem').unlink()
+    (world.built / 'SHA256SUMS').unlink()
 
 
 def whole_way(world, password='secret'):
@@ -230,7 +331,7 @@ def refusals(world):
     nothing_changed()
     again()
     world.change(run_commit='another one')
-    world.sign(ok=False, says='there is no finished run')
+    world.sign(ok=False, says='there is no run')
     again()
     world.change(on_main='diverged')
     world.sign(ok=False, says='is not on main')
@@ -329,13 +430,12 @@ def refusals(world):
     (world.built / 'more.ota.bin').write_bytes(b'')
     world.collect(ok=False, says='does not belong here')
 
-    # Before there is a key: nothing to sign, and a note that says so
+    # Before there is a key: nothing to sign
     world.build()
     (world.keys / 'lanot-ota.pub.pem').unlink()
     world.collect()
     world.draft()
     assert not any(name.endswith('.unsigned.bin') for name in world.names()) and len(world.names()) == len(release.IMAGES) + 3
-    assert 'There is no public key' in world.state['body']
     world.sign(ok=False, says='there is no public key')
     world.publish(ok=False, says='there is no public key')
     nothing_changed()
@@ -347,7 +447,9 @@ def main():
             whole_way(World(pathlib.Path(folder), sys.argv[1], sys.argv[2]), '')
         else:
             world = World(pathlib.Path(folder))
+            in_the_workflow(world)
             whole_way(world)
+            drafts(world)
             refusals(world)
     print('release_test: passed')
 
