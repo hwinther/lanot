@@ -21,9 +21,10 @@ class LocalEvents(prometheus.server.Server):
         prometheus.server.Server.pre_loop(self)
 
         self.timer = time.time() - 300
-        self.instance.ssd.ssd.fill(False)
-        self.instance.ssd.ssd.text('v: %s' % self.version(), 0, 0)
-        self.instance.ssd.ssd.show()
+        if self.instance.ssd is not None:
+            self.instance.ssd.ssd.fill(False)
+            self.instance.ssd.ssd.text('v: %s' % self.version(), 0, 0)
+            self.instance.ssd.ssd.show()
 
     def loop_tick(self, **kwargs):
         prometheus.server.Server.loop_tick(self)

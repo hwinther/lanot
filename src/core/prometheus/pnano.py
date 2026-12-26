@@ -17,13 +17,19 @@ class NanoI2C(prometheus.Prometheus):
 
     @prometheus.Registry.register('NanoI2C', 'do')
     def digital_out(self, pin=4, value=1, **kwargs):
+        if not isinstance(pin, int):
+            pin = int(pin)
+        if not isinstance(value, int):
+            value = int(value)
         # if not pin in range(0,12):
         self.i2c.writeto(8, b'DO %d %d' % (pin, value))
 
     @prometheus.Registry.register('NanoI2C', 'di', bool)
     def digital_in(self, pin=4, **kwargs):
+        if not isinstance(pin, int):
+            pin = int(pin)
         if pin not in range(0, 12):
-            raise Exception("Invalid pin")
+            raise ValueError("Invalid pin")
         self.i2c.writeto(8, b'DI %d' % pin)
         # 0=rx, 1=tx, 4=sda, 5=scl (should not be used)
         time.sleep(0.2)

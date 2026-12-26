@@ -97,7 +97,7 @@ def load_config():
     # look for stored credentials
     if config_filename in os.listdir('/'):
         config = open('/' + config_filename, 'r').read()
-        if config.find(':') is not -1:
+        if config.find(':') != -1:
             ssid, password = config.split(':', 1)
 
     return ssid, password
@@ -143,14 +143,16 @@ def ap_mode():
 
     if not ap_if.config('essid').startswith('Prometheus'):
         essid = b'Prometheus-%s' % binascii.hexlify(ap_if.config('mac')[-3:])
-        ap_if.config(essid=essid, authmode=network.AUTH_WPA2_WPA3_PSK, password=b'forethought')
+        # esp8266 does not have WPA3
+        authmode = getattr(network, 'AUTH_WPA2_WPA3_PSK', network.AUTH_WPA_WPA2_PSK)
+        ap_if.config(essid=essid, authmode=authmode, password=b'forethought')
 
     cfg = ap_if.ifconfig()
     logging.notice('WLAN AP active - %s (IP %s)' % (ap_if.config('essid'), cfg[0]))
 
 
 def connect(network_info):
-    if network_info.find(':') is -1:
+    if network_info.find(':') == -1:
         return 'Missing : between ssid and password'
 
     if not prometheus.is_micro:

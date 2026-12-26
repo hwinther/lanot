@@ -27,7 +27,7 @@ class Dht22(prometheus.Prometheus):
 
     @prometheus.Registry.register('Dht22', 't', str)
     def temperature(self, **kwargs):
-        self.dht.temperature()
+        return self.dht.temperature()
 
     @prometheus.Registry.register('Dht22', 'h', str)
     def humidity(self, **kwargs):

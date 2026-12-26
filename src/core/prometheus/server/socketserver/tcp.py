@@ -44,11 +44,11 @@ class TcpSocketServer(socketserver.SocketServer):
             sock, addr = self.socket.accept()
         except prometheus.psocket.socket_error as exception:
             if prometheus.is_micro:
-                if exception.args[0] != 11 and exception.args[0] != 110 and exception.args[0] != 23:
+                if exception.args[0] not in prometheus.psocket.accept_errors:
                     logging.error(exception)
                     raise
             else:
-                if exception.errno != 11 and exception.errno != 110 and exception.errno != 10035:
+                if exception.errno not in prometheus.psocket.accept_errors:
                     logging.error(exception)
                     raise
 
@@ -62,57 +62,38 @@ class TcpSocketServer(socketserver.SocketServer):
             self.sockets[addr] = sock
 
         # TODO: would be more efficient by using Poll (which is the micropython way)
-        # TODO: do socket cleanup when they go away (cause an exception that isnt timeout, i suppose)
+        # note: the dicts cant be iterated further once a client has been dropped, the rest is handled in the next tick
         for addr in self.buffers.keys():
             data = None
             try:
                 data = self.sockets[addr].recv(100)
             except prometheus.psocket.socket_error as exception:
                 if prometheus.is_micro:
-                    # 104 connect reset by peer, 113 no route to host, might want to make this 100-113
-                    if exception.args[0] == 104 or exception.args[0] == 113:
-                        if prometheus.server.debug:
-                            logging.debug('disconnected')
-                        del self.buffers[addr]
-                        del self.sockets[addr]
-                        continue
-                    if exception.args[0] != 11 and exception.args[0] != 110 and exception.args[0] != 23:
+                    if not isinstance(exception, OSError):
+                        # socket_error is Exception here, this is not about the socket (e.g. MemoryError)
                         logging.error(exception)
                         raise
-                    # else:
-                    #     logging.debug(e)
+                    error = exception.args[0]
                 else:
-                    if exception.errno == 104:
-                        if prometheus.server.debug:
-                            logging.debug('disconnected')
-                        del self.buffers[addr]
-                        del self.sockets[addr]
-                        continue
-                    if exception.errno != 11 and exception.errno != 104 and exception.errno != 110 and \
-                       exception.errno != 10035 and exception.errno != 10054:
-                        logging.error(exception)
-                        raise
-                    # else:
-                    #     logging.debug(e)
+                    error = exception.errno
+                if error != 11 and error != 110 and error != 23 and error != 10035:
+                    # reset, aborted, no route to host.. which only concerns this client
+                    if prometheus.server.debug:
+                        logging.debug('disconnected (%s)' % error)
+                    self.drop_client(addr)
+                    break
 
             if data == b'':
                 if prometheus.server.debug:
                     logging.debug('disconnected (empty data)')
-                del self.buffers[addr]
-                del self.sockets[addr]
-                continue
+                self.drop_client(addr)
+                break
 
             if data is None:
                 continue
 
             logging.notice('Got data from %s' % repr(addr))
-            try:
-                data = data.decode('utf-8')
-            except UnicodeError:
-                data = None
-
-            if data is not None:
-                self.buffers[addr].parse(data)
+            self.buffers[addr].parse(data)
 
             while True:
                 command = self.buffers[addr].pop()  # type: prometheus.BufferPacket
@@ -135,15 +116,27 @@ class TcpSocketServer(socketserver.SocketServer):
                     raise Exception('Dropping to REPL')
                 elif command.packet == b'quit':
                     # TODO: this is somewhat a duplicate of quit from super
-                    self.sockets[addr].close()
-                    del self.buffers[addr]
-                    del self.sockets[addr]
+                    self.drop_client(addr)
                     break
 
                 if prometheus.server.debug:
                     logging.debug('Calling handle data')
 
-                self.handle_data(command.packet, self.sockets[addr], context=prometheus.parse_args(command.args))
+                try:
+                    args = prometheus.parse_args(command.args)
+                except UnicodeError:
+                    logging.error('invalid args: %s' % repr(command.args))
+                    continue
+                self.handle_data(command.packet, self.sockets[addr], context=args)
+
+            if addr not in self.buffers:
+                # dropped by the quit command
+                break
+
+    def drop_client(self, addr):
+        self.sockets[addr].close()
+        del self.buffers[addr]
+        del self.sockets[addr]
 
     def post_loop(self, **kwargs):
         socketserver.SocketServer.post_loop(self, **kwargs)
@@ -166,4 +159,8 @@ class TcpSocketServer(socketserver.SocketServer):
             return_value = b'%s' % str(return_value).encode('utf-8')
 
         logging.notice('Returning %s to %s' % (return_value, repr(source)))
-        source.send(b'%s%s%s' % (return_value, self.end_chars.encode('utf-8'), self.split_chars.encode('utf-8')))
+        try:
+            source.send(b'%s%s%s' % (return_value, self.end_chars.encode('utf-8'), self.split_chars.encode('utf-8')))
+        except OSError as exception:
+            # the client is gone, loop_tick will notice and clean up
+            logging.warn('could not reply: %s' % exception)

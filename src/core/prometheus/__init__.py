@@ -85,10 +85,12 @@ class Buffer(object):
             return
 
         self.packetBuffer += packetdata
-        rest = b''
         # logging.notice('for segment in split on %s len=%d' %
         #  (self.splitChars, len(self.packetBuffer.split(self.splitChars))))
-        for segment in self.packetBuffer.split(self.split_chars):
+        segments = self.packetBuffer.split(self.split_chars)
+        # the last segment has not been terminated by split_chars yet, so more of it can arrive in the next call
+        rest = segments.pop()
+        for segment in segments:
             # logging.notice('segment[%s].find %s = %s' %
             #  (repr(segment), repr(self.endChars), segment.find(self.endChars) != -1))
             if segment == b'':
@@ -98,11 +100,15 @@ class Buffer(object):
                 packet, args = segment.split(self.end_chars, 1)  # discard everything after
                 # logging.notice('appending packet')
                 self.Packets.append(BufferPacket(packet, args=args))
-            else:
-                rest += self.split_chars + segment
             gc.collect()
 
-        if len(rest) > 100:
+        if rest != b'' and rest.find(self.end_chars) == len(rest) - 1:
+            # a command without arguments is accepted without waiting for split_chars
+            self.Packets.append(BufferPacket(rest[:-1], args=b''))
+            rest = b''
+
+        # has to have room for a whole packet, tcp delivers it in pieces of 100 bytes
+        if len(rest) > 500:
             # logging.notice('pruning packetBuffer rest')
             rest = rest[0:20]
         self.packetBuffer = rest
