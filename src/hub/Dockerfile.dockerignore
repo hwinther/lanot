@@ -4,3 +4,4 @@ src/ui/node_modules
 src/ui/dist
 !src/hub
 src/hub/deploy
+!src/firmware/tools/ota_image.py

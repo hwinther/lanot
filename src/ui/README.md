@@ -186,6 +186,7 @@ What the page needs from a hub. The paths of a device are the same as on the dev
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | `GET /hub/v1/devices`                                                    | `{"devices": [{"id": "greenhouse", "name": "Greenhouse"}]}`, with more, see [the README of the hub](../hub/README.md#api) |
 | `POST /hub/v1/discovery/<id>/approve`, `forget`                          | `{}`                                                                                                                      |
+| `GET /hub/v1/firmware`                                                   | The [images for updates](../hub/README.md#in-the-api) that the hub has, and files it cannot use                           |
 | `GET /hub/v1/devices/<id>/schema/v2`                                     | As the device answers                                                                                                     |
 | `GET /hub/v1/devices/<id>/version`, `uname`, `uptime`, `sysinfo`, `auth` | `{"value": ...}`                                                                                                          |
 | `POST /hub/v1/devices/<id>/reset`                                        | `{"value": ...}`                                                                                                          |
@@ -200,3 +201,26 @@ What the page needs from a hub. The paths of a device are the same as on the dev
   any other 404, for what the device does not know. For anything else it shows the message, such as the reason of a device that
   refuses a command (status 403, code `refused`).
 - **`id`** is made of letters, digits, `-` and `_`. The address of a device is only for people to read: no request takes one.
+
+### Updating a device
+
+The page does not do this yet. The hub has all it takes, when it has [a catalogue of images](../hub/README.md#updates-from-the-hub):
+
+1. `GET /hub/v1/devices` has `firmware` for a device that there is an image for: `version`, `relation` (`newer`, `older`, `same`,
+   `different`), `signature`, and `refused` with the reason if the device will not install it.
+2. The node of the class `Ota` in the schema of the device has the methods below, at `POST /hub/v1/devices/<id>/api/<path>/<method>` with
+   the path from the schema. `start` is signed like every command with `auth`. It answers with a text: `Update started`, or why not.
+3. Then ask `mode`, `progress`, `error` and `version`, for example every second. `mode` is `connecting`, `downloading`, `verifying` and
+   `restarting`. Back at `idle` without a restart means that it failed, and `error` tells why.
+4. When the device answers after the restart, `uname` has the version that runs and `trial` whether it can still go back:
+
+| Version that runs | `trial`       | `error`                           |                                                                                                                         |
+| ----------------- | ------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| New               | `true`        |                                   | On trial. An ESP8266 confirms after a minute on the network, the others within seconds, or 10 minutes without a network |
+| New               | `false`       |                                   | Done                                                                                                                    |
+| Old               | `false`       | `... did not work and was undone` | Undone. `version` of `Ota` is the one that failed                                                                       |
+| New               | not in schema |                                   | Firmware from before there was `trial`: it runs, and nobody can tell more                                               |
+
+- **An ESP8266 stops its servers while it fetches**, for up to 5 minutes, so `device_offline` is normal then. The others answer all the time, except for the restart.
+- The list of the hub follows up to 15 seconds behind. After the restart, ask the device itself for `uname`.
+- `start` is refused for a minute after an attempt, and while an image is on trial.

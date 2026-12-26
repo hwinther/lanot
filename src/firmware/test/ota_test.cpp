@@ -3,6 +3,7 @@
 
 #include "fakes.hpp"
 #include "check.hpp"
+#include "prometheus/schema.hpp"
 #include "prometheus_ota/update_rules.hpp"
 
 namespace {
@@ -14,6 +15,7 @@ std::string g_source;
 int g_starts = 0;
 lanot_ota_start_t g_result = LANOT_OTA_STARTED;
 lanot_ota_status_t g_status = {};
+bool g_on_trial = false;
 
 }  // namespace
 
@@ -28,6 +30,7 @@ lanot_ota_start_t lanot_ota_start(void) {
   return g_result;
 }
 void lanot_ota_get_status(lanot_ota_status_t* status) { *status = g_status; }
+bool lanot_ota_on_trial(void) { return g_on_trial; }
 
 namespace {
 
@@ -215,6 +218,15 @@ void test_commands() {
   strcpy(g_status.version, "v2");
   strcpy(g_status.error, "wrong checksum");
   CHECK_STR(run("om\r\nop\r\noe\r\nov\r\n"), "downloading\r\n42\r\nwrong checksum\r\nv2\r\n");
+
+  // The answers are what `bool` is everywhere else, and nobody has to sign the question
+  CHECK_STR(send_datagram(dispatcher, parser, "ot\r\n"), "False\r\n");
+  g_on_trial = true;
+  CHECK_STR(send_datagram(dispatcher, parser, "ot\r\n"), "True\r\n");
+  StringSink schema;
+  write_extended_schema(dispatcher, schema);
+  CHECK(schema.text.find(R"("url": "api/ota/trial", "command": "ot", "replies": true, "kind": "read", "type": "bool")") !=
+        std::string::npos);
 }
 
 }  // namespace

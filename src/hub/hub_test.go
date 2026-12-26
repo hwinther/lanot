@@ -52,7 +52,7 @@ func start(t *testing.T, cfg config, address string) http.Handler {
 	if err := os.WriteFile(filepath.Join(cfg.UI, "index.html"), []byte("the page"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	handler, closeFiles, err := newHub(cfg, newDeviceClient(), staticDevices{{ID: "a", Name: "Device A", Address: address, Source: "config"}}, nil)
+	handler, closeFiles, err := newHub(cfg, newDeviceClient(), staticDevices{{ID: "a", Name: "Device A", Address: address, Source: "config"}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestList(t *testing.T) {
 }
 
 func TestListWithoutDevices(t *testing.T) {
-	h, closeFiles, err := newHub(config{UI: t.TempDir()}, newDeviceClient(), staticDevices(nil), nil)
+	h, closeFiles, err := newHub(config{UI: t.TempDir()}, newDeviceClient(), staticDevices(nil), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
