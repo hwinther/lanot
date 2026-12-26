@@ -115,6 +115,12 @@ func run(cfg config) error {
 		defer fetches.Close()
 		go func() { failed <- fetches.ListenAndServe() }()
 		log.Printf("firmware: images for devices on %s, without a login", cfg.Firmware.Listen)
+		if images.releases != nil {
+			var checks sync.WaitGroup
+			checks.Go(func() { images.releases.run(ctx) })
+			defer checks.Wait()
+			defer stop()
+		}
 	}
 
 	log.Printf("lanot-hub %s: %d devices, on %s", version, len(cfg.Devices), cfg.Listen)
