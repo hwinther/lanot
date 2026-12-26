@@ -8,6 +8,7 @@ and ESP32-S31, which most of this page is about; over plain HTTP with a signatur
 |---|---|
 | `lanot/lanot_ota.h` | The interface, plain C |
 | `src/ota_commands.c` | The commands below |
+| `src/update_source.*`, `src/source_store.cpp` | The address: the one stored on the device, or else the one in the image. The second file has NVS |
 | `src/update_rules.*` | Which URL can be a source, and which image may be installed |
 | `board.hpp` | The record in each image that says which board it is for |
 | `src/image_trailer.*` | Checksum and signature, see [FORMAT.md](FORMAT.md) |
@@ -35,6 +36,38 @@ running image was built with. With more than one board per chip, use both, and o
 name has no board, so give it one when you publish it. [The hub](../../../hub/README.md#updates-from-the-hub) can be that
 server; its addresses are `https://hub.example/firmware/nodetest/{target}/{board}.ota.bin`.
 
+### The address on the device
+
+An image that everyone can download must not have the address of your server in it. So the address can be stored on the device, where it
+goes before the one in the configuration and stays through updates and `forget`:
+
+| On the serial console | |
+|---|---|
+| `ou url=https://hub.example/firmware/nodetest/{target}/{board}.ota.bin` | Stores it. It counts at once. Answers `ok` or what is wrong with it |
+| `ou url=none` | Removes it. The one in the image is used again, if there is one |
+| `ou` | `stored on the device`, `in the image` or `none` |
+
+- **Other ways to set it:** on the [setup network](../prometheus_net/README.md), the page has the field "Url" with the button
+  "Source" on the card of `Ota`, under "Device functions". On any other network it takes a
+  [signature](../../../../docs/command-authentication.md):
+
+  ```sh
+  python3 src/firmware/tools/send_command.py --key-file <file> <address> ou 'url=https://hub.example/firmware/nodetest/{target}/{board}.ota.bin'
+  ```
+
+  A device without a key refuses that, also with `allow_unsigned = true`. The rules are those of `url` above. Over UDP and TCP an address with `&` does not fit, since arguments are not decoded there.
+- **The device never tells the address over the network**, signed or not. It is not in `/schema/v2`, and `oe` does not have it. The
+  serial console shows it at the start and when it changes. Whoever listens to the network sees it when it is set there, and each
+  time an update is fetched over plain HTTP.
+- Whoever has the key of an ESP32 **without a public key in its image** can point it to a server of their own and so install any firmware.
+  The same goes for someone who reads the password of the setup network from the display. With a
+  [public key](#signing) in the image, as always on ESP8266, the address only decides where a signed image is fetched from.
+- Not while an update runs. With NVS erased the address is gone too; on the ESP32 chips that includes writing the merged file over USB.
+
+One setting, and not a way to change any option: `url` is the only one that has to be private and different from the others in an image for
+everybody. An override of any option would need room for its text, of which an ESP8266 has 11 bytes left, and could turn on `allow_unsigned`
+or move a pin.
+
 | Method | Key | Answer |
 |---|---|---|
 | `start` | `os`, or the command `ota` | `Update started`, or why not |
@@ -42,12 +75,14 @@ server; its addresses are `https://hub.example/firmware/nodetest/{target}/{board
 | `progress` | `op` | Percent of the download |
 | `error` | `oe` | Why the last update was not installed or not kept, or `none` |
 | `version` | `ov` | The version the source offered last |
+| `has_source` | `oh` | `True` if there is an address, stored or in the image. `False`: an update cannot start. Open to everyone, and never the address |
+| `source` | `ou` | See [above](#the-address-on-the-device). Signed, or on the setup network or the console |
 | `trial` | `ot` | `True` while the running image is [on trial](#keeping-a-new-image), `False` when it is confirmed or came over USB |
 
-- No command takes a URL. Only the configuration decides where an image comes from. A redirect by that server is
+- Starting an update takes no URL. The image comes from the stored address, or the one in the configuration. A redirect by that server is
   followed, but only to another `https://` address.
 - Starting an update needs a [signature](../../../../docs/command-authentication.md) with the key of the device, or the serial
-  console. Whoever has the key gets the image that you published, and no more than one attempt per minute.
+  console. No more than one attempt per minute.
 - The image has to be for this chip and this device (`lanot-nodetest`), and different from the running one. An older
   version is installed like any other: that is how to undo a bad release.
 - It also has to be for the same board profile, or `oe` says `the image is for another board: <its board>, not <this

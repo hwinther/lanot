@@ -5,13 +5,34 @@
 #include "check.hpp"
 #include "prometheus/schema.hpp"
 #include "prometheus_ota/update_rules.hpp"
+#include "prometheus_ota/update_source.hpp"
 
 namespace {
 
 using namespace prometheus;
 using namespace prometheus::ota;
 
-std::string g_source;
+class FakeSourceStore : public SourceStore {
+ public:
+  void load(char (&out)[kMaxSourceUrl]) override {
+    memset(out, 'x', sizeof out);  // whatever is behind the text must not matter
+    strcpy(out, url.c_str());
+  }
+  bool save(const char* text) override {
+    if (!works) return false;
+    url = text;
+    ++writes;
+    return true;
+  }
+  std::string url;
+  bool works = true;
+  int writes = 0;
+};
+
+constexpr SourceRules kRules = {Scheme::kHttps, "esp32", "nodemcu-32s"};
+constexpr SourceRules kHttpRules = {Scheme::kHttp, "esp8266", "lanot-pcb-rev-c"};
+FakeSourceStore g_store;
+UpdateSource g_source(kRules);
 int g_starts = 0;
 lanot_ota_start_t g_result = LANOT_OTA_STARTED;
 lanot_ota_status_t g_status = {};
@@ -20,11 +41,12 @@ bool g_on_trial = false;
 }  // namespace
 
 lanot_err_t lanot_ota_set_source(const char* url) {
-  char out[kMaxSourceUrl];
-  if (!make_source_url(url, "esp32", "nodemcu-32s", out)) return LANOT_ERR_INVALID_ARG;
-  g_source = out;
-  return LANOT_OK;
+  static std::string kept;  // on a device the configuration stays, here it is gone after probe
+  kept = url;
+  return g_source.set_built_in(kept.c_str());
 }
+const char* lanot_ota_change_source(const char* url) { return g_source.change(url); }
+const char* lanot_ota_describe_source(void) { return g_source.describe(); }
 lanot_ota_start_t lanot_ota_start(void) {
   ++g_starts;
   return g_result;
@@ -89,6 +111,77 @@ void test_http_source() {
   }
   CHECK(split_http_url(("http://" + std::string(63, 'a') + "/").c_str(), url));
   CHECK(!split_http_url(("http://" + std::string(64, 'a') + "/").c_str(), url));
+}
+
+void test_stored_source() {
+  FakeSourceStore store;
+  {
+    UpdateSource source(kHttpRules);
+    CHECK_STR(source.describe(), "none");  // what `has_source` looks for
+    CHECK(source.change("http://hub.example/a") != nullptr);  // not without begin()
+    CHECK(source.begin(store));
+    CHECK_STR(source.url(), "");
+    CHECK_STR(source.describe(), "none");
+    CHECK(source.change("http://hub.example:8081/firmware/nodetest/{target}/{board}.ota.bin") == nullptr);
+    CHECK_STR(source.url(), "http://hub.example:8081/firmware/nodetest/esp8266/lanot-pcb-rev-c.ota.bin");
+    CHECK_STR(source.describe(), "stored on the device");
+    // As it was given, so that it is still right when the name of the board is another one
+    CHECK_STR(store.url, "http://hub.example:8081/firmware/nodetest/{target}/{board}.ota.bin");
+    CHECK_EQ(store.writes, 1);
+
+    const std::string before = source.url();
+    const std::string host = "http://" + std::string(64, 'a') + "/";
+    const std::string longest = "http://h/" + std::string(kMaxSourceUrl - 10, 'a');
+    for (const std::string& bad : {std::string("https://hub.example/a"), std::string("hub.example"), std::string("http://"),
+                                   std::string("http://a:b@hub.example/"), std::string("http://hub.example/a b"),
+                                   std::string("http://hub.example:0/"), std::string("http://{board}/"), host,
+                                   longest + "a", longest + std::string(300, 'a'), std::string(" "), std::string("None ")}) {
+      CHECK(source.change(bad.c_str()) != nullptr);
+      CHECK_STR(source.url(), before);
+      CHECK(source.stored());
+    }
+    CHECK_EQ(store.writes, 1);
+    store.works = false;
+    CHECK_STR(source.change("http://192.0.2.1/x"), "Cannot store the address");
+    CHECK_STR(source.change("none"), "Cannot store the address");
+    CHECK_STR(source.url(), before);
+    store.works = true;
+    CHECK(source.change(longest.c_str()) == nullptr);
+    CHECK_STR(source.url(), longest);
+  }
+  // The next start, with an address in the image too. The order of the two calls does not matter
+  store.url = "http://192.0.2.1/{board}";
+  for (const bool stored_first : {false, true}) {
+    UpdateSource source(kHttpRules);
+    if (stored_first) CHECK(source.begin(store));
+    CHECK_EQ(source.set_built_in("ftp://192.0.2.9/image"), LANOT_ERR_INVALID_ARG);
+    CHECK_EQ(source.set_built_in("http://192.0.2.9/{target}"), LANOT_OK);
+    CHECK_EQ(source.set_built_in("http://192.0.2.8/"), LANOT_ERR_INVALID_STATE);
+    CHECK_STR(source.url(), stored_first ? "http://192.0.2.1/lanot-pcb-rev-c" : "http://192.0.2.9/esp8266");
+    if (!stored_first) {
+      CHECK_STR(source.describe(), "in the image");
+      CHECK(source.begin(store));
+    }
+    CHECK_STR(source.url(), "http://192.0.2.1/lanot-pcb-rev-c");
+  }
+  // Removed: back to the one in the image
+  for (const char* nothing : {"", "none", "None"}) {
+    store.url = "http://192.0.2.1/";
+    UpdateSource source(kHttpRules);
+    CHECK_EQ(source.set_built_in("http://192.0.2.9/{target}"), LANOT_OK);
+    CHECK(source.begin(store));
+    CHECK(source.change(nothing) == nullptr);
+    CHECK_STR(store.url, "");
+    CHECK_STR(source.url(), "http://192.0.2.9/esp8266");
+    CHECK_STR(source.describe(), "in the image");
+  }
+  // From a firmware with other rules. It stays, for the case that this image is undone
+  store.url = "https://192.0.2.1/";
+  UpdateSource source(kHttpRules);
+  CHECK_EQ(source.set_built_in("http://192.0.2.9/"), LANOT_OK);
+  CHECK(!source.begin(store));
+  CHECK_STR(source.url(), "http://192.0.2.9/");
+  CHECK_STR(store.url, "https://192.0.2.1/");
 }
 
 const char* reject(const char* running, const char* offered, const char* project = "p", const char* board = "b") {
@@ -183,8 +276,18 @@ void test_commands() {
   Node root("Test");
   CHECK_EQ(start_module(root, "Ota", "bad", "prefix = x\nurl = http://example.com/a"), LANOT_ERR_INVALID_ARG);
   CHECK(root.first_child() == nullptr);
+  {
+    Node other("Test");  // an image without an address, as a release has
+    CHECK_EQ(start_module(other, "Ota", "ota", "prefix = o"), LANOT_OK);
+    static Dispatcher without(other, platform);
+    FrameParser parser;
+    CHECK_STR(send_datagram(without, parser, "oh\r\n"), "False\r\n");
+    StringSink schema;
+    write_extended_schema(without, schema);
+    CHECK(schema.text.find("has_source") != std::string::npos);
+  }
   CHECK_EQ(start_module(root, "Ota", "ota", "prefix = o\nurl = https://example.com/{target}"), LANOT_OK);
-  CHECK_STR(g_source, "https://example.com/esp32");
+  CHECK_STR(g_source.url(), "https://example.com/esp32");
   static Dispatcher dispatcher(root, platform);
   FrameParser parser;
   const auto run = [&](const std::string& datagram) { 
@@ -195,6 +298,7 @@ void test_commands() {
     CHECK_STR(send_datagram(dispatcher, parser, command), "Refused: the device cannot read its key\r\n");
   }
   CHECK_STR(send_datagram(dispatcher, parser, "om\r\nop\r\noe\r\nov\r\n"), "idle\r\n0\r\nnone\r\nNone\r\n");
+  CHECK_STR(send_datagram(dispatcher, parser, "oh\r\n"), "True\r\n");  // open, also without a key
 
   CHECK_STR(run("ota\r\n"), "Update started\r\n");
   CHECK_STR(run("os\r\n"), "Update started\r\n");
@@ -204,7 +308,30 @@ void test_commands() {
   CHECK_STR(run("os\rurl=https://192.0.2.1/evil\n"), "Update started\r\n");
   CHECK_STR(run("ota https://192.0.2.1/evil\r\n"), "");
   CHECK_EQ(g_starts, 4);
-  CHECK_STR(g_source, "https://example.com/esp32");
+  CHECK_STR(g_source.url(), "https://example.com/esp32");
+
+  // Where it comes from. The address never leaves the device, not even for someone who may change it
+  CHECK(g_source.begin(g_store));
+  const std::string address = "https://hub.example/{target}/{board}.bin?a=b";
+  CHECK_STR(run("ou\r\n"), "in the image\r\n");
+  CHECK_STR(run("ou\rurl=" + address + "\n"), "ok\r\n");
+  CHECK_STR(g_store.url, address);
+  CHECK_STR(run("ou\r\n"), "stored on the device\r\n");
+  CHECK_STR(run("ou\rurl=http://hub.example/a\n"), "Not an https:// address that can be used here\r\n");
+  for (const Origin origin : {Origin::kNetwork, Origin::kSetup, Origin::kConsole}) {
+    StringSink schema;
+    write_extended_schema(dispatcher, schema);
+    CHECK(schema.text.find("hub.example") == std::string::npos);
+    for (const char* command : {"ou\r\n", "om\r\n", "oe\r\n", "ov\r\n", "ot\r\n", "oh\r\n", "cap\r\n", "uname\r\n", "ota\r\n"}) {
+      CHECK(send_datagram(dispatcher, parser, command, origin).find("hub.example") == std::string::npos);
+    }
+  }
+  CHECK_STR(send_datagram(dispatcher, parser, "ou\r\n"), "Refused: the device cannot read its key\r\n");
+  CHECK_STR(send_datagram(dispatcher, parser, "ou\rurl=https://192.0.2.1/evil\n"), "Refused: the device cannot read its key\r\n");
+  CHECK_STR(send_datagram(dispatcher, parser, "ou\rurl\n", Origin::kSetup), "ok\r\n");  // a flag is an empty address
+  CHECK_STR(g_store.url, "");
+  CHECK_STR(g_source.url(), "https://example.com/esp32");
+
   for (const lanot_ota_start_t result : {LANOT_OTA_NO_SOURCE, LANOT_OTA_BUSY, LANOT_OTA_ON_TRIAL, LANOT_OTA_TOO_SOON,
                                          LANOT_OTA_FAILED, LANOT_OTA_NO_KEY}) {
     g_result = result;
@@ -234,6 +361,7 @@ void test_commands() {
 int main() {
   test_source();
   test_http_source();
+  test_stored_source();
   test_releases();
   test_boards();
   test_rules();

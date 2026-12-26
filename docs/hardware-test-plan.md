@@ -435,7 +435,7 @@ with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery),
 ### 5.5 Updating a device through the hub
 
 Do 6.6 (ESP8266) or part 7 (ESP32) first: they test the update itself, and this only where it comes from. The hub needs a
-[catalogue](../src/hub/README.md#updates-from-the-hub), and the image on the device a `url` that points to it, as in
+[catalogue](../src/hub/README.md#updates-from-the-hub), and the device the [address of it](../src/firmware/components/prometheus_ota/README.md#the-address-on-the-device), as in
 [`src/hub/deploy/README.md`](../src/hub/deploy/README.md#firmware-images). Start the first one with
 the serial console or with `src/firmware/tools/send_command.py`, and then [one from the page](#from-the-page). Do not commit the address.
 
@@ -629,14 +629,20 @@ their versions are in order (`git describe --tags --match 'v[0-9]*' --exclude '*
 
 | Image | What is in it |
 |---|---|
-| A | The code as it is, with the key and with `url` set to `http://<computer>:8000/fw.ota.bin` |
+| A | The code as it is, with the key. After flashing: `ou url=http://<computer>:8000/fw.ota.bin` on the console |
 | B | The same, one commit later |
 | Other | B for a board that the device does not have: `-DLANOT_BOARD=lanot-pcb-rev-c`, or `nodemcu-esp12e` if it has that one |
 | C | `abort();` right after `prometheus::ota::start_trial();` in `src/firmware/esp8266/main/app_main.cpp` |
 | D | Without the abort, but with `return;` as the first line of `start_network()` in the same file, so it never gets a network |
 
 Serve the folder with `python3 -m http.server 8000`, which cannot send a part of a file, and once with a server that can, nginx
-for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, or C and D, to the repository.
+for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit C and D to the repository.
+
+- [ ] **The stored address:** `ou` says `none` on a new device, and `oh` `False`. Afterwards `oh` says `True`. After `ou url=...` it says `stored on the device`, and the console shows the
+      address with the names filled in. The same after `reset`, after an update and after `forget`. `ou url=https://192.0.2.1/x` is
+      refused, and the old one stays.
+- [ ] Over the network, on a device without a key: `/api/ota/source?url=http://192.0.2.1/x` answers 403. On the setup network, the page
+      stores one with "Source".
 
 - [ ] **Without a key**, with the image from CI: the log says `updates over the network are off: this image has no public
       key`, `ota` answers `Updates are off, this image has no public key`, and `oe` says so too.
@@ -652,7 +658,7 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
       nodemcu-esp12e`, or the other way round, and `ov` the version of B.
 - [ ] After that: `stats` shows the same tasks and about the same free memory as before `ota`, `lanot_server` still runs, and
       the servers answered all the time. The log has no line about stopping the servers.
-- [ ] A with `url = http://<computer>:8000/lanot-nodetest-{target}-{board}.ota.bin`: the log of the web server shows a
+- [ ] `ou url=http://<computer>:8000/lanot-nodetest-{target}-{board}.ota.bin`: the log of the web server shows a
       request with `esp8266` and the name of the board in it.
 
 **The update to B.** On the serial console:
@@ -666,8 +672,12 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
 | After the restart, on trial | | | |
 | Two minutes later, confirmed | | | |
 
-- [ ] The loop in 1.5 runs in another terminal while `om` says `connecting`. This is the tightest place: about 5,000 free is
-      expected, and less while a request is answered. Lowest: ______ Under 3 kB, try again without `[LocalEvents events]`: ______
+- [ ] **The memory at the signature check, the measurement that decides.** All devices and the display connected, the loop in 1.5 in another
+      terminal, then `ota`. The tightest moment is the first check, while `om` says `connecting` or just after. Expected: about 4,900 bytes
+      free without requests, and about 100 if the largest dip seen so far comes at that moment. The lowest that
+      the log line `update: ... lowest ...` has: ______ bytes. **The limit is 3,000.** Under it, the next step is to **stop the display
+      task during an update**, which gives about 3,200 back. `[LocalEvents events]` stays in the configuration. To see
+      what that would give, once without `[LocalEvents events]`: ______
 - [ ] The display goes on showing values during the download, and is right after a failed update too.
 - [ ] The log line `update: ... bytes of stack never used`: ______ and lowest memory: ______ **Under 500 bytes of stack or 3 kB of
       memory is too little.**
@@ -703,9 +713,8 @@ for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit the address, o
 
 ## Part 7: updates over the network on the ESP32 chips
 
-Needs a web server with HTTPS and a publicly issued certificate, and `url` under
-`[Ota ota]` in `src/firmware/devices/nodetest/nodetest.conf` pointing at it, so
-the image has to be built rather than downloaded from CI. `ota.bin` below is
+Needs a web server with HTTPS and a publicly issued certificate. Tell the device
+with `ou url=<address>` on its console. `ota.bin` below is
 `build/esp32/lanot-nodetest-esp32.ota.bin` from a second build with another
 version. See `src/firmware/components/prometheus_ota/README.md`.
 

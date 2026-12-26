@@ -25,6 +25,8 @@ lanot_err_t lanot_ota_set_source(const char* url) {
   char out[prometheus::ota::kMaxSourceUrl];
   return prometheus::ota::make_source_url(url, "esp32s31", "esp32-s31-coreboard", out) ? LANOT_OK : LANOT_ERR_INVALID_ARG;
 }
+const char* lanot_ota_change_source(const char*) { return "Cannot store the address"; }
+const char* lanot_ota_describe_source(void) { return "none"; }
 lanot_ota_start_t lanot_ota_start(void) { return LANOT_OTA_NO_SOURCE; }
 void lanot_ota_get_status(lanot_ota_status_t* status) { *status = {}; }
 bool lanot_ota_on_trial(void) { return false; }

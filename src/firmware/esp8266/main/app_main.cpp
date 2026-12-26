@@ -29,6 +29,7 @@
 #include "prometheus_ota/board.hpp"
 #include "prometheus_ota/confirm.hpp"
 #include "prometheus_ota/update_esp8266.hpp"
+#include "prometheus_ota/update_source.hpp"
 #include "sdkconfig.h"
 
 // Built into the image by CMakeLists.txt, zero terminated.
@@ -205,6 +206,7 @@ extern "C" void app_main(void) {
   start_core(device);
   prometheus::start_auth(device.dispatcher, device.config);
   prometheus::start_name(device.dispatcher, [](const char* name) { (void)lanot_net_set_own_name(name); });
+  prometheus::ota::start_source();
 
   // Before the network, so that it can be used when the network does not start.
   prometheus::ConsoleHooks hooks;

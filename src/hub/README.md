@@ -369,8 +369,7 @@ not used. A repository that was renamed has to be changed in the configuration.
 
 `release.yml` attaches the MicroPython images and nothing of the C/C++ firmware. The images that `firmware-build.yml` makes
 are artifacts of the workflow, not signed, and only those of the battery nodes are `.ota.bin` files. For the hub, a release
-`v<version>` needs one signed `.ota.bin` for each device, chip and board. Three things are in the way, and none of them can
-be solved without a decision:
+`v<version>` needs one signed `.ota.bin` for each device, chip and board. Two things are in the way:
 
 1. **The signature.** The owner has the key, and CI does not. The files can be signed on the owner's machine, or CI can be
    given a key, and then whoever controls the repository can sign.
@@ -383,10 +382,9 @@ be solved without a decision:
    ```
 
    `release.yml` publishes at once when the tag is pushed. It would have to leave the release as a draft.
-3. **What is in the image.** The configuration of `nodetest` is built in, `url` and all. The one in the repository has no
-   `url`, so a device that installs an image from it **cannot be updated over the network again**. One with the `url` of your
-   hub in it shows that address to everyone. An ESP8266 image also needs the public key when it is built. The battery nodes
-   have solved the first part, with a configuration stored on the device. `nodetest` would need the same.
+
+What was the third is solved: the address of your hub is no longer a part of the image, but
+[stored on each device](../firmware/components/prometheus_ota/README.md#the-address-on-the-device).
 
 Until then, use `-add-firmware`.
 
@@ -432,8 +430,8 @@ like any other. [The page](../ui/README.md#updating-from-the-page) has a button 
 
 ### What this does and does not protect
 
-- **No request makes a device fetch from somewhere else.** `start` has no address in it. A device uses `url` in its own
-  configuration.
+- **No request makes a device fetch from somewhere else.** `start` has no address in it. A device uses the one that is
+  stored on it or built in. Changing that (`ou`) takes a signature with the key of the device, which the hub does not have.
 - **ESP8266** always checks the signature and takes only newer versions. A hub that someone has broken into can withhold
   updates or offer a signed version between the running and the newest one, and nothing else.
 - **ESP32, ESP32-C6 and ESP32-S31** check signatures only when the firmware they run has a [public

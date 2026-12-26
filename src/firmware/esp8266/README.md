@@ -121,7 +121,7 @@ on GPIO, in `bit_bang.hpp`. "Interrupts off" includes those of the WiFi hardware
 
 | | Bytes |
 |---|---|
-| Static data memory | 26,080, or 26,104 with a public key. 68 of it is for the name of the device. It was 25,060 without drivers, updates and signed commands |
+| Static data memory | 26,068, or 26,100 with a public key. 68 of it is for the name of the device. It was 25,060 without drivers, updates and signed commands |
 | Heap for the devices | 1,460 with all of them connected, 1 kB of it for the picture of the SSD1306 |
 | Stack of the task `events` | 3,072, and about 100 for the task |
 | **Expected free** | **about 16,300** with everything connected, of 22,040 before, and **11,400** at the lowest, of 17,212 |
@@ -132,7 +132,7 @@ top is [below](#memory-during-an-update).
 
 Drivers run on the task that asks: `lanot_server` for the network, `console`, and `events` for the display. On the emulated CPU
 the deepest command of the drivers takes 2,500 bytes over HTTP, 260 more than the deepest without them, and 1,656 on the
-console, 184 more. Checking a signature takes 2,496 in all, also when it is for a new name, without what NVS needs when the counter or the name is saved. The updates of the display take 1,952. The Hal, the sockets, the console and interrupts come on top. So
+console, 184 more. Checking a signature takes 2,496 in all, also when it is for a new name or another address for updates, without what NVS needs when the counter or the name is saved. The updates of the display take 1,952. The Hal, the sockets, the console and interrupts come on top. So
 about 2,100 of 6,144 should stay unused in `lanot_server`, 1,200 of 4,096 in `console`, and 800 of 3,072 in `events`.
 
 ## Updates over the network
@@ -171,10 +171,11 @@ src/firmware/tools/ota_image.py attach $image.bin to-sign signature .
 src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
 ```
 
-1. Set `url` under `[Ota ota]` in `../devices/nodetest/nodetest.esp8266.conf` to where the signed files will be, on any web
-   server that serves plain HTTP, such as [the hub](../../hub/README.md#updates-from-the-hub). One that answers requests for a part of a file saves reading it twice. The device puts its
+1. Tell each device where the signed files will be, with `ou url=<address>` on its console after step 2, or in
+   [another way](../components/prometheus_ota/README.md#the-address-on-the-device). It is stored on the device. `url` under `[Ota ota]` in
+   `../devices/nodetest/nodetest.esp8266.conf` does the same for all devices with your own build. It can be any web server that serves plain HTTP, such as [the hub](../../hub/README.md#updates-from-the-hub). One that answers requests for a part of a file saves reading it twice. The device puts its
    own board in the place of `{board}`, so this is right for all of them:
-   `url = http://<server>/lanot-nodetest-{target}-{board}.ota.bin`. A NodeMCU in the carrier board then asks for
+   `ou url=http://<server>/lanot-nodetest-{target}-{board}.ota.bin`. A NodeMCU in the carrier board then asks for
    `lanot-nodetest-esp8266-lanot-pcb-rev-c.ota.bin`. With the names filled in it can have 191 characters.
 2. Build, and flash `nodetest-esp8266-<board>.bin` over USB once. A device without a key cannot get one over the network.
 3. For an update: commit, build, sign, put each `.ota.bin` at its address, and send `ota` to the device.
@@ -226,7 +227,8 @@ Whoever can change what the device receives, or pretend to be the server or the 
 | Attempt | Result |
 |---|---|
 | Send an image that is not signed, is changed, or is signed with another key | Refused before anything is written. If only the second transfer is changed, it is written but never bootable |
-| Switch the check off, by command or from the server | Not possible. It is decided when the image is built, and no command takes a URL |
+| Switch the check off, by command or from the server | Not possible. It is decided when the image is built |
+| Point the device to another server | Not without its key, also when `allow_unsigned` is on, or the setup network. The check of the image is the same then |
 | Send an old signed image, with a known hole | Refused, because the version is part of what is signed |
 | Hold updates back, or offer a signed version that is newer than the running one but not the newest | **Not prevented.** The device does not know what the newest is. `version` tells what it runs |
 | Send a signed image for another chip, another device or another board profile | Refused by the names, which are part of what is signed, before anything is written |
@@ -251,8 +253,8 @@ option [for now](https://github.com/hwinther/lanot/issues/85).
 
 | | |
 |---|---|
-| Flash, for updates | 8,144 bytes without a key, 23,952 with one |
-| App image with the drivers and the web UI | 594,016 without a key, 609,952 with one, 62% of a slot. Signed commands take 6,816 of it |
+| Flash, for updates | 10,160 bytes without a key, 25,968 with one, 2,016 of it for the address on the device |
+| App image with the drivers and the web UI | 602,464 without a key, 618,448 with one, 63% of a slot. Signed commands take 6,816 of it |
 | Static memory | About 400 bytes |
 | Stack of a whole update | 3,460 bytes, on the emulated CPU; the task has 5,120 |
 | Heap | About 4,640 bytes for a signature check, it differs a little per key and 1,552 for the update, plus the stack and one connection |
@@ -275,7 +277,9 @@ while it is open:
 
 So an update fits together with the drivers. The first check is the tight place: if a client causes the largest dip seen so
 far, 4.8 kB, at that moment, only about 100 bytes are left. If memory runs out there, nothing has been written, and the check
-fails; but other tasks could run out too. Without `LocalEvents` there would be 3.2 kB more.
+fails; but other tasks could run out too. Without `LocalEvents` there would be 3.2 kB more. Part 6.6 of
+the [hardware test plan](../../../docs/hardware-test-plan.md) measures it. If less than 3,000 bytes are left, the next step is to stop
+the display task during an update, not to leave `LocalEvents` out.
 
 `LocalEvents` keeps running during an update, and the display shows sensor values, not progress. It takes no more memory
 then, and writing to flash and drawing wait for each other. Its stack stays taken.

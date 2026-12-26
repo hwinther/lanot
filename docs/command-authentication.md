@@ -20,6 +20,7 @@ The property is `auth` in the table of each command (`lanot_auth_t` in
 |---|---|---|---|---|
 | `signed` | signed | signed | yes | `reset`, `die`, `ota`, `os` (start an update) |
 | `signed_or_setup` | signed | yes | yes | `connect`, `wc`, `wf` (forget), `wa` (scan, which takes the radio off its channel), and `name` with a name: without one it only reads, which is open |
+| `signed_or_setup`, the strict kind | signed, **also with `allow_unsigned`** | yes | yes | `ou` (where updates come from). Without a key it is refused over the network |
 | `signed_args` | reads without its arguments, signed with them | the same | yes | `dsv` (reads the DS1307, or sets its clock) |
 | `local` | no | yes, with limits | yes | `key` |
 | none, or `open` | yes | yes | yes | everything else |
@@ -34,6 +35,10 @@ module of its own with `LANOT_SIGNED` in its table.
 
 [`name`](../src/firmware/README.md#a-name-for-each-device) gives the device another name. It is signed because the owner knows the
 device by it: someone who can swap the names of two devices can make the owner switch the wrong one.
+
+[`ou`](../src/firmware/components/prometheus_ota/README.md#the-address-on-the-device) is the only command that takes an address for updates. On an ESP32
+whose image has no public key, whoever chooses the address chooses the firmware, so `allow_unsigned` never opens it. No answer has the
+address in it.
 
 `rescan` is open too: it finds out again what is connected, and forgets nothing.
 
@@ -74,7 +79,7 @@ The device refuses these commands over the network and says so on the console wh
 network are enough to get it on a network and give it a key, so nobody is locked out.
 
 `allow_unsigned = true` at the top of the device configuration opens them to everyone for as long as there is no key, as it was
-before. The console warns about it at every start, and `auth` answers `unsigned`. Once a key is set, the option does nothing. It is
+before, except `ou`. The console warns about it at every start, and `auth` answers `unsigned`. Once a key is set, the option does nothing. It is
 on in the nodetest configurations [for now](https://github.com/hwinther/lanot/issues/85); without the option the firmware refuses.
 
 ## Sending a signed command
@@ -107,7 +112,7 @@ lanot1 a0b1c2d3e4f5 128 key
 ```
 
 That is the scheme, the ID of the device (its MAC address), the last number that was used, and `key`, `nokey`, `unsigned`
-(no key, and `allow_unsigned`: everything is open) or `error` (the storage cannot be read; everything is refused).
+(no key, and `allow_unsigned`: everything but `ou` is open) or `error` (the storage cannot be read; everything is refused).
 
 A signed command has two more arguments:
 

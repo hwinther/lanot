@@ -449,7 +449,6 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 - Whether WiFi credentials should move from the address of a GET to the body of
   a POST. It keeps them out of logs, and other web sites could then be refused;
   it does not encrypt them.
-- Where devices fetch updates from: `url` in `nodetest.conf` is not set yet.
 - When to start signing releases, and with which key. ESP8266 has no updates over the network before that.
 - Pin map for the first breadboard setup (needed in phase 6).
 - Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules

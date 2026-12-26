@@ -187,14 +187,14 @@ with the web UI for the image size:
 Signed commands came after this table. They take 136 bytes more static memory and 6,816 bytes more of the image.
 Counting disconnects and room for 16 more commands took another 260 bytes, and about 90 of the heap (computed).
 
-The limits were set for what `nodetest.esp8266.conf` needs with everything on, and the module `Ota`: 17 sections, 50 commands,
+The limits were set for what `nodetest.esp8266.conf` needs with everything on, and the module `Ota`: 17 sections, 52 commands,
 18 modules and 826 bytes of configuration, 201 of them for the longest address of updates. A public key changes none of
 these. `esp8266_limits_test` checks that it fits. The cost is in static memory:
 
 | Limit | Before | Now | Bytes |
 |---|---|---|---|
 | `LANOT_MAX_KEY`, new. The longest key is 3 characters | 16 | 8 | -384 |
-| `LANOT_MAX_CONFIG_TEXT`. The comments are left out of the image | 1,024 | 896 | -128 |
+| `LANOT_MAX_CONFIG_TEXT`. The comments are left out of the image | 1,024 | 896, later 864 | -128 |
 | `LANOT_MAX_CONFIG_OPTIONS` | 64 | 48 | -64 |
 | `LANOT_MAX_NODES`, `LANOT_MAX_MODULES`, with the check for pins used twice | 16, 16 | 18, 20 | about +250 |
 | `LANOT_MAX_COMMANDS`, `LANOT_MAX_REPLY` | 48, 1,088 | 64, 1,088 | +256, 16 for each command |

@@ -51,13 +51,17 @@ run golden_drivers '"test/golden/drivers.txt"' test/golden_drivers_test.cpp
 for tree in localtest nodetest quirks values; do
   run "golden_$tree" "\"$tree\", \"test/golden/$tree.txt\"" test/golden_test.cpp
 done
-run stack '' test/lx106/stack_test.cpp test/lx106/stack_switch.S components/prometheus_local_events/src/local_events.cpp
+# With the size that the firmware has, see components/prometheus_ota/CMakeLists.txt
+ota=components/prometheus_ota
+for list in cflags cxxflags; do declare -n flags_of="$list"; flags_of+=(-DLANOT_OTA_MAX_URL=192 "-I$ota/include"); done
+run stack '' test/lx106/stack_test.cpp test/lx106/stack_switch.S components/prometheus_local_events/src/local_events.cpp \
+  $ota/src/{ota_commands.c,update_rules.cpp,update_source.cpp}
+run update_source '' test/ota_test.cpp $ota/src/{ota_commands.c,update_rules.cpp,update_source.cpp}
 
 # Updates, with the mbedTLS of the SDK, configured as for the firmware. The other cryptography in it is not needed
 sdk_mbedtls="$IDF_PATH/components/mbedtls/mbedtls_v2"
-ota=components/prometheus_ota
-cflags+=(-DLANOT_TEST_LX106 -DLANOT_OTA_VERIFY_CHUNK=512 -DLANOT_OTA_MAX_URL=192 -DMBEDTLS_CONFIG_FILE='"mbedtls/esp_config.h"'
-         "-I$ota/include" -Icomponents/prometheus_net/include -I"${SDKCONFIG_DIR:?}"
+cflags+=(-DLANOT_TEST_LX106 -DLANOT_OTA_VERIFY_CHUNK=512 -DMBEDTLS_CONFIG_FILE='"mbedtls/esp_config.h"'
+         -Icomponents/prometheus_net/include -I"${SDKCONFIG_DIR:?}"
          -isystem "$sdk_mbedtls/port/include" -isystem "$sdk_mbedtls/port/include/esp8266" -isystem "$sdk_mbedtls/mbedtls/include"
          -isystem "$IDF_PATH/components/esp8266/include" -isystem "$IDF_PATH/components/esp_common/include"
          -isystem "$IDF_PATH/components/util/include" -isystem "$IDF_PATH/components/log/include"

@@ -133,10 +133,10 @@ These work on the console only, at any time:
 Over the network, `connect` and the `Network` commands `wc`, `wf`, `wa` and `wn` only work while the setup network is open.
 
 **Commands that restart, update or reconfigure the device need a signature over the network:** `reset`, `die`, `ota` and `os`,
-setting the clock with `dsv`, and `connect`, `wc`, `wf`, `wa` and setting the `name` from outside the setup network. The console may run all of them. A device
+`ou` (where updates come from), setting the clock with `dsv`, and `connect`, `wc`, `wf`, `wa` and setting the `name` from outside the setup network. The console may run all of them. A device
 without a key refuses them over the network. How to make a key and what a signed command looks like is in
 [command-authentication.md](../../docs/command-authentication.md). For now `allow_unsigned = true` in the nodetest configurations opens
-them all on a device without a key, see [issue 85](https://github.com/hwinther/lanot/issues/85).
+them all but `ou` on a device without a key, see [issue 85](https://github.com/hwinther/lanot/issues/85).
 
 ## A name for each device
 
@@ -229,7 +229,7 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
 ## Updating over the network
 
 The build also writes `build/<target>/lanot-nodetest-<target>.ota.bin`. Put it on a web server with HTTPS and a publicly
-issued certificate, and set `url` under `[Ota ota]` in `devices/nodetest/nodetest.conf` before the first flash. The
+issued certificate, and [tell the device](components/prometheus_ota/README.md#the-address-on-the-device) with `ou url=<address>` on its console. The
 command `ota` then fetches it; `om`, `op` and `oe` tell how it goes. See
 [prometheus_ota](components/prometheus_ota/README.md) for what is checked, and how to sign images. ESP8266 does it
 [differently](esp8266/README.md#updates-over-the-network).

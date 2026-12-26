@@ -29,6 +29,7 @@
 #include "prometheus_ota/trial.hpp"
 #include "prometheus_ota/update_esp8266.hpp"
 #include "prometheus_ota/update_rules.hpp"
+#include "prometheus_ota/update_source.hpp"
 #include "sdkconfig.h"
 
 // The keys come from the CMake option LANOT_OTA_PUBLIC_KEY, see CMakeLists.txt
@@ -58,7 +59,8 @@ constexpr PublicKeys kKeys = PublicKeys::parse(LANOT_OTA_PUBLIC_KEYS);
 static_assert(kKeys.valid(), "LANOT_OTA_PUBLIC_KEY: this is not what tools/ota_image.py public-key prints");
 constexpr bool kEnabled = kKeys.size() > 0;
 
-char g_url[kMaxSourceUrl];
+constexpr SourceRules kSourceRules = {Scheme::kHttp, CONFIG_IDF_TARGET, kBoardRecord.name};
+UpdateSource g_source(kSourceRules);
 Servers g_servers = {};
 std::atomic<bool> g_busy{false};
 std::atomic<bool> g_on_trial{false};
@@ -272,7 +274,7 @@ void update_task(void*) {
       const std::unique_ptr<SignedUpdate> update(
           new (std::nothrow) SignedUpdate(connection, target, crypto, events, kKeys));
       const ReleaseInfo release = {running->project_name, running->version, kBoardRecord.name};
-      const char* reason = update == nullptr ? "out of memory" : update->run(g_url, release);
+      const char* reason = update == nullptr ? "out of memory" : update->run(g_source.url(), release);
       if (reason == nullptr) reason = start_next(slot, running->version);
       if (reason != nullptr) strncpy(error, reason, sizeof error - 1);  // it may be inside `update`
     }
@@ -294,7 +296,21 @@ void update_task(void*) {
   vTaskDelete(nullptr);
 }
 
+// On the serial console only, see ota_source() in ota_commands.c.
+void log_source() {
+  if (g_source.url()[0] == '\0') {
+    ESP_LOGW(kTag, "there is no address to get updates from");
+  } else {
+    ESP_LOGI(kTag, "updates come from %s, which is %s", g_source.url(), g_source.describe());
+  }
+}
+
 }  // namespace
+
+void start_source() {
+  if (!g_source.begin(nvs_source_store())) ESP_LOGE(kTag, "the stored address cannot be used by this firmware");
+  log_source();
+}
 
 void set_servers(const Servers& servers) { g_servers = servers; }
 
@@ -372,20 +388,26 @@ void confirm_when_working(const NetworkServer& server) {
 using namespace prometheus::ota;
 
 extern "C" lanot_err_t lanot_ota_set_source(const char* url) {
-  if (g_url[0] != '\0') return LANOT_ERR_INVALID_STATE;
-  HttpUrl parts;
-  if (!make_source_url(url, CONFIG_IDF_TARGET, kBoardRecord.name, g_url, Scheme::kHttp) ||
-      !split_http_url(g_url, parts)) {
-    g_url[0] = '\0';
+  const lanot_err_t error = g_source.set_built_in(url);
+  if (error == LANOT_ERR_INVALID_ARG) {
     ESP_LOGE(kTag, "the source has to be a plain http:// address, there is no TLS on this chip");
-    return LANOT_ERR_INVALID_ARG;
   }
-  return LANOT_OK;
+  return error;
 }
+
+extern "C" const char* lanot_ota_change_source(const char* url) {
+  // The task of the update reads it. Only commands start one, and they have the platform lock, as this has
+  if (g_busy) return "An update is running already";
+  const char* problem = g_source.change(url);
+  if (problem == nullptr) log_source();
+  return problem;
+}
+
+extern "C" const char* lanot_ota_describe_source(void) { return g_source.describe(); }
 
 extern "C" lanot_ota_start_t lanot_ota_start(void) {
   if (!kEnabled) return LANOT_OTA_NO_KEY;
-  if (g_url[0] == '\0') return LANOT_OTA_NO_SOURCE;
+  if (g_source.url()[0] == '\0') return LANOT_OTA_NO_SOURCE;
   portENTER_CRITICAL();  // this CPU has no atomic exchange
   const bool busy = g_busy;
   g_busy = true;

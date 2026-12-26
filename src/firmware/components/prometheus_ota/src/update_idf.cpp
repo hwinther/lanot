@@ -28,6 +28,7 @@
 #include "prometheus_ota/confirm.hpp"
 #include "prometheus_ota/image_trailer.hpp"
 #include "prometheus_ota/update_rules.hpp"
+#include "prometheus_ota/update_source.hpp"
 #include "psa/crypto.h"
 #include "sdkconfig.h"
 
@@ -52,7 +53,8 @@ constexpr size_t kBoardOffset =
     sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);
 static_assert(kBoardOffset == 288, "it is in every image");
 
-char g_url[kMaxSourceUrl];
+constexpr SourceRules kSourceRules = {Scheme::kHttps, CONFIG_IDF_TARGET, kBoardRecord.name};
+UpdateSource g_source(kSourceRules);
 std::atomic<bool> g_busy{false};
 std::atomic<int64_t> g_last_end_us{0};  // 0: no attempt since startup
 portMUX_TYPE g_status_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -222,7 +224,7 @@ const char* update(char (&text)[LANOT_OTA_ERROR_SIZE]) {
 
   Connection connection;
   esp_http_client_config_t http = {};
-  http.url = g_url;
+  http.url = g_source.url();
   http.crt_bundle_attach = esp_crt_bundle_attach;
   http.timeout_ms = kNetworkTimeoutMs;
   http.buffer_size = LANOT_OTA_RECEIVE_BUFFER;
@@ -287,21 +289,43 @@ void report_rollback() {
   ESP_LOGW(kTag, "the last update did not work and was undone");
 }
 
+// On the serial console only, see ota_source() in ota_commands.c.
+void log_source() {
+  if (g_source.url()[0] == '\0') {
+    ESP_LOGW(kTag, "there is no address to get updates from");
+  } else {
+    ESP_LOGI(kTag, "updates come from %s, which is %s", g_source.url(), g_source.describe());
+  }
+}
+
 }  // namespace
+
+void start_source() {
+  if (!g_source.begin(nvs_source_store())) ESP_LOGE(kTag, "the stored address cannot be used by this firmware");
+  log_source();
+  report_rollback();
+}
 
 }  // namespace prometheus::ota
 
 using namespace prometheus::ota;
 
 extern "C" lanot_err_t lanot_ota_set_source(const char* url) {
-  if (g_url[0] != '\0') return LANOT_ERR_INVALID_STATE;
-  if (!make_source_url(url, CONFIG_IDF_TARGET, kBoardRecord.name, g_url)) return LANOT_ERR_INVALID_ARG;
-  report_rollback();
-  return LANOT_OK;
+  return g_source.set_built_in(url);
 }
 
+extern "C" const char* lanot_ota_change_source(const char* url) {
+  // The task of the update reads it. Only commands start one, and they have the platform lock, as this has
+  if (g_busy) return "An update is running already";
+  const char* problem = g_source.change(url);
+  if (problem == nullptr) log_source();
+  return problem;
+}
+
+extern "C" const char* lanot_ota_describe_source(void) { return g_source.describe(); }
+
 extern "C" lanot_ota_start_t lanot_ota_start(void) {
-  if (g_url[0] == '\0') return LANOT_OTA_NO_SOURCE;
+  if (g_source.url()[0] == '\0') return LANOT_OTA_NO_SOURCE;
   if (g_busy.exchange(true)) return LANOT_OTA_BUSY;
   lanot_ota_start_t result = LANOT_OTA_STARTED;
   const int64_t last_end = g_last_end_us;

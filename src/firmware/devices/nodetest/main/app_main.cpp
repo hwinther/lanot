@@ -27,6 +27,7 @@
 #include "prometheus_idf/stats.hpp"
 #include "prometheus_ota/board.hpp"
 #include "prometheus_ota/confirm.hpp"
+#include "prometheus_ota/update_source.hpp"
 #include "sdkconfig.h"
 #ifdef LANOT_WITH_BRIDGE /* devices/bridge */
 #include "prometheus/bridge.hpp"
@@ -263,6 +264,7 @@ extern "C" void app_main(void)
     const esp_err_t storage = start_storage(new_image);
     prometheus::start_auth(device.dispatcher, device.config);
     prometheus::start_name(device.dispatcher, [](const char *name) { (void)lanot_net_set_own_name(name); });
+    prometheus::ota::start_source();
 
     /* Before the network, so that it can be used when the network does not start. */
     prometheus::ConsoleHooks hooks;

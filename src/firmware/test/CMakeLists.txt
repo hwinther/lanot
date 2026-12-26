@@ -79,7 +79,7 @@ target_include_directories(image_check_test PRIVATE ${net}/include ${ota}/includ
 target_link_libraries(image_check_test PRIVATE prometheus_core)
 add_test(NAME image_check COMMAND image_check_test)
 
-add_executable(ota_test ota_test.cpp ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
+add_executable(ota_test ota_test.cpp ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp ${ota}/src/update_source.cpp)
 target_include_directories(ota_test PRIVATE ${ota}/include)
 target_link_libraries(ota_test PRIVATE prometheus_core)
 add_test(NAME ota COMMAND ota_test)
