@@ -15,6 +15,7 @@ const reason = (error) => (Object.hasOwn(REASONS, error) ? REASONS[error] : Stri
 export function setupView(device, wifi, leave) {
   let closed = false;
   const title = h("h1", { class: "text-2xl font-semibold", tabindex: "-1" }, "WiFi setup");
+  document.title = title.textContent;
   const problem = h("div", { role: "alert", class: "empty:hidden" });
   const progress = h("div", { role: "status", class: "empty:hidden" });
   const functions = h("button", { type: "button", class: style.plain, onclick: leave }, "Device functions");

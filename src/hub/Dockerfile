@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=compile /out/lanot-hub /usr/bin/lanot-hub
-COPY --from=ui /ui/dist/index.html /public/index.html
+COPY --from=ui /ui/dist/hub.html /public/index.html
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s CMD ["/usr/bin/lanot-hub", "-healthcheck"]
 ENTRYPOINT ["/usr/bin/lanot-hub"]

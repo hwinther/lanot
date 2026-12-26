@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildModel, collectArgs, formatUptime, formatValue, friendly, SchemaError } from "../src/model.js";
+import { buildModel, collectArgs, formatUptime, formatValue, friendly, parseUname, SchemaError } from "../src/model.js";
 
 // Written by the firmware code itself: see dev/sim in README.md
 const schema = JSON.parse(readFileSync(new URL("schema.json", import.meta.url), "utf8"));
@@ -106,6 +106,42 @@ test("commands on the root use the name of the device", () => {
   ];
   const built = buildModel({ version: 1, device: "LocalTest", nodes: [{ path: "root", class: "LocalTest", methods }] });
   assert.equal(built.nodes[0].title, "LocalTest");
+});
+
+test("uname tells the chip, the version and the board", () => {
+  for (const [uname, chip, version, board] of [
+    ["esp32 NodeTest v0.2.5-52-g0aff252 v6.1.1 nodemcu-32s ESP-IDF", "esp32", "v0.2.5-52-g0aff252", "nodemcu-32s"],
+    [
+      "esp8266 NodeTest v0.2.5-60-g17f5219 v3.4-114-g57350732 nodemcu-esp12e ESP8266_RTOS_SDK",
+      "esp8266",
+      "v0.2.5-60-g17f5219",
+      "nodemcu-esp12e",
+    ],
+    [
+      "esp32c6 NodeTest v0.2.5-64-gbe7399b v6.1.1 esp32-c6-devkitc-1 ESP-IDF",
+      "esp32c6",
+      "v0.2.5-64-gbe7399b",
+      "esp32-c6-devkitc-1",
+    ],
+    // MicroPython, as in the tests of the hub
+    [
+      "esp32 NodeTest 1.29.0 v1.29.0 on 2026-08-24 Generic ESP32 module with ESP32 MicroPython",
+      "esp32",
+      "1.29.0",
+      "Generic ESP32 module with ESP32",
+    ],
+    // Without the board, only a chip and a name, and nothing
+    ["esp32 NodeTest v0.1.0 v5.0", "esp32", "v0.1.0", ""],
+    ["mock Simulated", "mock", undefined, ""],
+    ["", "", undefined, ""],
+    [null, "", undefined, ""],
+    // Text like any other: the page only ever sets it as text
+    ["esp32 NodeTest <i>v1</i> v6 <b>board</b> ESP-IDF", "esp32", "<i>v1</i>", "<b>board</b>"],
+  ]) {
+    assert.deepEqual(parseUname(uname), { chip, version, board }, String(uname));
+  }
+  assert.equal(parseUname("x".repeat(5000)).chip.length, 160);
+  assert.ok(parseUname(`a b c d ${"board ".repeat(5000)}`).board.length < 160);
 });
 
 test("another schema version is refused", () => {

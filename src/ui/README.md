@@ -1,14 +1,15 @@
 # Web UI
 
 One page that shows a device and controls it. It is drawn in the browser from the device's own description,
-`/schema/v2`, so a new module shows up without a change here. The same build runs in two places:
+`/schema/v2`, so a new module shows up without a change here. The build makes two pages from the same code:
 
-| Served by | What it shows                          |
-| --------- | -------------------------------------- |
-| A device  | That device                            |
-| The hub   | A list of devices, and a page for each |
+| Page              | Served by | What it shows                          |
+| ----------------- | --------- | -------------------------------------- |
+| `dist/index.html` | A device  | That device                            |
+| `dist/hub.html`   | The hub   | A list of devices, and a page for each |
 
-The page asks for `hub/v1/devices` first. A device answers 404, and then the page talks to the device itself.
+They start in `src/device-main.js` and `src/hub-main.js`. What only the second one imports is not in the first, because the two
+together do not fit in a device. The page of the hub asks for `hub/v1/devices` first. If the answer is 404 it shows the one device it came from.
 
 [The firmware README](../firmware/README.md#the-web-ui) tells how the page gets into a device.
 
@@ -16,14 +17,14 @@ The page asks for `hub/v1/devices` first. A device answers 404, and then the pag
 
 ```sh
 docker build --target test -f src/ui/Dockerfile .                           # tests
-docker build --target dist --output src/ui/dist -f src/ui/Dockerfile .      # the page
+docker build --target dist --output src/ui/dist -f src/ui/Dockerfile .      # the pages
 ```
 
 With Node 24, `npm ci`, `npm run build` and `npm test` in this folder do the same, except for the schema check.
 
-The result is one file, `dist/index.html`, with the script and styles inside, and `dist/index.html.gz` for the
-firmware. One file means one request, and a device has places for three HTTP clients. The gzipped page may be 16 KiB, and is close to that;
-the build fails above that. An OTA slot is 1536 KiB.
+Each page is one file with the script and styles inside, and `dist/index.html.gz` is for the firmware. One file means one request,
+and a device has places for three HTTP clients. The gzipped page of a device may be 16 KiB, and the build fails above that. An
+OTA slot is 1536 KiB. The page of the hub has a limit too, 24 KiB, to notice what gets in by accident.
 
 A Content Security Policy in the page allows only its own script and styles, by hash, and connections only to where it
 came from.
@@ -40,7 +41,8 @@ node dev/server.mjs --hub --empty                # a hub without devices or disc
 node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the simulator
 ```
 
-They serve `dist/index.html` at <http://localhost:5173/>; run `npm run build` after a change.
+They serve the built page at <http://localhost:5173/>; run `npm run build` after a change.
+`UNAME` is what the made-up device answers to `uname`, such as `UNAME="esp8266 NodeTest v0.4.0 v3.4 lolin-d1-mini ESP8266_RTOS_SDK"`.
 
 The simulator is the firmware's own node tree and HTTP server, built for Linux with made-up hardware (`dev/sim`). It
 serves the page too, as a device does:
@@ -60,6 +62,15 @@ To update it: `docker build --target sim-schema --output src/ui/test -f src/ui/D
 
 `test/device.test.js` sends text to the simulator and reads it back. It runs in the Docker build, and is skipped by
 `npm test` unless `DEVICE_SIM` is the path of the simulator.
+
+## Which device it is
+
+Devices of one kind have the same name, so below the name the page shows the chip, the board and the firmware version, and
+the address when it came from the device itself. The tab has the name, the chip and the board.
+
+They are from `uname`, which the page asks for when it connects, and not again while the device answers. `parseUname` in
+`src/model.js` reads it by the same rules as the hub does for its list. What a device leaves out is not shown. Through a
+hub, the chip and the board are there before the device has answered, since the list has them.
 
 ## How methods are shown
 
@@ -101,8 +112,6 @@ more, unless they are from the configuration of the hub. Which devices may be us
 - A card is the same element for as long as its device is in the list, so the focus and a name someone is typing stay.
 - When something else answers at an address, that is a new card. "Add" is therefore always about what the card shows, and the hub
   refuses it if that has changed.
-
-A device serves this too, though it never shows it: about 1.9 kB of the gzipped page.
 
 ## The device key
 

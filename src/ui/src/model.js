@@ -104,6 +104,18 @@ export function formatValue(value) {
   return JSON.stringify(value);
 }
 
+// What a device says about itself: "esp32 NodeTest v1.2.0 v6.1.1 nodemcu-32s ESP-IDF". The rules are those of parts() in
+// ../../hub/discovery.go: the board may be several words, and MicroPython has "v1.29.0 on 2026-08-24" before it. What a
+// shorter answer lacks is empty or undefined.
+export function parseUname(uname) {
+  const words = String(uname ?? "")
+    .slice(0, 160) // as much as the firmware writes
+    .trim()
+    .split(/\s+/);
+  const board = words.slice(words[4] === "on" ? 6 : 4, -1).join(" ");
+  return { chip: words[0], version: words[2], board };
+}
+
 // The answer to `uptime` is "4242 seconds".
 export function formatUptime(text) {
   const seconds = Number.parseInt(text, 10);
