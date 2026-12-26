@@ -26,3 +26,10 @@ test("both pages show and set up a device", options, () => {
 test("the firmware gets the page of a device", options, () => {
   assert.equal(gunzipSync(readFileSync(file("index.html.gz"))).toString(), read("index.html"));
 });
+
+test("only the page of the hub updates devices", options, () => {
+  for (const text of ["hub/v1/firmware", "Firmware images", "Update to", "lanot-update"]) {
+    assert.ok(read("hub.html").includes(text), text);
+    assert.ok(!read("index.html").includes(text), text);
+  }
+});

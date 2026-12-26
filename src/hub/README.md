@@ -408,7 +408,8 @@ board in `uname`:
 catalogue is off. Neither can change anything.
 
 **Starting an update needs nothing more.** It is the command `start` of the class `Ota`, signed in the browser and passed on
-like any other. How a client follows it is in [the README of the UI](../ui/README.md#updating-a-device).
+like any other. [The page](../ui/README.md#updating-from-the-page) has a button for it. How any client follows it is in
+[the README of the UI](../ui/README.md#updating-a-device).
 
 ### What this does and does not protect
 
@@ -424,9 +425,8 @@ like any other. How a client follows it is in [the README of the UI](../ui/READM
 
 ### Still missing
 
-- A button and the progress on the page.
-- Whether `url` of a device points to this hub. The hub cannot see that. After an attempt, `version` of `Ota` has what the
-  device was offered.
+- Whether a device has a `url`, and whether it points to this hub. No command of the device tells, so neither the hub nor the page can
+  see it before an attempt. After one, `version` of `Ota` has what the device was offered.
 - Updating several devices one after the other.
 - What has been sent of a file. An ESP8266 stops its servers while it fetches, so until it is back it just does not answer.
 
