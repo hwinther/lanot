@@ -25,7 +25,8 @@ never signs, it stays a draft, and nobody is offered anything.**
    esptool --chip <chip> --port <port> write-flash 0x0 lanot-nodetest-<chip>-<board>.full.bin
    ```
 
-   This erases the WiFi credentials, the device key and the update address. An ESP8266 needs USB for this in any case. The other chips can
+   On the ESP32 chips this erases the WiFi credentials, the device key and the update address. An ESP8266 keeps them, and it needs USB for
+   this in any case. The other chips can
    also get the first image with a key over the network, if they have an address already: they do not check signatures before
    they run it.
 3. **Tell each device where updates come from**, on its serial console, or in
