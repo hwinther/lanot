@@ -228,6 +228,8 @@ Nothing here has run on a board yet. This is for a NodeMCU-32S, where everything
 
 ## Updating over the network
 
+Releases are in [`docs/firmware-release.md`](../../docs/firmware-release.md). With your own build:
+
 The build also writes `build/<target>/lanot-nodetest-<target>.ota.bin`. Put it on a web server with HTTPS and a publicly
 issued certificate, and [tell the device](components/prometheus_ota/README.md#the-address-on-the-device) with `ou url=<address>` on its console. The
 command `ota` then fetches it; `om`, `op` and `oe` tell how it goes. See

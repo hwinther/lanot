@@ -475,6 +475,17 @@ The page of the hub has only updated made-up devices. With a newer image in the 
 - [ ] One of them on a phone, with the screen off for a while in between: ______
 - [ ] One of them with a screen reader. Which one, and was it too much or too little: ______
 
+### 5.6 A release
+
+After the key is committed and v0.3.0 is tagged, see [`firmware-release.md`](firmware-release.md). Needs 5.5 first.
+
+- [ ] Before the tag: a dry run of the workflow "Release" on `main` is green, and its artifact `assets` has 11 `.full.bin`.
+- [ ] The tag makes a draft with the list at the top. The hub does not offer anything from it.
+- [ ] `release.py publish --check` before signing refuses. After `sign` it accepts.
+- [ ] A `.full.bin` from the draft over USB: `version` says exactly `v0.3.0`, and `oh` `False` until `ou url=...`.
+- [ ] After publishing: the hub has all 11 images in `/hub/v1/firmware`, and no `problems`. Hours it took: ______
+- [ ] A device with an older image and the key gets it from the hub. An unsigned image is refused with `not signed`, on an ESP32 too.
+
 ## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
 
 Boot, WiFi and the servers have run on one NodeMCU. The buses and drivers in 6.5 have never run on this chip. It replaces MicroPython on the board, so use one that can be spared. What it does and does not have is in

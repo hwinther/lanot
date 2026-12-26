@@ -12,7 +12,8 @@ on:
     paths:
       - ".github/workflows/hub.yml"
       - "src/hub/**"
-      - "src/firmware/tools/ota_image.py" # the tests read what it writes
+      - "src/firmware/tools/ota_image.py" # the tests read what these write
+      - "src/firmware/tools/release.py"
       - "src/ui/**"
   pull_request:
 
@@ -41,7 +42,7 @@ jobs:
         run: |
           build=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet HEAD^1 HEAD -- src/hub src/ui src/firmware/tools/ota_image.py \
+            git diff --quiet HEAD^1 HEAD -- src/hub src/ui src/firmware/tools/ota_image.py src/firmware/tools/release.py \
               .github/workflows/hub.yml; then
             build=false
           fi

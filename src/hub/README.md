@@ -338,8 +338,8 @@ The hub can also fetch the images itself, from the releases of one repository, a
 | `cache` | none | Directory for the images, which the hub writes to. Apart from `directory`. |
 | `interval` | `6h` | Between two checks, at least `15m` |
 
-**No release has images that the hub can use yet**, see [what a release has to have](#what-a-release-has-to-have). Until then
-this finds nothing, and says so by having no `release` in the API.
+**No release has images that the hub can use yet.** [`docs/firmware-release.md`](../../docs/firmware-release.md) has how the next one gets them.
+Until then this finds nothing, and says so by having no `release` in the API.
 
 - **`publicKeys` is required.** Nothing from GitHub is used unless one of those keys has signed it. So whoever takes over the
   repository or the account can offer no image that the owner has not signed. That matters most for ESP32, ESP32-C6 and
@@ -367,26 +367,9 @@ not used. A repository that was renamed has to be changed in the configuration.
 
 #### What a release has to have
 
-`release.yml` attaches the MicroPython images and nothing of the C/C++ firmware. The images that `firmware-build.yml` makes
-are artifacts of the workflow, not signed, and only those of the battery nodes are `.ota.bin` files. For the hub, a release
-`v<version>` needs one signed `.ota.bin` for each device, chip and board. Two things are in the way:
-
-1. **The signature.** The owner has the key, and CI does not. The files can be signed on the owner's machine, or CI can be
-   given a key, and then whoever controls the repository can sign.
-2. **Releases here are immutable.** Nothing can be added once a release is published, so `gh release upload` afterwards does
-   not work. The signed files have to be there while it is a draft:
-
-   ```sh
-   gh release create v<version> --verify-tag --draft --generate-notes <image>-<board>.ota.bin ...
-   gh release edit v<version> --draft=false
-   ```
-
-   `release.yml` publishes at once when the tag is pushed. It would have to leave the release as a draft.
-
-What was the third is solved: the address of your hub is no longer a part of the image, but
-[stored on each device](../firmware/components/prometheus_ota/README.md#the-address-on-the-device).
-
-Until then, use `-add-firmware`.
+A tag `v<version>` and one signed `.ota.bin` for each device, chip and board. The workflow `release.yml` builds them without a signature and
+makes a draft. The owner signs them and publishes it, see [`docs/firmware-release.md`](../../docs/firmware-release.md). Until it is published the hub does
+not see it, and it never takes the files that end in `.unsigned.bin` or `.full.bin`. For your own builds, use `-add-firmware`.
 
 ### Where devices fetch
 

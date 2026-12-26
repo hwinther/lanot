@@ -5,3 +5,4 @@ src/ui/dist
 !src/hub
 src/hub/deploy
 !src/firmware/tools/ota_image.py
+!src/firmware/tools/release.py

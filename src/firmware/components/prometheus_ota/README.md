@@ -121,7 +121,8 @@ repository or the device. The public key is a file in [`src/firmware/keys`](../.
 pair, and **every image that is built with it there asks for signatures**. `-DLANOT_OTA_PUBLIC_KEY=<file.pub.pem>` takes another one instead,
 and `-DLANOT_OTA_PUBLIC_KEY=OFF` none.
 
-An image from your own build is signed like this:
+Releases are signed with `release.py`, see [`docs/firmware-release.md`](../../../../docs/firmware-release.md). An image from your own build is signed like
+this:
 
 ```sh
 src/firmware/tools/ota_image.py prepare <image>.ota.bin <key>.pub.pem to-sign

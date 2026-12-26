@@ -18,8 +18,8 @@ COPY src/hub/ ./
 FROM source AS test
 COPY src/ui/test/schema.json ../ui/test/schema.json
 # Images made with the tool that the firmware is packed with
-COPY src/firmware/tools/ota_image.py /ota_image.py
-RUN sh testdata/images.sh /ota_image.py /images
+COPY src/firmware/tools/ota_image.py src/firmware/tools/release.py /tools/
+RUN sh testdata/images.sh /tools /images
 ENV LANOT_TEST_IMAGES=/images
 RUN test -z "$(gofmt -l .)" && go mod tidy -diff && go vet ./... && go test -race ./...
 

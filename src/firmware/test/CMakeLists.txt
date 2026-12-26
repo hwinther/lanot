@@ -85,6 +85,9 @@ target_link_libraries(ota_test PRIVATE prometheus_core)
 add_test(NAME ota COMMAND ota_test)
 
 # Keys and signatures are made for the test and thrown away with the build folder
+add_test(NAME release COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/release_test.py)
+set_tests_properties(release PROPERTIES TIMEOUT 300)
+
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_executable(image_trailer_test image_trailer_test.cpp ${ota}/src/image_trailer.cpp)
 target_include_directories(image_trailer_test PRIVATE ${ota}/include)
