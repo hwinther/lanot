@@ -802,8 +802,8 @@ unplugged: a USB cable feeds the board past the meter.
 
 ### 8.5 Updates
 
-Read [Updating a node that sleeps](battery-node.md#updating-a-node-that-sleeps) first. **Steps marked (bridge) need a bridge that answers**, which
-does not exist yet: they wait for the bridge module of the C++ firmware. Use a key made for this test and no real one.
+Read [Updating a node that sleeps](battery-node.md#updating-a-node-that-sleeps) first. **Steps marked (bridge) need a bridge that answers**:
+the one of the C++ firmware, set up as in 8.7. The others are for the MicroPython bridge. Use a key made for this test and no real one.
 
 Prepare: a configuration as in 8.1 with `heartbeat = 60` and `[Ota ota]` enabled, with `pause = 600`, `min_battery = 0`,
 `allow_unsigned_images = true` and the `url` of a web server as in part 7. Do not build it in: flash the CI image, then write the
@@ -851,6 +851,51 @@ Not before the board has been reviewed and built; see its
 - [ ] `battery` is right to 50 mV at 4.1 V and at 3.4 V: ______ and ______. A value near 0 means that the wrong image drives GPIO3.
 - [ ] 8.3 with the meter in the lead to J1. In sleep, nothing connected: ______ uA. With C3 removed: ______ uA
 - [ ] Lowest voltage at 3V3 while sending, with a battery at 3.4 V: ______ V. Under 3.0 V the regulator or C3 is too small.
+
+### 8.7 Bridge and node
+
+You need a second board for the bridge, best a NodeMCU-32S, and once each an ESP32-C6 and an ESP32-S31 if there is one. Do not use the MicroPython bridge in
+daily use for this: the nodes that report to it would be missing in Home Assistant. Read
+[the README of the bridge](../src/firmware/components/prometheus_bridge/README.md) first. Use keys made for this test and no real ones.
+
+Prepare: flash the CI image `bridge-esp32`, give the board a key of its own (part 9) and a network. Its log says `the address for the nodes is ...`; that goes into
+the configuration of the node from 8.5, under `[Bridge bridge]`. `n...` are commands of the bridge.
+
+Values:
+
+- [ ] `ns` shows the channel of the access point: ______ and ______, and `messages` goes up with each heartbeat of the node.
+- [ ] `nr` has door, battery and firmware of the node with their age, on the console, over HTTP and on the page. `nv` with
+      `room=test` and `source=door` follows the door.
+- [ ] 100 door messages while a browser reloads the page of the bridge all the time: arrived ______, `lost` in `ns` ______ (expected: 0).
+- [ ] The same without the browser, and with the bridge at the far end of the house: tries that the node needs, from its log: ______
+- [ ] A MicroPython `esp32-room-*` node with the address of this bridge, on the channel of the access point: its values are in `nr`.
+- [ ] `stats`: free memory ______, compared with `nodetest` on the same board ______ (expected: 17 to 20 kB less). Unused stack of the
+      task `bridge` after an update of the node: ______
+
+Questions:
+
+- [ ] Before the node has a key on the bridge: `ns` ends in `no key for <node ID>`, and it is the right one.
+- [ ] `nodekey <node ID> <key>` on the console shows stars and answers `Key stored`. From another network, `nodekey` is refused. After a restart of the
+      bridge `nodekey` still says `1 of 16 keys are set`.
+- [ ] `nn` has room, board and version of the node after its next heartbeat, and the last answer is `none`.
+- [ ] With the current meter: the flat stretch after the last peak of sending ends with the answer. Shortest ______ ms, longest of 50 ______ ms, how
+      often it lasted 50 ms: ______ (estimates: 3, 10, never). Again while the bridge sends its page to a browser: ______ ______ ______
+- [ ] `nw` for the board of the node, unsigned: refused. Signed, with the version at the `url`: `ok`.
+- [ ] **A whole update.** `nn` says `update` at the next heartbeat, the node joins, downloads, restarts and asks again: `nn` has the new version, and the
+      node logs `the new image is confirmed`. From `nw` to that: ______ minutes.
+- [ ] Restart the bridge while a version waits: `waits` after the first question, `update` after the second.
+- [ ] Pull the plug of the bridge when it has said `update`, and put it back after 5 minutes: the node keeps the new image.
+- [ ] **A refused update:** `nw` with a version that is not the one at the `url`, or `min_battery` too high: the node logs why, sleeps, and
+      `nn` goes on to show its old version and `update`.
+- [ ] Another key for the node on the bridge: no answer, and `wrong signatures` goes up.
+
+The channel:
+
+- [ ] Change the channel of the access point while everything runs. `ns` has the new one within 10 seconds of the bridge being back: ______ s. The next message of the
+      node arrives after a search, and `nr` shows it. The one after that needs no search.
+- [ ] The same while a new image is on trial: it is still kept, after ______ attempts.
+- [ ] Access point off for ten minutes and on again: the bridge is back by itself, values arrive again, and an answer to a question too: ______ minutes.
+- [ ] `setup` on the console of the bridge while it is connected: values go on arriving.
 
 ## Part 9: signed commands
 

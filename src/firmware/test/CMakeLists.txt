@@ -15,6 +15,7 @@ add_subdirectory(../components/prometheus_server prometheus_server)
 add_subdirectory(../components/prometheus_drivers prometheus_drivers)
 add_subdirectory(../components/prometheus_local_events prometheus_local_events)
 add_subdirectory(../components/prometheus_battery prometheus_battery)
+add_subdirectory(../components/prometheus_bridge prometheus_bridge)
 find_package(Threads REQUIRED)
 enable_testing()
 
@@ -70,7 +71,7 @@ set(net ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_net)
 set(ota ${CMAKE_CURRENT_SOURCE_DIR}/../components/prometheus_ota)
 add_executable(config_test config_test.cpp ${net}/src/net_commands.c ${ota}/src/ota_commands.c ${ota}/src/update_rules.cpp)
 target_include_directories(config_test PRIVATE ${net}/include ${ota}/include)
-target_link_libraries(config_test PRIVATE prometheus_core prometheus_drivers prometheus_local_events)
+target_link_libraries(config_test PRIVATE prometheus_core prometheus_drivers prometheus_local_events prometheus_bridge)
 add_test(NAME config COMMAND config_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 add_executable(image_check_test image_check_test.cpp ${ota}/src/image_check.cpp)
@@ -130,6 +131,12 @@ add_executable(node_update_test node_update_test.cpp)
 target_link_libraries(node_update_test PRIVATE prometheus_battery OpenSSL::Crypto)
 add_test(NAME node_update COMMAND node_update_test)
 set_tests_properties(node_update PROPERTIES TIMEOUT 120)
+
+# The bridge for them, with the real code of a node at the other end
+add_executable(bridge_test bridge_test.cpp)
+target_link_libraries(bridge_test PRIVATE prometheus_bridge prometheus_battery OpenSSL::Crypto)
+add_test(NAME bridge COMMAND bridge_test)
+set_tests_properties(bridge PROPERTIES TIMEOUT 300)
 
 # The buses that the ESP8266 has in software
 set(esp8266 ${CMAKE_CURRENT_SOURCE_DIR}/../esp8266)

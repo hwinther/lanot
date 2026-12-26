@@ -53,4 +53,21 @@ struct NodeAnswer {
 bool read_answer(const uint8_t (&key)[kDeviceKeySize], const NodeIdentity& node, const NodeNonce& nonce,
                  const char* data, size_t length, NodeAnswer* out);
 
+// The other end, for the bridge (prometheus_bridge). In this file, so that the two cannot drift apart.
+
+struct NodeQuestion {
+  char room[kMaxName];
+  char board[kMaxName];
+  char version[kVersionSize];
+  NodeNonce nonce;
+};
+// Whether it starts like a question. Everything else that a node sends is a value.
+bool is_question(const char* data, size_t length);
+// False unless it is a question of this node, made with the key. `node_id` is the address it came from.
+bool read_question(const uint8_t (&key)[kDeviceKeySize], const char* node_id, const char* data, size_t length,
+                   NodeQuestion* out);
+// The answer to that question: `version` waits, or nothing does when it is nullptr. Returns the length, or 0 if it does not fit.
+size_t write_answer(const uint8_t (&key)[kDeviceKeySize], const char* node_id, const NodeNonce& nonce,
+                    const char* version, char (&out)[kMaxNodeMessage + 1]);
+
 }  // namespace prometheus

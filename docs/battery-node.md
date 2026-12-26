@@ -9,7 +9,7 @@ tried, and no emulator has them. Every figure for power on this page is an estim
 [hardware test plan](hardware-test-plan.md) is for that.
 
 It comes from a C project of its own, which was in `src/devices/esp32c6-room-sensor`. The messages are the same, `<room>_<source>_<state>`,
-so a node can take the place of a MicroPython `esp32-room-*` device without a change to the bridge. New is `<room>_firmware_<version>`
+so a node can take the place of a MicroPython `esp32-room-*` device without a change to the MicroPython bridge. New is `<room>_firmware_<version>`
 with each heartbeat.
 
 ## Why a device of its own
@@ -104,9 +104,9 @@ Nobody can reach a node that sleeps, so it asks. With each heartbeat it reports 
 waits. If the answer says so, it stays awake, joins WiFi, installs the image with `prometheus_ota` and restarts. The new image is kept
 when the bridge has answered it, and given up otherwise.
 
-**Status:** the node's side is built, tested on a computer against a made-up bridge, and compiled. The listening, ESP-NOW receive,
-the change from ESP-NOW to WiFi and the download have not run on a chip. **No bridge can answer yet**, so until the
-[next step](#the-bridge) nothing is updated. All figures for energy and time are estimates.
+**Status:** both sides are built, tested on a computer against each other, and compiled. The listening, ESP-NOW receive,
+the change from ESP-NOW to WiFi and the download have not run on a chip. Only the [bridge of the C++ firmware](#the-bridge) answers. With the MicroPython
+one nothing is updated. All figures for energy and time are estimates.
 
 ### On the air
 
@@ -242,18 +242,24 @@ in NVS, and a node with a configuration built in stores it before it updates. So
 
 ### The bridge
 
-**Recommendation: a module of the C++ firmware on a mains node.** The MicroPython bridge handles one message at
-a time and waits for Node-RED and MQTT in between, so a question right after the sensor values would wait behind them. HMAC, keys and a list of versions would be
-new code in the part that is to be replaced. The C++ firmware has the keys in NVS, the HMAC and signed commands already. As the next PR:
+It is the module `NodeBridge` of the C++ firmware, in the device [`bridge`](../src/firmware/devices/bridge/), on a mains node with ESP32, ESP32-C6 or ESP32-S31.
+**Its [README](../src/firmware/components/prometheus_bridge/README.md) has the setup, the radio, and what someone in range can do.** In short:
 
-- Receive ESP-NOW beside the WiFi connection, and pass `<room>_<source>_<state>` on as today.
-- Keep a table: node ID, key, wanted version. The keys are entered on its console. Check the question, answer from the table.
-- Report each node to the hub: ID, room, board, version, battery, when it was last heard, and what it was last answered.
-- One signed command to set the wanted version of a node.
+- It keeps the latest value of each room and source, for `/schema/v2`, the page and the clients. It does **not** pass them on to Node-RED or MQTT
+  yet, as the MicroPython bridge does, so it does not replace that one for everyday use.
+- It has the key of each node, up to 16, entered on its console with `nodekey <node ID> <key>`.
+- A signed command, `nw`, sets the version that a board or a room should have.
+- It says `update` only when it can expect to confirm the new image: the key is stored, its own image is confirmed, and the node has
+  heard it before. So after a restart of the bridge a node hears `none` once.
+- A question that is repeated is not answered again.
 
-**The hub** compares the version of each node with the published one for its board and sets the wanted version. It needs no keys. A node
-that keeps its version after `update` has refused or failed; the reason is only in its log. Two bridges for one node do not work, since it
-has one address.
+Two bridges for one node do not work, since it has one address.
+
+**Moving a node to it:** put the MAC address of the bridge under `[Bridge bridge]` of the node (the bridge logs it at the start), and the key of the
+node on the bridge. A node without `[Ota]` needs no key.
+
+**The hub** can later compare the version of each node with the published one for its board and have the wanted version set. A node
+that keeps its version after `update` has refused or failed; the reason is only in its log.
 
 ### What it costs
 
@@ -294,7 +300,8 @@ see [the README there](../src/firmware/README.md#a-battery-node). Delete `office
 
 ### Next steps
 
-1. The [bridge](#the-bridge) in the C++ firmware. Until then the node's side only costs, so leave `[Ota]` off.
+1. Passing values on from the [bridge](#the-bridge) to MQTT. Until then the MicroPython bridge is the one for Home Assistant. Leave `[Ota]` off on nodes that
+   report to that one: listening only costs there.
 2. **Setup mode:** with the button on `switch0` held at power-on, the node opens the setup network with a page for the room, the bridge, the
    sensors, the key and the WiFi network, and closes it after five minutes. It stores the same things in the same places as `node_nvs.py`.
    It needs the servers and the setup network in the image, about 200 kB more. On a XIAO the BOOT button does not work for this: held

@@ -9,6 +9,7 @@ with 4 MB of flash, which shares the components. The plan and the decisions behi
 | `components/` | Shared components. ESP-IDF picks up every component placed here. |
 | `devices/<name>/` | One device: `main/`, `sdkconfig.defaults`, `partitions.csv`, and `<name>.conf` with the modules it runs. Files with `esp32c6` in the name are for that chip only |
 | `devices/room-sensor/` | A sensor node for ESP32-C6 that sleeps on a battery, see [docs/battery-node.md](../../docs/battery-node.md) |
+| `devices/bridge/` | `nodetest` with the [bridge](components/prometheus_bridge/README.md) for those nodes, and a configuration of its own |
 | `esp8266/` | The project for ESP8266: build, flash, limits and what is missing, see [esp8266/README.md](esp8266/README.md) |
 | `test/` | Host tests, see [Tests](#tests) |
 | `tools/` | `ota_image.py`, which packs and signs images for updates, `send_command.py`, which signs and sends a [command](../../docs/command-authentication.md), and `node_nvs.py`, which makes what a [battery node](#a-battery-node) has stored |
@@ -60,6 +61,11 @@ the file for updates. Its name does not have the board, so add that when you pub
 
 The keys are in [prometheus_battery](components/prometheus_battery/README.md#configuration). Flashing a board that sleeps is in
 [docs/battery-node.md](../../docs/battery-node.md#flashing-a-node-that-sleeps).
+
+### The bridge for battery nodes
+
+An always-on node that listens to the ones that sleep. For `esp32`, `esp32c6` and `esp32s31`, as above with `-DLANOT_DEVICE=bridge` and a build folder of
+its own, or from CI, `bridge-<target>.bin`. Setting it up is in [prometheus_bridge](components/prometheus_bridge/README.md).
 
 ### Flash layout
 
