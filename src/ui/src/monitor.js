@@ -75,7 +75,7 @@ export class Monitor {
     // Not when nothing changed, so that what someone is typing survives a short interruption
     if (text !== this.#shown && !this.#stopped) this.on.schema(schema);
     this.#shown = text;
-    for (const name of ["version", "uname"]) await this.#info(name);
+    await this.#info("uname");
     this.#answered();
   }
 

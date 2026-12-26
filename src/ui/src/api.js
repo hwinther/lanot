@@ -115,7 +115,7 @@ export class Device {
     return this.#get("schema/v2");
   }
 
-  // "version", "uname" or "uptime"
+  // "uname", "uptime" or "auth"
   async info(name) {
     return (await this.#get(name)).value;
   }

@@ -1,4 +1,4 @@
-// Serves the built page together with something for it to talk to. No dependencies.
+// Serves a built page together with something for it to talk to. No dependencies.
 //
 //   node dev/server.mjs                         one made-up device
 //   node dev/server.mjs --setup                 the same in setup mode. The network "missing" is not there, passwords
@@ -9,7 +9,7 @@
 //   node dev/server.mjs --hub --empty           a hub without devices and without discovery
 //   node dev/server.mjs --device http://host:8080   a real device or the simulator, read and controlled for real
 //
-// Listens on 127.0.0.1:5173 only; PORT changes the port.
+// Listens on 127.0.0.1:5173 only; PORT changes the port. UNAME is what the made-up device answers to `uname`.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const [mode, target] = process.argv.slice(2);
 const schema = readSchema();
+const page = mode === "--hub" ? "dist/hub.html" : "dist/index.html";
 
 function readSchema() {
   const text = readFileSync(join(root, "test/schema.json"), "utf8");
@@ -45,8 +46,8 @@ class FakeDevice {
   #network = { mode: "connected", error: "none", ssid: "Home", ip: "192.0.2.10", rssi: -58, setup_open: false };
 
   // `setup`: "" is on a network, "new" has never been on one, "opened" is on one and someone has opened its setup network
-  constructor(version, setup = "") {
-    this.version = version;
+  constructor(uname, setup = "") {
+    this.uname = uname;
     if (setup === "new") this.#forget();
     this.#network.setup_open = setup !== "";
   }
@@ -88,8 +89,8 @@ class FakeDevice {
     const wave = Math.sin(seconds / 20);
     if (path === "schema/v2") return schema;
     const value = (() => {
-      if (path === "version") return this.version;
-      if (path === "uname") return "mock Simulated";
+      if (path === "version") return "0.4.0/0.4.0";
+      if (path === "uname") return this.uname;
       if (path === "uptime") return `${98000 + seconds} seconds`;
       const method = this.#methods.get(path);
       if (method === undefined) return undefined;
@@ -114,9 +115,10 @@ class FakeDevice {
   }
 }
 
+const ESP32 = "esp32 NodeTest v0.4.0 v6.1.1 nodemcu-32s ESP-IDF";
+
 // As the hub: `uname` is what a device says about itself, `approved` what someone added, null for one that waits.
 // Devices from the configuration have `source`.
-const ESP32 = "esp32 NodeTest v0.4.0 v6.1.1 nodemcu-32s ESP-IDF";
 const devices = new Map(
   target === "--empty"
     ? []
@@ -142,7 +144,7 @@ const devices = new Map(
         ],
       ],
 );
-for (const entry of devices.values()) entry.device = entry.offline ? null : new FakeDevice("0.4.0/0.4.0", entry.setup);
+for (const entry of devices.values()) entry.device = entry.offline ? null : new FakeDevice(entry.uname, entry.setup);
 const kindOf = ({ uname }) => uname.split(" ")[1];
 const isAdded = (entry) => entry.source === "config" || entry.approved?.device === kindOf(entry);
 
@@ -179,7 +181,7 @@ function changeHub(response, id, action, { device, name }) {
   send(response, 200, "{}");
 }
 
-const single = new FakeDevice("0.4.0/0.4.0", mode === "--setup" ? "new" : "");
+const single = new FakeDevice(process.env.UNAME ?? ESP32, mode === "--setup" ? "new" : "");
 
 function send(response, status, body, type = "application/json") {
   response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-cache" });
@@ -222,7 +224,7 @@ async function proxy(response, url) {
 const server = createServer((request, response) => {
   const url = new URL(request.url, "http://localhost");
   const path = url.pathname.slice(1);
-  if (path === "") return send(response, 200, readFileSync(join(root, "dist/index.html")), "text/html; charset=utf-8");
+  if (path === "") return send(response, 200, readFileSync(join(root, page)), "text/html; charset=utf-8");
   if (mode === "--hub" && path.startsWith("hub/")) return hub(request, response, path);
   if (mode === "--hub") return send(response, 404, "");
   if (mode === "--device") return proxy(response, request.url);

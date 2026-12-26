@@ -254,6 +254,7 @@ export function hubView(list, update) {
   }
 
   document.addEventListener("visibilitychange", poll);
+  document.title = title.textContent;
   show();
   timer = setTimeout(poll, hubPause(0, list.devices));
   return {

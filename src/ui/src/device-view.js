@@ -1,7 +1,7 @@
 // The page of one device.
 import { accessCard } from "./access-card.js";
 import { h, revealable, statusBadge, style } from "./dom.js";
-import { buildModel, collectArgs, formatUptime, formatValue } from "./model.js";
+import { buildModel, collectArgs, formatUptime, formatValue, parseUname } from "./model.js";
 import { Monitor } from "./monitor.js";
 
 const INPUT = {
@@ -15,6 +15,7 @@ export function deviceView(device, back, openSetup = null) {
   let views = new Map(); // url -> function(value, error)
   const badge = statusBadge();
   const title = h("h1", { class: "text-2xl font-semibold wrap-anywhere", tabindex: "-1" }, device.name || "Device");
+  const identity = h("p", { class: "text-sm wrap-anywhere" });
   const facts = h("p", { class: style.muted });
   const problem = h("div", { role: "alert" });
   const setup = h("div");
@@ -26,7 +27,7 @@ export function deviceView(device, back, openSetup = null) {
     h(
       "header",
       { class: "flex flex-wrap items-end justify-between gap-4 py-6" },
-      h("div", { class: "min-w-0 space-y-1" }, back, title, badge.element, facts),
+      h("div", { class: "min-w-0 space-y-1" }, back, title, identity, badge.element, facts),
       pause,
     ),
     problem,
@@ -34,7 +35,17 @@ export function deviceView(device, back, openSetup = null) {
     nodes,
   );
 
-  const info = {};
+  // Several devices can have the same name, so the page and its tab also tell the chip and the board. A hub knows them
+  // before the device has answered.
+  let about = { chip: device.about?.chip, board: device.about?.board };
+  function identify() {
+    const { chip, board, version } = about;
+    const join = (...parts) => parts.filter(Boolean).join(" · ");
+    identity.textContent = join(chip, board, version, !device.viaHub && location.host);
+    document.title = join(title.textContent, chip, board);
+  }
+  identify();
+
   const monitor = new Monitor(
     device,
     {
@@ -47,8 +58,8 @@ export function deviceView(device, back, openSetup = null) {
       },
       schema(schema) {
         const model = buildModel(schema, { setupPage: openSetup !== null });
-        if (!device.name) title.textContent = model.device;
-        document.title = title.textContent;
+        if (!device.name) title.textContent = model.device.slice(0, 64);
+        identify();
         views = new Map();
         nodes.replaceChildren(...model.nodes.map((node) => nodeCard(node, monitor, views)));
         if (model.signs) nodes.append(accessCard(device, monitor));
@@ -64,10 +75,12 @@ export function deviceView(device, back, openSetup = null) {
           nodes.append(h("p", { class: style.muted }, "This device has no functions."));
       },
       info(name, value) {
-        info[name] = value;
-        const parts = [info.version && `Version ${info.version}`, info.uptime && `up ${formatUptime(info.uptime)}`];
-        facts.textContent = parts.filter(Boolean).join(", ");
-        if (info.uname) facts.title = info.uname;
+        if (name === "uptime") facts.textContent = value && `Up ${formatUptime(value)}`;
+        else {
+          about = parseUname(value);
+          identify();
+          identity.title = String(value ?? "").slice(0, 160); // with the version of the SDK
+        }
       },
       value: (url, value, error) => views.get(url)?.(value, error),
     },
