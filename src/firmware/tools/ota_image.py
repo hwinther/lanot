@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Packs files for installation over the network: adds the trailer described in
-src/firmware/components/prometheus_ota/FORMAT.md. Needs nothing but Python 3.8.
+src/firmware/components/prometheus_ota/FORMAT.md. Needs nothing but Python 3.8, and openssl for verify.
 
     ota_image.py pack IN OUT                              without a signature; the firmware build runs this
     ota_image.py show FILE                                print the trailer and the board, and check the checksum
-    ota_image.py public-key KEY.pub.pem                   a public key as CONFIG_LANOT_OTA_PUBLIC_KEYS wants it
+    ota_image.py verify FILE KEY.pub.pem...               check the signature too, with openssl. One of the keys has to fit
+    ota_image.py public-key KEY.pub.pem                   a public key as LANOT_OTA_PUBLIC_KEYS in the build has it
 
 Signing takes three steps, because this program never reads a private key:
 
@@ -24,7 +25,9 @@ import hashlib
 import pathlib
 import re
 import struct
+import subprocess
 import sys
+import tempfile
 
 MAGIC = b'LANOTIMG'
 END_MAGIC = b'LNTE'
@@ -167,6 +170,57 @@ def raw_signature(der):
     return r + s
 
 
+def der_signature(raw):
+    """The other way round, for OpenSSL."""
+    def integer(data):
+        data = data.lstrip(b'\0') or b'\0'
+        if data[0] & 0x80:
+            data = b'\0' + data
+        return bytes([0x02, len(data)]) + data
+    body = integer(raw[:32]) + integer(raw[32:])
+    return bytes([0x30, len(body)]) + body
+
+
+def verify_image(data, key_files):
+    """The payload of a file that is signed with one of the keys, and which one that is. Anything else ends the program."""
+    payload, trailer = split(data)
+    if trailer is None:
+        fail('no trailer')
+    size = header_size(trailer)
+    if len(trailer) != size + 64 + FOOTER.size:
+        fail('not signed' if trailer[10:11] == bytes([NONE]) else 'unknown format')
+    header, signature = trailer[:size], trailer[size:size + 64]
+    magic, version, payload_type, algorithm, _, length, digest, key_id, signature_length, _ = \
+        HEADER.unpack(header[:HEADER.size])
+    if magic != MAGIC or version not in (VERSION, NAMED_VERSION) or algorithm != ECDSA_P256_SHA256 or signature_length != 64:
+        fail('not signed' if magic == MAGIC and algorithm == NONE else 'unknown format')
+    if length != len(payload) or digest != hashlib.sha256(payload).digest():
+        fail('the contents do not match the trailer')
+    # Also the zeros, and that the names are those in the image
+    if payload_type not in TYPES.values() or header != make_header(payload, payload_type, algorithm, key_id, 64):
+        fail('the trailer does not describe this file')
+    for path in key_files:
+        if key_id_of(read_public_key(path)) != key_id:
+            continue
+        with tempfile.TemporaryDirectory() as folder:
+            signed, signature_file = pathlib.Path(folder, 'signed'), pathlib.Path(folder, 'signature')
+            signed.write_bytes(header)
+            signature_file.write_bytes(der_signature(signature))
+            result = subprocess.run(['openssl', 'dgst', '-sha256', '-verify', str(path), '-signature', str(signature_file),
+                                     str(signed)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if result.returncode != 0:
+            fail('the signature is wrong')
+        return payload, path
+    fail('signed with another key, %s' % key_id.hex())
+
+
+def verify(args):
+    payload, path = verify_image(args.file.read_bytes(), args.keys)
+    print('signed with %s' % path)
+    if not any(read_public_key(key)[1:] in payload for key in args.keys):
+        print('ota_image.py: WARNING: this image has none of the keys in it', file=sys.stderr)
+
+
 def pack(args):
     payload, _ = split(args.input.read_bytes())
     args.output.write_bytes(join(payload, make_header(payload, TYPES[args.type], NONE)))
@@ -253,6 +307,7 @@ def main():
         sub.add_argument('--type', choices=TYPES, default='app')
     command('attach', attach, 'input', 'to_sign', 'signature', 'output')
     command('show', show, 'file')
+    command('verify', verify, 'file').add_argument('keys', type=pathlib.Path, nargs='+', metavar='key')
     command('public-key', public_key, 'key')
     args = parser.parse_args()
     args.run(args)

@@ -144,31 +144,28 @@ that a device never runs an image that its owner has not signed, and TLS would n
 **Tested on a computer and on an emulated ESP8266 CPU only. The download, writing to flash, changing slots and going back
 have not run on a chip.** Part 6.6 of the [hardware test plan](../../../docs/hardware-test-plan.md) is for that.
 
-**An image that was built without a public key has no updates over the network**, and the image from CI is one of those.
+**An image that was built without a public key has no updates over the network**. That is every image until there is one in
+[`src/firmware/keys`](../keys/README.md), those from CI too.
 It says so in the log at startup, in `oe`, and in the answer to `ota`.
 
 ### What the owner does
 
-`<private>` is a folder on a machine or token that is backed up, `<public>` one with nothing secret in it. The private key
-never comes near the build, this repository or the device. The commands are run from the root of the repository.
+`<private>` is a folder on a machine or token that is backed up. The private key
+never comes near the build, this repository or the device. The key pair is made [once](../keys/README.md#the-first-key). The commands are run from the root of the repository.
 
 ```sh
-# Once: the key pair. openssl asks for a password for the private key
-openssl ecparam -name prime256v1 -genkey -noout | openssl ec -aes256 -out <private>/lanot-ota.key.pem
-openssl ec -in <private>/lanot-ota.key.pem -pubout -out <public>/lanot-ota.pub.pem
-
-# Every release, for each board profile in use: build with the public key
-docker run --rm -v "$PWD:/lanot" -v "<public>:/keys:ro" -w /lanot/src/firmware/esp8266 \
+# For each board profile in use: build. The public key comes from src/firmware/keys
+docker run --rm -v "$PWD:/lanot" -w /lanot/src/firmware/esp8266 \
   -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
   ghcr.io/hwinther/lanot/esp8266-rtos-sdk:3.4-57350732 \
-  sh -c 'idf.py -DLANOT_BOARD=<board> -DLANOT_OTA_PUBLIC_KEY=/keys/lanot-ota.pub.pem build && python3 tools/merge_bin.py build build/nodetest-esp8266-<board>.bin'
+  sh -c 'idf.py -DLANOT_BOARD=<board> build && python3 tools/merge_bin.py build build/nodetest-esp8266-<board>.bin'
 
-# Every release, for each board profile in use: sign, before the next build. The last folder gets the file
+# For each board profile in use: sign, before the next build. The last folder gets the file
 image=src/firmware/esp8266/build/lanot-nodetest-esp8266
-src/firmware/tools/ota_image.py prepare $image.bin <public>/lanot-ota.pub.pem to-sign
+src/firmware/tools/ota_image.py prepare $image.bin src/firmware/keys/lanot-ota.pub.pem to-sign
 openssl dgst -sha256 -sign <private>/lanot-ota.key.pem -out signature to-sign
 src/firmware/tools/ota_image.py attach $image.bin to-sign signature .
-src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
+src/firmware/tools/ota_image.py verify lanot-nodetest-esp8266-<board>.ota.bin src/firmware/keys/lanot-ota.pub.pem
 ```
 
 1. Tell each device where the signed files will be, with `ou url=<address>` on its console after step 2, or in
@@ -189,9 +186,7 @@ src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
   a version the build stops. **A device only takes a newer version**: a higher tag, or more commits since the
   same one. Changes that are not committed do not count. To undo a release, publish the old code under a newer version, or
   use USB.
-- To change keys, give both files, separated by a semicolon and in quotes, sign that image with the old key, and use the new
-  one when every device runs it. If the private key is lost, only USB helps. If it is stolen, change keys: whoever has
-  it can sign for every device that knows it.
+- To change keys, or when the private key is lost or stolen, see [there](../keys/README.md#changing-keys).
 - `ota_image.py` warns when an image does not know the key it is signed with.
 
 ### During an update

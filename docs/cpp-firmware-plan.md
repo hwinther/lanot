@@ -449,7 +449,7 @@ Open: whether the browser flashing tools support ESP32-S31 yet.
 - Whether WiFi credentials should move from the address of a GET to the body of
   a POST. It keeps them out of logs, and other web sites could then be refused;
   it does not encrypt them.
-- When to start signing releases, and with which key. ESP8266 has no updates over the network before that.
+- When to start signing releases: the public key goes in [`src/firmware/keys`](../src/firmware/keys/README.md). ESP8266 has no updates over the network before that.
 - Pin map for the first breadboard setup (needed in phase 6).
 - Partition sizes proposed in #36: two 1536 KiB OTA slots, 896 KiB modules
   (LittleFS), 48 KiB NVS, partition table at `0x10000`. ESP32-C6 has two

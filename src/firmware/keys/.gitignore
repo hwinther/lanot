@@ -1,0 +1,5 @@
+# Only public keys may ever be committed from here
+*
+!.gitignore
+!README.md
+!*.pub.pem

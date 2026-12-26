@@ -68,6 +68,9 @@ void lanot_ota_get_status(lanot_ota_status_t *status);
  * False for an image that was flashed over USB. */
 bool lanot_ota_on_trial(void);
 
+/* Whether this firmware has a public key, so that it only installs images that are signed with it. */
+bool lanot_ota_checks_signatures(void);
+
 /* Registers the module "Ota" and the command `ota`. Call it once, after core_init and before the configuration is
  * loaded. */
 lanot_err_t lanot_ota_register(void);

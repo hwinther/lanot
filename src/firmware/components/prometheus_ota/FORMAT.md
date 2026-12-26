@@ -71,7 +71,7 @@ its type and the algorithm, and in version 3 the name, version and board, so non
 ## What a device accepts
 
 - Always: a complete trailer of its version with zeros where this page says 0, the expected type, and the right hash.
-- With public keys in the running firmware (`CONFIG_LANOT_OTA_PUBLIC_KEYS`): also a signature that fits one of them. A
+- With public keys in the running firmware ([where they come from](../../keys/README.md)): also a signature that fits one of them. A
   file without one, or with an algorithm that the firmware does not know, is refused.
 - ESP8266 without public keys: nothing. There are no updates over the network then.
 - The others without public keys: a signature is ignored, whatever its algorithm. So releases can be signed before the devices ask

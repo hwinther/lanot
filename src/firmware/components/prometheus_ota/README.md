@@ -117,28 +117,29 @@ and X2 are in it. Its newer Root YE and Root YR are not, but the default chains 
 ## Signing
 
 Off until there is a key. The private key belongs to the owner of the devices and never comes near the build, this
-repository or the device. Commands for the owner, with `<private>` on a machine or token that is backed up:
+repository or the device. The public key is a file in [`src/firmware/keys`](../../keys/README.md), which also says how to make the
+pair, and **every image that is built with it there asks for signatures**. `-DLANOT_OTA_PUBLIC_KEY=<file.pub.pem>` takes another one instead,
+and `-DLANOT_OTA_PUBLIC_KEY=OFF` none.
+
+An image from your own build is signed like this:
 
 ```sh
-# Once
-openssl ecparam -name prime256v1 -genkey -noout | openssl ec -aes256 -out <private>/lanot-ota.key.pem
-openssl ec -in <private>/lanot-ota.key.pem -pubout -out lanot-ota.pub.pem
-src/firmware/tools/ota_image.py public-key lanot-ota.pub.pem
-
-# Every release
-src/firmware/tools/ota_image.py prepare <image>.ota.bin lanot-ota.pub.pem to-sign
+src/firmware/tools/ota_image.py prepare <image>.ota.bin <key>.pub.pem to-sign
 openssl dgst -sha256 -sign <private>/lanot-ota.key.pem -out signature to-sign
 src/firmware/tools/ota_image.py attach <image>.ota.bin to-sign signature <image>-<board>.ota.bin
+src/firmware/tools/ota_image.py verify <image>-<board>.ota.bin <key>.pub.pem
 ```
 
-1. Sign releases. Devices without a key ignore the signature.
-2. Put the line that `public-key` prints in `sdkconfig.defaults` as `CONFIG_LANOT_OTA_PUBLIC_KEYS="..."`, and publish that
-   image. From then on a device that runs it refuses everything that is not signed with the key.
-3. Try step 2 on one device within reach of a USB cable, with one more update after it. A wrong key means that only USB
-   can update the device.
+What changes for an ESP32, ESP32-C6 or ESP32-S31 once it runs an image with a key:
 
-To change keys, publish an image with both, separated by a comma and signed with the old one, and sign with the new one
-when every device runs it. If the private key is lost, only USB helps.
+- It refuses everything that is not signed with the key, with `not signed` or `signed with an unknown key` in `oe`. That includes your own
+  unsigned test images and the images from before the key. Those need USB, or a signature.
+- An older signed image is still installed.
+- Battery nodes begin to ask for updates, which they do not do without a key.
+- The first image with a key can still come over the network, since the device does not check signatures before it runs that one. So try it on
+  one device within reach of a USB cable, with one more update after it. A wrong key means that only USB can update the device.
+
+To change keys, publish an image with both, signed with the old one, and sign with the new one when every device runs it. If the private key is lost, only USB helps.
 
 ## Keeping a new image
 
@@ -179,7 +180,6 @@ The commands are the same. What is different, because there is no memory for TLS
 |---|---|---|
 | Source | `https://` only | `http://` only |
 | Signature | Off until there is a key | Always. Without a key in the image there are no updates |
-| Key | `CONFIG_LANOT_OTA_PUBLIC_KEYS` | `-DLANOT_OTA_PUBLIC_KEY=<file.pub.pem>` |
 | Older version | Installed | Refused, and so is one without an order |
 | Another board | Refused after the download | Refused before it |
 | An image that does not say its board | Installed, so that going back to one from before 2026-12-25 works | Refused |

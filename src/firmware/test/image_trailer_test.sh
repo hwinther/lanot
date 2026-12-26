@@ -4,6 +4,7 @@
 set -eu
 test_program=$1
 tool=$2
+keys=$3
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir"
@@ -41,6 +42,30 @@ for file in unsigned.ota module.ota signed.ota module_signed.ota; do ota_image s
 test "$(ota_image prepare app.bin one.pub.pem to_sign)" = 'board test-board'
 ota_image show signed.ota | grep -q '^board  *test-board$'
 
+ota_image verify signed.ota one.pub.pem >/dev/null 2>&1
+ota_image verify signed.ota two.pub.pem one.pub.pem 2>/dev/null | grep -q '^signed with one.pub.pem$'
+ota_image verify module_signed.ota two.pub.pem >/dev/null 2>&1
+must_fail ota_image verify signed.ota two.pub.pem
+grep -q 'signed with another key' error.txt
+must_fail ota_image verify unsigned.ota one.pub.pem
+grep -q 'not signed' error.txt
+must_fail ota_image verify app.bin one.pub.pem
+must_fail ota_image verify signed.ota one.pem           # never takes a private key
+# The signature is 64 bytes before the last 16
+python3 - <<'EOF'
+data = bytearray(open('signed.ota', 'rb').read())
+data[-20] ^= 1
+open('wrong_signature.ota', 'wb').write(data)
+EOF
+must_fail ota_image verify wrong_signature.ota one.pub.pem
+grep -q 'the signature is wrong' error.txt
+# DER needs another length now and then
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    openssl dgst -sha256 -sign one.pem -out signature to_sign
+    ota_image attach app.bin to_sign signature again.ota >/dev/null
+    ota_image verify again.ota one.pub.pem >/dev/null 2>&1
+done
+
 must_fail ota_image pack module.bin out.ota             # not an app
 must_fail ota_image pack no_board.bin out.ota
 must_fail ota_image prepare no_board.bin one.pub.pem out
@@ -52,5 +77,10 @@ must_fail ota_image show app.bin
 # Not one of the random bytes, which may already be what it is changed to
 LC_ALL=C sed 's/LANOTBRDtest/LANOTBRDbest/' unsigned.ota >changed.ota
 must_fail ota_image show changed.ota
+
+# The keys that every image gets
+for key in "$keys"/*.pub.pem; do
+    if [ -e "$key" ]; then ota_image public-key "$key" >/dev/null; fi
+done
 
 "$test_program" "$dir"

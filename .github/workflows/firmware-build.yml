@@ -116,12 +116,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Build without the web UI
+      # With a public key that is made here and gone with the container. It has to end up in the image. Not uploaded
+      - name: Build without the web UI, and with a throwaway key
         if: matrix.target == 'esp32'
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/lanot" -w /lanot/src/firmware \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/lanot \
-            "$IMAGE" idf.py -B "build/$TARGET" -DLANOT_WEB_UI=OFF build
+            "$IMAGE" bash -ec '
+              openssl ecparam -name prime256v1 -genkey -noout -out /tmp/key.pem
+              openssl ec -in /tmp/key.pem -pubout -out /tmp/key.pub.pem
+              idf.py -B build/esp32 -DLANOT_WEB_UI=OFF -DLANOT_OTA_PUBLIC_KEY=/tmp/key.pub.pem build
+              image=build/esp32/lanot-nodetest.bin
+              python3 tools/ota_image.py prepare "$image" /tmp/key.pub.pem /tmp/to-sign
+              openssl dgst -sha256 -sign /tmp/key.pem -out /tmp/signature /tmp/to-sign
+              python3 tools/ota_image.py attach "$image" /tmp/to-sign /tmp/signature /tmp/signed.ota.bin
+              python3 tools/ota_image.py verify /tmp/signed.ota.bin /tmp/key.pub.pem 2>/tmp/warnings
+              if [ -s /tmp/warnings ]; then cat /tmp/warnings; exit 1; fi
+            '
 
   # Nodes that sleep on a battery, see docs/battery-node.md. No web UI: they have no servers.
   build-battery:
@@ -229,8 +240,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # The image above has updates over the network switched off, because it has no public key. This one is for a key that
-      # is made here and gone with the container, to see that building and signing work, and that each file is for its board.
+      # The image above has the public keys in src/firmware/keys, and without one no updates over the network. This one is for a
+      # key that is made here and gone with the container, to see that building and signing work, and that each file is for its board.
       # It is not uploaded.
       - name: Build and sign with a throwaway key
         run: |
@@ -246,6 +257,8 @@ jobs:
                 if [ -s /tmp/warnings ]; then cat /tmp/warnings; exit 1; fi
                 openssl dgst -sha256 -sign /tmp/key.pem -out /tmp/signature /tmp/to-sign
                 python3 ../tools/ota_image.py attach "$image" /tmp/to-sign /tmp/signature /tmp/signed
+                python3 ../tools/ota_image.py verify /tmp/signed/lanot-nodetest-esp8266-$board.ota.bin /tmp/key.pub.pem 2>/tmp/warnings
+                if [ -s /tmp/warnings ]; then cat /tmp/warnings; exit 1; fi
                 python3 ../tools/ota_image.py show /tmp/signed/lanot-nodetest-esp8266-$board.ota.bin | tee /tmp/shown
                 grep -qx "board *$board" /tmp/shown
               done
