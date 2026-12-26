@@ -619,7 +619,7 @@ their versions are in order (`git describe --tags --match 'v[0-9]*' --exclude '*
 Serve the folder with `python3 -m http.server 8000`, which cannot send a part of a file, and once with a server that can, nginx
 for example. `cp B.ota.bin fw.ota.bin` publishes B. Do not commit C and D to the repository.
 
-- [ ] **The stored address:** `ou` says `none` on a new device. After `ou url=...` it says `stored on the device`, and the console shows the
+- [ ] **The stored address:** `ou` says `none` on a new device, and `oh` `False`. Afterwards `oh` says `True`. After `ou url=...` it says `stored on the device`, and the console shows the
       address with the names filled in. The same after `reset`, after an update and after `forget`. `ou url=https://192.0.2.1/x` is
       refused, and the old one stays.
 - [ ] Over the network, on a device without a key: `/api/ota/source?url=http://192.0.2.1/x` answers 403. On the setup network, the page

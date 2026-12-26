@@ -75,6 +75,7 @@ or move a pin.
 | `progress` | `op` | Percent of the download |
 | `error` | `oe` | Why the last update was not installed or not kept, or `none` |
 | `version` | `ov` | The version the source offered last |
+| `has_source` | `oh` | `True` if there is an address, stored or in the image. `False`: an update cannot start. Open to everyone, and never the address |
 | `source` | `ou` | See [above](#the-address-on-the-device). Signed, or on the setup network or the console |
 | `trial` | `ot` | `True` while the running image is [on trial](#keeping-a-new-image), `False` when it is confirmed or came over USB |
 

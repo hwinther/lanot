@@ -96,6 +96,14 @@ static lanot_err_t ota_trial(lanot_node_t *node, const lanot_args_t *args, lanot
     return LANOT_OK;
 }
 
+/* Open, so that a client can tell whether an update makes sense at all. Not where the address points to. */
+static lanot_err_t ota_has_source(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_reply_bool(reply, strcmp(lanot_ota_describe_source(), "none") != 0);
+    return LANOT_OK;
+}
+
 /* Without `url` it tells where the address comes from. Never the address itself, not even to someone who may change it: over
  * the network the answer is readable for others. The serial console shows it when it is stored and at the start. */
 static lanot_err_t ota_source(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
@@ -122,6 +130,7 @@ static const lanot_command_t ota_commands[] = {
     {"error", "e", true, LANOT_OPEN, ota_error, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"version", "v", true, LANOT_OPEN, ota_version, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"trial", "t", true, LANOT_OPEN, ota_trial, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
+    {"has_source", "h", true, LANOT_OPEN, ota_has_source, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
     {"source", "u", true, LANOT_KEY_OR_SETUP, ota_source, LANOT_ACTION, LANOT_TYPE_STRING, NULL, ota_source_args},
     LANOT_COMMAND_END,
 };

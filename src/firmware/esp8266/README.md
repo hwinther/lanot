@@ -253,8 +253,8 @@ option [for now](https://github.com/hwinther/lanot/issues/85).
 
 | | |
 |---|---|
-| Flash, for updates | 10,064 bytes without a key, 25,872 with one, 1,920 of it for the address on the device |
-| App image with the drivers and the web UI | 602,368 without a key, 618,352 with one, 63% of a slot. Signed commands take 6,816 of it |
+| Flash, for updates | 10,160 bytes without a key, 25,968 with one, 2,016 of it for the address on the device |
+| App image with the drivers and the web UI | 602,464 without a key, 618,448 with one, 63% of a slot. Signed commands take 6,816 of it |
 | Static memory | About 400 bytes |
 | Stack of a whole update | 3,460 bytes, on the emulated CPU; the task has 5,120 |
 | Heap | About 4,640 bytes for a signature check, it differs a little per key and 1,552 for the update, plus the stack and one connection |

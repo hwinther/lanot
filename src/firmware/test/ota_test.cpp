@@ -117,7 +117,7 @@ void test_stored_source() {
   FakeSourceStore store;
   {
     UpdateSource source(kHttpRules);
-    CHECK_STR(source.describe(), "none");
+    CHECK_STR(source.describe(), "none");  // what `has_source` looks for
     CHECK(source.change("http://hub.example/a") != nullptr);  // not without begin()
     CHECK(source.begin(store));
     CHECK_STR(source.url(), "");
@@ -276,6 +276,16 @@ void test_commands() {
   Node root("Test");
   CHECK_EQ(start_module(root, "Ota", "bad", "prefix = x\nurl = http://example.com/a"), LANOT_ERR_INVALID_ARG);
   CHECK(root.first_child() == nullptr);
+  {
+    Node other("Test");  // an image without an address, as a release has
+    CHECK_EQ(start_module(other, "Ota", "ota", "prefix = o"), LANOT_OK);
+    static Dispatcher without(other, platform);
+    FrameParser parser;
+    CHECK_STR(send_datagram(without, parser, "oh\r\n"), "False\r\n");
+    StringSink schema;
+    write_extended_schema(without, schema);
+    CHECK(schema.text.find("has_source") != std::string::npos);
+  }
   CHECK_EQ(start_module(root, "Ota", "ota", "prefix = o\nurl = https://example.com/{target}"), LANOT_OK);
   CHECK_STR(g_source.url(), "https://example.com/esp32");
   static Dispatcher dispatcher(root, platform);
@@ -288,6 +298,7 @@ void test_commands() {
     CHECK_STR(send_datagram(dispatcher, parser, command), "Refused: the device cannot read its key\r\n");
   }
   CHECK_STR(send_datagram(dispatcher, parser, "om\r\nop\r\noe\r\nov\r\n"), "idle\r\n0\r\nnone\r\nNone\r\n");
+  CHECK_STR(send_datagram(dispatcher, parser, "oh\r\n"), "True\r\n");  // open, also without a key
 
   CHECK_STR(run("ota\r\n"), "Update started\r\n");
   CHECK_STR(run("os\r\n"), "Update started\r\n");
@@ -311,7 +322,7 @@ void test_commands() {
     StringSink schema;
     write_extended_schema(dispatcher, schema);
     CHECK(schema.text.find("hub.example") == std::string::npos);
-    for (const char* command : {"ou\r\n", "om\r\n", "oe\r\n", "ov\r\n", "ot\r\n", "cap\r\n", "uname\r\n", "ota\r\n"}) {
+    for (const char* command : {"ou\r\n", "om\r\n", "oe\r\n", "ov\r\n", "ot\r\n", "oh\r\n", "cap\r\n", "uname\r\n", "ota\r\n"}) {
       CHECK(send_datagram(dispatcher, parser, command, origin).find("hub.example") == std::string::npos);
     }
   }

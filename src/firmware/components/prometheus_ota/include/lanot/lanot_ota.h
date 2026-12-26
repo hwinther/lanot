@@ -56,7 +56,7 @@ lanot_err_t lanot_ota_set_source(const char *url);
 /* Stores another address on the device, which counts at once. Empty or "none" removes it, and the one in the configuration
  * is used again. The rules are the same. NULL, or what is wrong. Hold the platform lock, as every command does. */
 const char *lanot_ota_change_source(const char *url);
-/* Where the address comes from, but not the address: anyone who may ask over the network could read it. */
+/* Where the address comes from, "none" without one, but not the address: anyone who may ask over the network could read it. */
 const char *lanot_ota_describe_source(void);
 
 /* Fetches the image of the source, and restarts into it if it is a different one. */
