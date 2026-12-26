@@ -121,7 +121,7 @@ on GPIO, in `bit_bang.hpp`. "Interrupts off" includes those of the WiFi hardware
 
 | | Bytes |
 |---|---|
-| Static data memory | 25,752, or 25,776 with a public key. It was 25,060 without drivers, updates and signed commands |
+| Static data memory | 25,756, or 25,780 with a public key. It was 25,060 without drivers, updates and signed commands |
 | Heap for the devices | 1,460 with all of them connected, 1 kB of it for the picture of the SSD1306 |
 | Stack of the task `events` | 3,072, and about 100 for the task |
 | **Expected free** | **about 16,800** with everything connected, of 22,040 before, and **11,900** at the lowest, of 17,212 |

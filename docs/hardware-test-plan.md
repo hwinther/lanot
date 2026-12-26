@@ -151,6 +151,14 @@ after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
 - [ ] Lowest free memory: ______ Largest block: ______ (The emulator had 154 kB
       and 110 kB, without real WiFi.)
 - [ ] `printf 'stats\r\n' | nc -u -w1 $ip 9195` gives the same line.
+- [ ] The log says `power save off` once, and never `wifi:pm start, type: 1`,
+      which is modem sleep.
+- [ ] An hour after the start, without touching the access point, the end of
+      `stats`: disconnects ______ reason ______ connected for ______ s, and
+      `wr` ______ dBm. With none, turn the access point off and on: `wd` goes
+      up by 1, `wy` says `200 beacon timeout` and `wt` starts from 0. If they
+      go up by themselves, see
+      [A device keeps dropping off](../src/firmware/components/prometheus_net/README.md#a-device-keeps-dropping-off).
 
 ### 1.6 Network going away
 

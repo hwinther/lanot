@@ -84,6 +84,8 @@ void Machine::on_connected(int64_t now) {
   failures_ = 0;
   error_ = LANOT_NET_ERROR_NONE;
   has_worked_ = true;
+  link_.connected = true;
+  link_.connected_at = now;
   const bool was_trial = trial_;
   if (trial_) {
     trial_ = false;
@@ -99,10 +101,14 @@ void Machine::on_connected(int64_t now) {
   radio_.notify(LANOT_NET_EVENT_UP);
 }
 
-void Machine::on_disconnected(lanot_net_error_t error, int64_t now) {
+void Machine::on_disconnected(lanot_net_error_t error, int64_t now, uint8_t reason) {
   if (station_ == Station::kConnecting) {
     failed(error, now);
   } else if (station_ == Station::kConnected) {
+    link_.connected = false;
+    ++link_.disconnects;
+    link_.lost_at = now;
+    link_.reason = reason;
     wait(kFirstRetry, now);
     radio_.notify(LANOT_NET_EVENT_DOWN);
   }
@@ -179,6 +185,7 @@ void Machine::cancel_scan() {
 void Machine::set_credentials(const Credentials& credentials, int64_t now) {
   cancel_scan();  // the pause below is also for the radio to get over it
   const bool was_connected = station_ == Station::kConnected;
+  link_.connected = false;
   if (was_connected || station_ == Station::kConnecting) radio_.disconnect();
   candidate_ = credentials;
   trial_ = true;
@@ -196,6 +203,7 @@ void Machine::set_credentials(const Credentials& credentials, int64_t now) {
 void Machine::forget(int64_t now) {
   cancel_scan();
   const bool was_connected = station_ == Station::kConnected;
+  link_.connected = false;
   if (was_connected || station_ == Station::kConnecting) radio_.disconnect();
   stored_ = {};
   candidate_ = {};

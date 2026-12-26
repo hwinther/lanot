@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "lanot/lanot_net.h"
+#include "net_link.hpp"
 #include "net_text.hpp"
 
 namespace prometheus::net {
@@ -51,7 +52,8 @@ class Machine {
 
   // From the platform.
   void on_connected(int64_t now);  // has an IP address
-  void on_disconnected(lanot_net_error_t error, int64_t now);
+  // `reason` is the number of the SDK, only for link().
+  void on_disconnected(lanot_net_error_t error, int64_t now, uint8_t reason = 0);
   void on_address_lost(int64_t now);
   void on_setup_client(bool joined, int64_t now);
   void on_scan_done();
@@ -72,6 +74,7 @@ class Machine {
 
   lanot_net_mode_t mode() const;
   lanot_net_error_t error() const { return error_; }
+  const LinkHistory& link() const { return link_; }
   bool setup_open() const { return setup_ && !setup_closing_; }
   bool scanning() const { return scan_until_ != kNever; }
   // The radio cannot look for networks and join one at the same time, and joining comes first.
@@ -108,6 +111,7 @@ class Machine {
   int64_t step_at_ = kNever;
   int failures_ = 0;
   lanot_net_error_t error_ = LANOT_NET_ERROR_NONE;
+  LinkHistory link_;
 
   Credentials stored_ = {};
   Credentials candidate_ = {};

@@ -17,6 +17,7 @@
 #include "tcpip_adapter.h"
 
 #include "lanot/lanot_net.h"
+#include "net_link.hpp"
 #include "net_machine.hpp"
 #include "net_scan.hpp"
 #include "net_text.hpp"
@@ -87,6 +88,20 @@ lanot_net_error_t error_of(uint8_t reason) {
   }
 }
 
+// The numbers that reason_name() has names for.
+static_assert(WIFI_REASON_UNSPECIFIED == 1 && WIFI_REASON_AUTH_EXPIRE == 2 && WIFI_REASON_AUTH_LEAVE == 3 &&
+                  WIFI_REASON_ASSOC_EXPIRE == 4 && WIFI_REASON_ASSOC_TOOMANY == 5 &&
+                  WIFI_REASON_NOT_AUTHED == 6 && WIFI_REASON_NOT_ASSOCED == 7 &&
+                  WIFI_REASON_ASSOC_LEAVE == 8 && WIFI_REASON_MIC_FAILURE == 14 &&
+                  WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT == 15 && WIFI_REASON_GROUP_KEY_UPDATE_TIMEOUT == 16 &&
+                  WIFI_REASON_802_1X_AUTH_FAILED == 23,
+              "the SDK has other numbers than IEEE 802.11");
+static_assert(WIFI_REASON_BEACON_TIMEOUT == 200 && WIFI_REASON_NO_AP_FOUND == 201 && WIFI_REASON_AUTH_FAIL == 202 &&
+                  WIFI_REASON_ASSOC_FAIL == 203 && WIFI_REASON_HANDSHAKE_TIMEOUT == 204 &&
+                  WIFI_REASON_CONNECTION_FAIL == 205 && WIFI_REASON_AP_TSF_RESET == 206 &&
+                  WIFI_REASON_BASIC_RATE_NOT_SUPPORT == 207,
+              "the SDK has changed its numbers");
+
 class MutexGuard {
  public:
   explicit MutexGuard(SemaphoreHandle_t mutex) : mutex_(mutex) { xSemaphoreTake(mutex_, portMAX_DELAY); }
@@ -101,7 +116,8 @@ class MutexGuard {
 class Network final : public Radio {
  public:
   explicit Network(const lanot_net_config_t& config)
-      : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config), config.station_only) {
+      : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config), config.station_only),
+        power_save_(config.power_save) {
     make_hostname(config.device_name, status_.hostname);
     uint8_t mac[6] = {};
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
@@ -114,6 +130,7 @@ class Network final : public Radio {
 
   // Any task.
   void status(lanot_net_status_t* out);
+  void link(lanot_net_link_t* out);
   bool setup_password(char* buffer, size_t size);
   esp_err_t set_credentials(const Credentials& credentials);
   lanot_err_t scan();
@@ -146,17 +163,20 @@ class Network final : public Radio {
   bool scan_channel();
   void collect_scan();
   esp_err_t start_radio();
+  void apply_power_save();
   esp_err_t prepare_setup_password();
   esp_err_t configure_setup();
 
   const lanot_net_callback_t callback_;
   void* const callback_ctx_;
   Machine machine_;
+  const lanot_net_power_save_t power_save_;
   QueueHandle_t queue_ = nullptr;
 
   // Network task only.
   wifi_mode_t radio_mode_ = WIFI_MODE_NULL;
   bool radio_started_ = false;
+  bool power_save_logged_ = false;
   ip4_addr_t address_ = {};
   bool needs_encryption_ = false;  // the network that connect() was called for has a password
   bool refused_ = false;           // it turned out to have none, or outdated encryption
@@ -167,6 +187,7 @@ class Network final : public Radio {
   SemaphoreHandle_t mutex_ = nullptr;
   // Guarded by mutex_.
   lanot_net_status_t status_ = {};
+  LinkHistory link_;
   Credentials pending_ = {};
   Scan scan_;
   char setup_password_[kSetupPasswordLength + 1] = {};
@@ -272,7 +293,8 @@ void Network::handle(const Message& message) {
       break;
     case Message::Type::kDisconnected:
       ESP_LOGW(kTag, "not connected, reason %u", message.reason);
-      machine_.on_disconnected(refused_ ? LANOT_NET_ERROR_NOT_FOUND : error_of(message.reason), now);
+      machine_.on_disconnected(refused_ ? LANOT_NET_ERROR_NOT_FOUND : error_of(message.reason), now,
+                               message.reason);
       refused_ = false;
       break;
     case Message::Type::kClientJoined:
@@ -376,6 +398,7 @@ void Network::publish() {
   MutexGuard guard(mutex_);
   status_.mode = mode;
   status_.error = machine_.error();
+  link_ = machine_.link();
   status_.setup_open = machine_.setup_open();
   update_scan();
   strcpy(status_.ssid, active != nullptr ? active->ssid : "");
@@ -390,6 +413,11 @@ void Network::status(lanot_net_status_t* out) {
   }
   wifi_ap_record_t ap;
   if (out->mode == LANOT_NET_CONNECTED && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) out->rssi = ap.rssi;
+}
+
+void Network::link(lanot_net_link_t* out) {
+  MutexGuard guard(mutex_);
+  *out = describe_link(link_, now_ms(), Sdk::kEsp8266);
 }
 
 bool Network::setup_password(char* buffer, size_t size) {
@@ -443,7 +471,23 @@ esp_err_t Network::start_radio() {
   if (radio_started_) return ESP_OK;
   const esp_err_t err = esp_wifi_start();
   radio_started_ = err == ESP_OK;
+  if (radio_started_) apply_power_save();
   return err;
+}
+
+// Once for each start of the driver, which keeps it when the connection is lost and comes back.
+void Network::apply_power_save() {
+  if (power_save_ == LANOT_NET_POWER_SAVE_SDK) return;
+  const bool off = power_save_ == LANOT_NET_POWER_SAVE_OFF;
+  const bool min = power_save_ == LANOT_NET_POWER_SAVE_MIN;
+  const char* const name = off ? "off" : min ? "min" : "max";
+  const esp_err_t err = esp_wifi_set_ps(off ? WIFI_PS_NONE : min ? WIFI_PS_MIN_MODEM : WIFI_PS_MAX_MODEM);
+  if (err != ESP_OK) {
+    ESP_LOGW(kTag, "power save stays as it is, %s was refused: %s", name, esp_err_to_name(err));
+  } else if (!power_save_logged_) {
+    power_save_logged_ = true;
+    ESP_LOGI(kTag, "power save %s", name);
+  }
 }
 
 // The random number generator needs the radio for its entropy, so this comes after esp_wifi_start().
@@ -619,6 +663,13 @@ lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
   if (status == nullptr) return LANOT_ERR_INVALID_ARG;
   if (g_network == nullptr) return LANOT_ERR_INVALID_STATE;
   g_network->status(status);
+  return LANOT_OK;
+}
+
+lanot_err_t lanot_net_get_link(lanot_net_link_t* link) {
+  if (link == nullptr) return LANOT_ERR_INVALID_ARG;
+  if (g_network == nullptr) return LANOT_ERR_INVALID_STATE;
+  g_network->link(link);
   return LANOT_OK;
 }
 
