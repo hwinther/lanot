@@ -10,8 +10,8 @@ const INPUT = {
 };
 
 // `back`: a link to the list of the hub, or null. `openSetup(wifi)` shows the setup page; without it, as on a hub, the
-// network is a node like any other.
-export function deviceView(device, back, openSetup = null) {
+// network is a node like any other. `onSchema(schema, views, monitor)` is for what only the hub adds.
+export function deviceView(device, back, openSetup = null, onSchema) {
   let views = new Map(); // url -> function(value, error)
   const badge = statusBadge();
   const title = h("h1", { class: "text-2xl font-semibold wrap-anywhere", tabindex: "-1" });
@@ -84,6 +84,7 @@ export function deviceView(device, back, openSetup = null) {
         }
         if (model.nodes.length === 0 && !model.signs)
           nodes.append(h("p", { class: style.muted }, "This device has no functions."));
+        onSchema?.(schema, views, monitor);
       },
       info(name, value) {
         if (name === "uptime") facts.textContent = value && `Up ${formatUptime(value)}`;
@@ -188,7 +189,7 @@ function nameForm(device, done) {
 }
 
 // Several places can show one value.
-function watch(views, url, show) {
+export function watch(views, url, show) {
   const before = views.get(url);
   views.set(url, (value, error) => {
     before?.(value, error);
