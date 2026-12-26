@@ -14,7 +14,8 @@ namespace prometheus::ota {
 enum class Scheme { kHttps, kHttp };
 
 // Checks the URL from the configuration and writes it with `{target}` and `{board}` replaced. False if it cannot be used:
-// another scheme, no host, a user name or password in it, characters that do not belong in a URL, or too long.
+// another scheme, no host, a user name or password in it, characters that do not belong in a URL, or too long. `out` is
+// empty then, and must not be `url`.
 bool make_source_url(const char* url, const char* target, const char* board, char (&out)[kMaxSourceUrl],
                      Scheme scheme = Scheme::kHttps);
 

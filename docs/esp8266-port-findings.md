@@ -194,7 +194,7 @@ these. `esp8266_limits_test` checks that it fits. The cost is in static memory:
 | Limit | Before | Now | Bytes |
 |---|---|---|---|
 | `LANOT_MAX_KEY`, new. The longest key is 3 characters | 16 | 8 | -384 |
-| `LANOT_MAX_CONFIG_TEXT`. The comments are left out of the image | 1,024 | 896 | -128 |
+| `LANOT_MAX_CONFIG_TEXT`. The comments are left out of the image | 1,024 | 896, later 864 | -128 |
 | `LANOT_MAX_CONFIG_OPTIONS` | 64 | 48 | -64 |
 | `LANOT_MAX_NODES`, `LANOT_MAX_MODULES`, with the check for pins used twice | 16, 16 | 18, 20 | about +250 |
 | `LANOT_MAX_COMMANDS`, `LANOT_MAX_REPLY` | 48, 1,088 | 64, 1,088 | +256, 16 for each command |

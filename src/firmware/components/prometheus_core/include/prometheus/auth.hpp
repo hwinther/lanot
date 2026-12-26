@@ -60,7 +60,7 @@ class Authenticator {
   // How far a number may be ahead. A client with a mistake cannot use up all numbers at once.
   static constexpr uint32_t kWindow = 65536;
 
-  // `allow_unsigned` opens every command while there is no key. Without begin() signed commands run on the console only.
+  // `allow_unsigned` opens every command but LANOT_KEY_OR_SETUP while there is no key. Without begin() signed commands run on the console only.
   void begin(AuthStore& store, const char* device_id, bool allow_unsigned = false);
 
   // nullptr when the command may run, or the reason why not. A number is used up when it returns nullptr for it.

@@ -56,7 +56,8 @@ const char* auth_name(lanot_auth_t auth) {
     case LANOT_OPEN: return "open";
     case LANOT_SIGNED: return "signed";
     case LANOT_SIGNED_ARGS: return "signed_args";
-    case LANOT_SIGNED_OR_SETUP: return "signed_or_setup";
+    case LANOT_SIGNED_OR_SETUP:
+    case LANOT_KEY_OR_SETUP: return "signed_or_setup";  // the same for a client
     case LANOT_LOCAL: return "local";
   }
   return "signed";

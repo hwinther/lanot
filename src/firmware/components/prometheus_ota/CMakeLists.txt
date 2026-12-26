@@ -1,6 +1,7 @@
 # The host tests in src/firmware/test build everything but the files for one chip on their own.
 idf_build_get_property(target IDF_TARGET)
-set(shared "src/image_check.cpp" "src/image_trailer.cpp" "src/ota_commands.c" "src/update_rules.cpp")
+set(shared "src/image_check.cpp" "src/image_trailer.cpp" "src/ota_commands.c" "src/source_store.cpp"
+    "src/update_rules.cpp" "src/update_source.cpp")
 
 if(target STREQUAL "esp8266")
     idf_component_register(
@@ -45,7 +46,7 @@ else()
         SRCS ${shared} "src/confirm.cpp" "src/update_idf.cpp"
         INCLUDE_DIRS include
         REQUIRES prometheus_core prometheus_net prometheus_server
-        PRIV_REQUIRES app_update esp-tls esp_app_format esp_http_client esp_https_ota esp_partition esp_timer mbedtls
+        PRIV_REQUIRES app_update esp-tls esp_app_format esp_http_client esp_https_ota esp_partition esp_timer mbedtls nvs_flash
     )
 endif()
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)

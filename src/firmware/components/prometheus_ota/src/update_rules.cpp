@@ -48,7 +48,6 @@ bool make_source_url(const char* url, const char* target, const char* board, cha
     return false;
   }
 
-  char result[kMaxSourceUrl];
   size_t length = 0;
   for (const char* p = url; *p != '\0';) {
     const char* piece = p;
@@ -64,13 +63,15 @@ bool make_source_url(const char* url, const char* target, const char* board, cha
     } else if (allowed(*p)) {
       ++p;
     } else {
+      piece_length = sizeof out;  // makes it fail
+    }
+    if (length + piece_length >= sizeof out) {
+      out[0] = '\0';
       return false;
     }
-    if (length + piece_length >= sizeof result) return false;
-    memcpy(result + length, piece, piece_length);
+    memcpy(out + length, piece, piece_length);
     length += piece_length;
   }
-  memcpy(out, result, length);
   out[length] = '\0';
   return true;
 }

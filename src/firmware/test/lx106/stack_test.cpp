@@ -11,8 +11,15 @@
 #include "lanot/lanot_drivers.h"
 #include "prometheus/command_table.hpp"
 #include "prometheus/local_events.hpp"
+#include "prometheus_ota/update_source.hpp"
 
 using namespace prometheus;
+
+// The address of updates is the real one, the rest of "Ota" is not in here
+lanot_err_t lanot_ota_set_source(const char*) { return LANOT_FAIL; }
+lanot_ota_start_t lanot_ota_start(void) { return LANOT_OTA_NO_SOURCE; }
+void lanot_ota_get_status(lanot_ota_status_t* status) { *status = {}; }
+bool lanot_ota_on_trial(void) { return false; }
 
 extern "C" void call_on_stack(void* top, void (*function)(void*), void* argument);
 
@@ -108,6 +115,14 @@ class SilentNames : public NameStore {
   bool save(const char*) override { return true; }
 };
 
+class SilentSources : public ota::SourceStore {
+ public:
+  void load(char (&url)[ota::kMaxSourceUrl]) override { url[0] = '\0'; }
+  bool save(const char*) override { return true; }
+};
+constexpr ota::SourceRules kSourceRules = {ota::Scheme::kHttp, "esp8266", "lanot-pcb-rev-c"};
+ota::UpdateSource source(kSourceRules);
+
 constexpr char kDevice[] = "a0b1c2d3e4f5";
 constexpr uint8_t kNoKey[kDeviceKeySize] = {};
 uint32_t number = 0;
@@ -175,6 +190,9 @@ BoardProfile board;
 
 }  // namespace
 
+const char* lanot_ota_change_source(const char* url) { return source.change(url); }
+const char* lanot_ota_describe_source(void) { return source.describe(); }
+
 int main() {
   static QuietPlatform platform;
   static Hal2 hal;
@@ -183,13 +201,16 @@ int main() {
   lanot_register_builtin_modules();
   lanot_drivers_register();
   register_local_events();
+  lanot_ota_register();
+  static SilentSources sources;
+  source.begin(sources);
 
   static const char kConf[] =
       "[Adc adc1]\nprefix = a\npin = adc0\n[Led led]\nprefix = b\npin = led0\n[SSD1306 ssd]\nprefix = ss\n"
       "[DS1307 ds1307]\nprefix = ds\n[Ccs811 ccs811]\nprefix = cc\n[ADS1115 ads]\nprefix = ad\n[NanoI2C nano]\nprefix = na\n"
       "[Bmp280 bmp280]\nprefix = bm\n[Hdc1080 hdc1080]\nprefix = hd\n[Dht11 dht11]\nprefix = d\npin = dht0\n"
       "[Dht22 dht22]\nprefix = e\npin = dht0\n[Ds18x20 dsb]\nprefix = s\npin = ow0\n"
-      "[NeoPixel neopixel]\nprefix = p\npin = np0\n[MAX7219 max]\nprefix = ma\ncount = 4\n[LocalEvents events]\n";
+      "[NeoPixel neopixel]\nprefix = p\npin = np0\n[MAX7219 max]\nprefix = ma\ncount = 4\n[LocalEvents events]\n[Ota ota]\nprefix = o\n";
   static const BoardPin kPins[] = {{"led0", 2}, {"adc0", 17}, {"i2c0.sda", 4}, {"i2c0.scl", 5}, {"dht0", 12}, {"ow0", 13},
                                    {"np0", 14}, {"spi0.sck", 20}, {"spi0.mosi", 21}, {"spi0.cs", 22}};
   CHECK_EQ(config.parse(kConf, strlen(kConf), nullptr), LANOT_OK);
@@ -240,7 +261,8 @@ int main() {
       sink.used = 0;
       HttpStatus status = HttpStatus::kNotFound;
       const size_t bytes = depth([&] { status = api.handle(target, strlen(target), sink); });
-      CHECK(status == HttpStatus::kOk);
+      const bool refused = !with_arguments && entry.command->auth != LANOT_OPEN && entry.command->auth != LANOT_SIGNED_ARGS;
+      CHECK(status == (refused ? HttpStatus::kForbidden : HttpStatus::kOk));
       http.add(bytes, target);
       const bool of_core = strcmp(entry.node->class_name(), "Adc") == 0 || strcmp(entry.node->class_name(), "Led") == 0;
       if (of_core) core.add(bytes, target);
@@ -293,6 +315,23 @@ int main() {
     CHECK(sink.used == 15 && memcmp(sink.text, "{\"value\": \"ok\"}", 15) == 0);
   }
 
+  size_t moving = 0;
+  {
+    char arguments[420] = "url=http://hub.example/";  // as long as it can be
+    size_t used = strlen(arguments);
+    while (used < 4 + ota::kMaxSourceUrl - 1) arguments[used++] = 'x';
+    arguments[used] = '\0';
+    sign(arguments, sizeof arguments, "ou");
+    char target[480];
+    snprintf(target, sizeof target, "api/ota/source?%s", arguments);
+    static CopySink sink;
+    HttpStatus status = HttpStatus::kNotFound;
+    moving = depth([&] { status = api.handle(target, strlen(target), sink); });
+    CHECK(status == HttpStatus::kOk);
+    CHECK(sink.used == 15 && memcmp(sink.text, "{\"value\": \"ok\"}", 15) == 0);
+    CHECK_EQ(strlen(source.url()), ota::kMaxSourceUrl - 1);
+  }
+
   // Everything is lost and found again
   Deepest rescan;
   devices.i2c.clear();
@@ -329,6 +368,7 @@ int main() {
   printf("%5zu the same without the drivers: %s\n", core_text.bytes, core_text.what);
   printf("%5zu checking a signature: %s\n", checking.bytes, checking.what);
   printf("%5zu giving the device a name, signed\n", naming);
+  printf("%5zu giving it another address for updates, signed\n", moving);
   printf("%5zu refusing a command without one\n", refusing);
   printf("%5zu rescan: %s\n", rescan.bytes, rescan.what);
   printf("%5zu sensor values on the display\n", events.bytes);
@@ -337,6 +377,7 @@ int main() {
   CHECK(http.bytes < 4096);
   CHECK(checking.bytes < http.bytes);
   CHECK(naming < http.bytes);
+  CHECK(moving < http.bytes);
   CHECK(rescan.bytes < 4096);
   CHECK(text.bytes < 3072);
   CHECK(events.bytes < 2560);

@@ -64,6 +64,8 @@ typedef enum {
     LANOT_SIGNED_ARGS = 2,     /* signed when it has one of the arguments in its table; without them it only reads */
     LANOT_SIGNED_OR_SETUP = 3, /* signed, or by someone on the device's own setup network */
     LANOT_LOCAL = 4,           /* only on the setup network or the console. A signature does not help */
+    LANOT_KEY_OR_SETUP = 5,    /* as LANOT_SIGNED_OR_SETUP, but `allow_unsigned` does not open it: without a key only the
+                                * setup network and the console are left. For what decides which firmware is installed */
 } lanot_auth_t;
 
 typedef enum {

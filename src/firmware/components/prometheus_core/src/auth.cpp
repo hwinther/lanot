@@ -90,10 +90,12 @@ void Authenticator::begin(AuthStore& store, const char* device_id, bool allow_un
 
 const char* Authenticator::check(const char* command, const Args& args, lanot_auth_t auth, Origin origin) {
   if (auth == LANOT_OPEN || origin == Origin::kConsole) return nullptr;
-  if (origin == Origin::kSetup && (auth == LANOT_SIGNED_OR_SETUP || auth == LANOT_LOCAL)) return nullptr;
+  if (origin == Origin::kSetup && (auth == LANOT_SIGNED_OR_SETUP || auth == LANOT_KEY_OR_SETUP || auth == LANOT_LOCAL)) {
+    return nullptr;
+  }
   if (auth == LANOT_LOCAL) return "only on the setup network or the serial console";
   if (store_ == nullptr) return "the device cannot read its key";
-  if (!record_.has_key) return allow_unsigned_ ? nullptr : "this device has no key yet";
+  if (!record_.has_key) return allow_unsigned_ && auth != LANOT_KEY_OR_SETUP ? nullptr : "this device has no key yet";
   return check_signature(command, args);
 }
 

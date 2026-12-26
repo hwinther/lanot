@@ -153,17 +153,18 @@ There is no `kubectl cp`, because the image of the hub has no `tar` and no shell
 writable, so it has a place for them: `"releases": {"repository": "hwinther/lanot", "cache": "/var/lib/lanot-hub/releases"}`
 in `firmware`. It takes egress to GitHub, and `publicKeys`. No release has images for it yet.
 
-**The address in the devices.** Each device only fetches from `url` in its own configuration, under `[Ota ota]`, so this is
-built into the firmware that is flashed the first time. Do not commit the real names:
+**The address in the devices.** Each device only fetches from the address that is
+[stored on it](../../firmware/components/prometheus_ota/README.md#the-address-on-the-device), or that was built in as `url`. On its serial
+console, once:
 
-```ini
+```sh
 # ESP32, ESP32-C6 and ESP32-S31
-url = https://hub.example/firmware/nodetest/{target}/{board}.ota.bin
+ou url= https://hub.example/firmware/nodetest/{target}/{board}.ota.bin
 # ESP8266: plain HTTP, to the address from the list below
-url = http://<address for ESP8266>/firmware/nodetest/{target}/{board}.ota.bin
+ou url=http://<address for ESP8266>/firmware/nodetest/{target}/{board}.ota.bin
 ```
 
-The device puts its chip and board in the places in braces. A port other than 80 goes behind the address.
+For a bridge it is `bridge` in place of `nodetest`. The device puts its chip and board in the places in braces. A port other than 80 goes behind the address.
 
 ### Cluster requirements
 

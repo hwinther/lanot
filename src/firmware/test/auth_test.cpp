@@ -317,6 +317,13 @@ void test_origins() {
   CHECK_STR(device.send("a\rx=1\n"), "Refused: needs a signature");
   CHECK_STR(device.send("a\rx\n"), "Refused: needs a signature");
   CHECK_STR(device.send(frame("a", 3, "x=1")), "1");
+
+  // LANOT_KEY_OR_SETUP is the same as long as there is a key
+  CHECK_EQ(lanot_custom_command_register("source", LANOT_KEY_OR_SETUP, custom, nullptr), LANOT_OK);
+  CHECK_STR(device.send("source\r\n"), "Refused: needs a signature");
+  CHECK_STR(device.send(frame("source", 4)), "source");
+  CHECK_STR(device.send("source\r\n", Origin::kSetup), "source");
+  CHECK_STR(device.send("source\r\n", Origin::kConsole), "source");
   while (lanot_custom_command_unregister(custom, nullptr) == LANOT_OK) {
   }
 }
@@ -346,6 +353,12 @@ void test_no_key() {
     Device device(store, true);
     CHECK_STR(device.send("auth\r\n"), "lanot1 a0b1c2d3e4f5 0 unsigned");
     CHECK_STR(device.send("s\r\n"), "ran");
+    // but not where firmware comes from
+    CHECK_EQ(lanot_custom_command_register("source", LANOT_KEY_OR_SETUP, custom, nullptr), LANOT_OK);
+    CHECK_STR(device.send("source\r\n"), "Refused: this device has no key yet");
+    CHECK_STR(device.send("source\r\n", Origin::kSetup), "source");
+    CHECK_STR(device.send("source\r\n", Origin::kConsole), "source");
+    CHECK_EQ(lanot_custom_command_unregister(custom, nullptr), LANOT_OK);
     CHECK_STR(device.send(std::string("key ") + kTestKey + "\r\n"),
               "Refused: only on the setup network or the serial console");
     CHECK_STR(device.send(std::string("key ") + kTestKey + "\r\n", Origin::kConsole), "Key stored");
