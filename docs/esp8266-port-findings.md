@@ -187,7 +187,7 @@ with the web UI for the image size:
 Signed commands came after this table. They take 136 bytes more static memory and 6,816 bytes more of the image.
 Counting disconnects and room for 16 more commands took another 260 bytes, and about 90 of the heap (computed).
 
-The limits were set for what `nodetest.esp8266.conf` needs with everything on, and the module `Ota`: 17 sections, 49 commands,
+The limits were set for what `nodetest.esp8266.conf` needs with everything on, and the module `Ota`: 17 sections, 50 commands,
 18 modules and 826 bytes of configuration, 201 of them for the longest address of updates. A public key changes none of
 these. `esp8266_limits_test` checks that it fits. The cost is in static memory:
 
@@ -199,7 +199,7 @@ these. `esp8266_limits_test` checks that it fits. The cost is in static memory:
 | `LANOT_MAX_NODES`, `LANOT_MAX_MODULES`, with the check for pins used twice | 16, 16 | 18, 20 | about +250 |
 | `LANOT_MAX_COMMANDS`, `LANOT_MAX_REPLY` | 48, 1,088 | 64, 1,088 | +256, 16 for each command |
 
-`cap` has 166 bytes with everything on, and up to 512 with a full command table. TLS, with 17 kB in one
+`cap` has 169 bytes with everything on, and up to 512 with a full command table. TLS, with 17 kB in one
 piece plus the handshake, would not fit next to the drivers.
 
 ## TLS for OTA
