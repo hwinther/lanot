@@ -45,8 +45,9 @@ constexpr int kNetworkTimeoutMs = 15000;
 constexpr int64_t kDeadlineUs = 15LL * 60 * 1000000;
 constexpr uint32_t kRestartDelayMs = 2000;  // to let clients see that it worked
 
-constexpr PublicKeys kKeys = PublicKeys::parse(CONFIG_LANOT_OTA_PUBLIC_KEYS);
-static_assert(kKeys.valid(), "CONFIG_LANOT_OTA_PUBLIC_KEYS is not what tools/ota_image.py public-key prints");
+// From src/firmware/keys or LANOT_OTA_PUBLIC_KEY, see CMakeLists.txt
+constexpr PublicKeys kKeys = PublicKeys::parse(LANOT_OTA_PUBLIC_KEYS);
+static_assert(kKeys.valid(), "LANOT_OTA_PUBLIC_KEYS is not what tools/ota_image.py public-key prints");
 
 // Where the linker script puts the section of LANOT_BOARD_RECORD
 constexpr size_t kBoardOffset =
@@ -346,6 +347,8 @@ extern "C" lanot_ota_start_t lanot_ota_start(void) {
 }
 
 extern "C" bool lanot_ota_on_trial(void) { return image_is_new(); }
+
+extern "C" bool lanot_ota_checks_signatures(void) { return kKeys.size() > 0; }
 
 extern "C" void lanot_ota_get_status(lanot_ota_status_t* status) {
   taskENTER_CRITICAL(&g_status_lock);

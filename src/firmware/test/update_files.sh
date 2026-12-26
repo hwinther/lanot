@@ -29,6 +29,7 @@ sign() {  # <image> <key> <output>
     openssl dgst -sha256 -sign "$2.pem" -out signature to_sign
     python3 "$tool" attach "$1" to_sign signature "$3"
     python3 "$tool" show "$3" >/dev/null
+    python3 "$tool" verify "$3" "$2.pub.pem" >/dev/null 2>&1
 }
 
 for key in one two; do

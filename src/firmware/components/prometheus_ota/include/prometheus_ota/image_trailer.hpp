@@ -43,9 +43,8 @@ struct Trailer {
   char board[kTrailerNameSize];
 };
 
-// The public keys that updates have to be signed with, from CONFIG_LANOT_OTA_PUBLIC_KEYS or, on ESP8266,
-// LANOT_OTA_PUBLIC_KEY: up to kMax keys of 130
-// hexadecimal digits, separated by commas. None means that signatures are not required.
+// The public keys that updates have to be signed with, which CMakeLists.txt gets from src/firmware/keys or
+// LANOT_OTA_PUBLIC_KEY: up to kMax keys of 130 hexadecimal digits, separated by commas. None means that signatures are not required.
 class PublicKeys {
  public:
   static constexpr size_t kMax = 4;

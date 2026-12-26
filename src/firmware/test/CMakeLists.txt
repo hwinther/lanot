@@ -91,7 +91,8 @@ target_include_directories(image_trailer_test PRIVATE ${ota}/include)
 target_link_libraries(image_trailer_test PRIVATE OpenSSL::Crypto)
 target_compile_features(image_trailer_test PRIVATE cxx_std_17)
 add_test(NAME image_trailer COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/image_trailer_test.sh
-         $<TARGET_FILE:image_trailer_test> ${CMAKE_CURRENT_SOURCE_DIR}/../tools/ota_image.py)
+         $<TARGET_FILE:image_trailer_test> ${CMAKE_CURRENT_SOURCE_DIR}/../tools/ota_image.py
+         ${CMAKE_CURRENT_SOURCE_DIR}/../keys)
 
 # What ESP8266 does instead of TLS and a bootloader that goes back
 add_executable(signed_update_test signed_update_test.cpp ${ota}/src/http_head.cpp ${ota}/src/image_trailer.cpp

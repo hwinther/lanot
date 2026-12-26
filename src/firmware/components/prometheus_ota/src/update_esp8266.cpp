@@ -32,13 +32,6 @@
 #include "prometheus_ota/update_source.hpp"
 #include "sdkconfig.h"
 
-// The keys come from the CMake option LANOT_OTA_PUBLIC_KEY, see CMakeLists.txt
-#ifndef LANOT_OTA_PUBLIC_KEYS
-#define LANOT_OTA_PUBLIC_KEYS ""
-#endif
-static_assert(sizeof CONFIG_LANOT_OTA_PUBLIC_KEYS == 1,
-              "CONFIG_LANOT_OTA_PUBLIC_KEYS is for the other chips. Here it is -DLANOT_OTA_PUBLIC_KEY=<file>");
-
 namespace prometheus::ota {
 
 namespace {
@@ -55,8 +48,9 @@ constexpr uint32_t kRestartDelayMs = 2000;  // to let someone at the console see
 constexpr int kServerStops = 40;            // times half a second; as many again before the device restarts
 constexpr int kServerStarts = 10;           // a second apart
 
+// From src/firmware/keys or LANOT_OTA_PUBLIC_KEY, see CMakeLists.txt
 constexpr PublicKeys kKeys = PublicKeys::parse(LANOT_OTA_PUBLIC_KEYS);
-static_assert(kKeys.valid(), "LANOT_OTA_PUBLIC_KEY: this is not what tools/ota_image.py public-key prints");
+static_assert(kKeys.valid(), "LANOT_OTA_PUBLIC_KEYS is not what tools/ota_image.py public-key prints");
 constexpr bool kEnabled = kKeys.size() > 0;
 
 constexpr SourceRules kSourceRules = {Scheme::kHttp, CONFIG_IDF_TARGET, kBoardRecord.name};
@@ -431,6 +425,8 @@ extern "C" lanot_ota_start_t lanot_ota_start(void) {
 }
 
 extern "C" bool lanot_ota_on_trial(void) { return g_on_trial; }
+
+extern "C" bool lanot_ota_checks_signatures(void) { return kKeys.size() > 0; }
 
 extern "C" void lanot_ota_get_status(lanot_ota_status_t* status) {
   portENTER_CRITICAL();

@@ -96,7 +96,7 @@ void go_back_to_previous_image() {
   ESP_LOGE(kTag, "cannot go back: %s", esp_err_to_name(error));
 }
 
-bool IdfUpdateHal::checks_signatures() { return sizeof(CONFIG_LANOT_OTA_PUBLIC_KEYS) > 1; }
+bool IdfUpdateHal::checks_signatures() { return lanot_ota_checks_signatures(); }
 
 bool IdfUpdateHal::load_key(uint8_t (&key)[kDeviceKeySize]) { return load_device_key(key); }
 
