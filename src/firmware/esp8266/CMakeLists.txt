@@ -23,7 +23,7 @@ idf_build_set_property(C_COMPILE_OPTIONS "-std=gnu11" APPEND)
 
 # The defaults, in limits.hpp and server_limits.hpp, are for chips with several times the RAM.
 # What nodetest.esp8266.conf needs of them is checked by esp8266_limits_test in ../test, which reads them from here.
-idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_COMMANDS=48" APPEND)
+idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_COMMANDS=64" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_KEY=8" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_NODES=18" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "-DLANOT_MAX_MODULES=20" APPEND)

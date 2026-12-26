@@ -149,6 +149,10 @@ kubectl -n <namespace> exec deploy/lanot-hub -- /usr/bin/lanot-hub -remove-firmw
 
 There is no `kubectl cp`, because the image of the hub has no `tar` and no shell.
 
+**From GitHub releases.** The hub can [fetch the images itself](../README.md#images-from-github-releases). The volume is
+writable, so it has a place for them: `"releases": {"repository": "hwinther/lanot", "cache": "/var/lib/lanot-hub/releases"}`
+in `firmware`. It takes egress to GitHub, and `publicKeys`. No release has images for it yet.
+
 **The address in the devices.** Each device only fetches from `url` in its own configuration, under `[Ota ota]`, so this is
 built into the firmware that is flashed the first time. Do not commit the real names:
 
@@ -181,10 +185,20 @@ The device puts its chip and board in the places in braces. A port other than 80
   | Network of the devices | UDP 9195 | The first step of discovery (`udpPort`). Not needed when discovery is off. |
   | The cluster's DNS | UDP and TCP 53 | Only for devices that are configured by name |
 
-  The hub does not use TCP 9195, which the devices also have, and needs nothing on the internet.
+  The hub does not use TCP 9195, which the devices also have. It needs nothing on the internet without `firmware.releases`.
 - **Pods can route to the network of the devices**, and answers find the way back. A network policy only allows traffic. When
   the devices are on a VLAN of their own, the router and its firewall have to let the nodes in, or the pods if their addresses are not
   translated on the way out.
+
+- With `firmware.releases`, more egress:
+
+  | To | Port | For |
+  |---|---|---|
+  | `api.github.com`, `github.com`, `release-assets.githubusercontent.com` | TCP 443 | The list of releases, and the files |
+  | The cluster's DNS | UDP and TCP 53 | Those names |
+
+  The addresses of these change, so a policy by address has to allow TCP 443 to the internet, without the private networks.
+  The hub does not use a proxy.
 
 ### For updates from the hub
 
@@ -226,7 +240,8 @@ no list.
    Only the network of the devices should be let in there, by the network policy (ingress to TCP 8081 from its range) or the
    firewall. These are not in the manifests, because the choice and the address belong to the cluster. Nothing on this way is
    secret, and the device checks the signature.
-5. Nothing new for egress. The devices fetch from the hub, not the other way round.
+5. Nothing new for egress, except with `firmware.releases`: see [above](#cluster-requirements). The devices fetch from the
+   hub, not the other way round.
 
 ### Resource names
 

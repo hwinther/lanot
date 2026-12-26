@@ -162,7 +162,7 @@ func TestOffers(t *testing.T) {
 		{"esp32", "v1.3.0", "abcdef0", unsigned, "different", ""},
 	} {
 		got := image{Chip: c.chip, Version: c.offered, Signature: c.signature}.offerTo(c.running)
-		if want := (offer{c.offered, c.signature, c.relation, c.refused}); got != want {
+		if want := (offer{Version: c.offered, Signature: c.signature, Relation: c.relation, Refused: c.refused}); got != want {
 			t.Errorf("%s runs %s: %+v, want %+v", c.chip, c.running, got, want)
 		}
 	}

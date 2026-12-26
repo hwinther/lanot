@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "lanot/lanot_net.h"
+#include "net_link.hpp"
 #include "net_machine.hpp"
 #include "net_scan.hpp"
 #include "net_text.hpp"
@@ -145,6 +146,13 @@ lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
   } else if (machine.setup_open()) {
     strcpy(status->ip, kSetupAddress);
   }
+  return LANOT_OK;
+}
+
+lanot_err_t lanot_net_get_link(lanot_net_link_t* link) {
+  g_network.advance();
+  if (g_network.machine().link().connected) g_network.machine().on_signal(-58);  // as in the status
+  *link = describe_link(g_network.machine().link(), g_network.time(), Sdk::kIdf);
   return LANOT_OK;
 }
 

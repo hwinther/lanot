@@ -265,8 +265,8 @@ func TestFirmwareInTheAPI(t *testing.T) {
 	put(t, folder, "nodetest/esp8266/board-esp8266.ota.bin", fixture(t, "esp8266.signed"))
 	put(t, folder, "nodetest/esp32/wrong.ota.bin", fixture(t, "esp32.signed"))
 	for uname, want := range map[string]string{
-		"esp8266 NodeTest v1.2.0 v3.4 board-esp8266 ESP8266_RTOS_SDK": `{"version":"v1.3.0","signature":"unchecked","relation":"newer"}`,
-		"esp8266 NodeTest v1.4.0 v3.4 board-esp8266 ESP8266_RTOS_SDK": `{"version":"v1.3.0","signature":"unchecked","relation":"older",` +
+		"esp8266 NodeTest v1.2.0 v3.4 board-esp8266 ESP8266_RTOS_SDK": `{"version":"v1.3.0","signature":"unchecked","source":"directory","relation":"newer"}`,
+		"esp8266 NodeTest v1.4.0 v3.4 board-esp8266 ESP8266_RTOS_SDK": `{"version":"v1.3.0","signature":"unchecked","source":"directory","relation":"older",` +
 			`"refused":"the image is older than the running one"}`,
 		"esp8266 NodeTest v1.2.0 v3.4 other-board ESP8266_RTOS_SDK":     "",
 		"esp32 NodeTest v1.2.0 v6.1.1 board-esp8266 ESP-IDF":            "",
@@ -288,8 +288,8 @@ func TestFirmwareInTheAPI(t *testing.T) {
 	}
 
 	h := startWithFirmware(t, "192.0.2.1:8080", folder)
-	want := fmt.Sprintf(`{"images":[{"device":"nodetest","chip":"esp8266","board":"board-esp8266","version":"v1.3.0","signature":"unchecked",`+
-		`"size":%d,"path":"%s"}],"problems":[{"file":"nodetest/esp32/wrong.ota.bin","reason":"the name is wrong, this is `+
+	want := fmt.Sprintf(`{"images":[{"device":"nodetest","chip":"esp8266","board":"board-esp8266","version":"v1.3.0","signature":"unchecked","source":"directory",`+
+		`"size":%d,"path":"%s"}],"problems":[{"source":"directory","file":"nodetest/esp32/wrong.ota.bin","reason":"the name is wrong, this is `+
 		`nodetest/esp32/board-esp32.ota.bin"}]}`, len(fixture(t, "esp8266.signed")), espPath)
 	if got := do(h, "GET", "/hub/v1/firmware", "").Body.String(); got != want {
 		t.Errorf("%s", got)

@@ -47,7 +47,8 @@ device connects them to [prometheus_net](../prometheus_net/README.md), so that W
 - `adc_read` answers 0 to 4095 on every chip, like `ADC.read()` in MicroPython on ESP32, but 4095 is a different voltage
   on each. On ESP32-S31 it is 2 V. The reading is not calibrated, except on ESP32-S31 where there is no usable raw value.
 - `stats` answers in one line, on the console and over the network:
-  `168488 free, 154176 lowest, 110580 largest block; unused stack: console 4408, net 2172, ...`. All in bytes. Looking at the
+  `168488 free, 154176 lowest, 110580 largest block; unused stack: console 4408, net 2172, ...`. All in bytes. An application can
+  add to it: `nodetest` ends with [the state of the WiFi](../prometheus_net/README.md#a-device-keeps-dropping-off). Looking at the
   stacks turns interrupts off, for a millisecond or so by estimate. It needs `CONFIG_FREERTOS_USE_TRACE_FACILITY`.
 - `sysinfo` reports 0 MB of free file system until something is mounted.
 

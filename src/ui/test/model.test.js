@@ -63,9 +63,37 @@ test("the setup page takes over connect, but only when there is one", () => {
   const [wifi, all] = network();
   assert.equal(wifi.connect, "api/net/connect");
   assert.equal(wifi.setup_open, "api/net/setup_open");
-  assert.deepEqual(all, ["connect", "error", "forget", "ip", "mode", "rssi", "setup_open", "ssid"]);
+  assert.deepEqual(all, [
+    "connect",
+    "connected_for",
+    "disconnect_reason",
+    "disconnect_rssi",
+    "disconnects",
+    "error",
+    "forget",
+    "ip",
+    "last_disconnect",
+    "lowest_rssi",
+    "mode",
+    "rssi",
+    "setup_open",
+    "ssid",
+  ]);
   const [, rest] = network({ setupPage: true });
-  assert.deepEqual(rest, ["error", "forget", "ip", "mode", "rssi", "ssid"]);
+  assert.deepEqual(rest, [
+    "connected_for",
+    "disconnect_reason",
+    "disconnect_rssi",
+    "disconnects",
+    "error",
+    "forget",
+    "ip",
+    "last_disconnect",
+    "lowest_rssi",
+    "mode",
+    "rssi",
+    "ssid",
+  ]);
   // Another node, or one that lacks something, has none
   const nodes = schema.nodes.map((n) => ({ ...n, methods: n.methods.filter((m) => m.name !== "setup_open") }));
   const older = buildModel({ ...schema, nodes }, { setupPage: true });

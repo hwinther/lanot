@@ -61,6 +61,8 @@ std::vector<std::string> start(const std::string& conf, const BoardProfile& boar
   FrameParser parser;
   const std::string cap = send_datagram(dispatcher, parser, "cap\r\n");
   CHECK(cap.size() > 2 * table.size());
+  // Room for a feature or two. The table takes 16 bytes of static memory for each
+  CHECK(table.size() + 8 <= kMaxCommands);
   CHECK(cap.size() + kMaxResponseHead + kMaxCallback + 16 <= kMaxReply);
   if (report) {
     printf("%zu bytes of configuration of %zu, %zu modules of %zu, %zu nodes of %zu, %zu commands of %zu, cap has %zu of "

@@ -23,8 +23,12 @@ struct TaskStats {
 
 constexpr size_t kMaxTaskName = 16;
 
+// Writes more at the end of the answer, starting with "; ". Such as lanot_net_write_link().
+using StatsExtra = void (*)(lanot_reply_t* reply);
+
 // One line, because clients take each line as an answer:
 //   191234 free, 180112 lowest, 110580 largest block; unused stack: console 3912, net 2204
-void write_stats(const MemoryStats& memory, const TaskStats* tasks, size_t count, Reply& reply);
+void write_stats(const MemoryStats& memory, const TaskStats* tasks, size_t count, Reply& reply,
+                 StatsExtra extra = nullptr);
 
 }  // namespace prometheus
