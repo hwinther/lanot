@@ -7,6 +7,7 @@
 //   device_sim --open         on a network, with the setup network opened by hand
 //   device_sim --key          has the test key 000102...1e1f instead of none
 //   device_sim --unsigned     takes every command while it has no key, as with allow_unsigned = true
+//   device_sim --name <name>  has this name instead of none
 //   device_sim --schema       prints the body of /schema/v2, for test/schema.json
 #include <signal.h>
 #include <time.h>
@@ -74,6 +75,16 @@ class MemoryStore final : public AuthStore {
   }
   bool save_counter(uint32_t counter) override {
     record.counter = counter;
+    return true;
+  }
+};
+
+class MemoryNames final : public NameStore {
+ public:
+  std::string stored;
+  void load(char (&name)[kMaxDeviceName + 1]) override { snprintf(name, sizeof name, "%s", stored.c_str()); }
+  bool save(const char* name) override {
+    stored = name;
     return true;
   }
 };
@@ -238,6 +249,7 @@ int main(int argc, char** argv) {
   bool open = false;
   bool allow_unsigned = false;
   static MemoryStore store;
+  static MemoryNames names;
   static std::string page;
   for (int i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--schema") == 0) {
@@ -249,6 +261,8 @@ int main(int argc, char** argv) {
       for (size_t n = 0; n < kDeviceKeySize; ++n) store.record.key[n] = static_cast<uint8_t>(n);
     } else if (strcmp(argv[i], "--unsigned") == 0) {
       allow_unsigned = true;
+    } else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) {
+      names.stored = argv[++i];
     } else if (strcmp(argv[i], "--open") == 0) {
       open = true;
     } else if (strcmp(argv[i], "--page") == 0 && i + 1 < argc) {
@@ -277,6 +291,7 @@ int main(int argc, char** argv) {
 
   static Dispatcher dispatcher(root, platform);
   dispatcher.auth().begin(store, "a0b1c2d3e4f5", allow_unsigned);
+  dispatcher.name().begin(names);
   if (print_schema) {
     class : public TextSink {
       void write(const char* data, size_t length) override { fwrite(data, 1, length, stdout); }

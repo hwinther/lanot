@@ -484,14 +484,33 @@ static void test_text() {
 
   char hostname[LANOT_NET_HOSTNAME_SIZE];
   const auto host = [&](const std::string& name) {
-    make_hostname(name.c_str(), hostname);
+    make_hostname(nullptr, name.c_str(), hostname);
     return std::string(hostname);
   };
   CHECK(host("NodeTest") == "nodetest");
   CHECK(host("--Living  room_1!") == "living-room-1");
-  CHECK(host("") == "lanot" && host("\xc3\xa6") == "lanot");
+  CHECK(host("") == "lanot" && host("\xe5\xae\xa2\xe5\x8e\x85") == "lanot");
   CHECK(host(std::string(80, 'a')) == std::string(32, 'a'));
   CHECK(host(std::string(31, 'a') + "-b") == std::string(31, 'a'));
+
+  // The name that the owner gave, and the one from the configuration when nothing is left of it
+  const auto own = [&](const char* name) {
+    make_hostname(name, "nodetest", hostname);
+    return std::string(hostname);
+  };
+  CHECK(own(nullptr) == "nodetest" && own("") == "nodetest");
+  CHECK(own("Stue") == "stue" && own("Stue, vinduet") == "stue-vinduet");
+  CHECK(own(u8"Bl\u00e5b\u00e6r p\u00e5 kj\u00f8kkenet") == "blabaer-pa-kjokkenet");
+  CHECK(own(u8"\u00c6\u00d8\u00c5 \u00d6\u00dc\u00c9\u00ff") == "aeoa-ouey");
+  CHECK(own(u8"Sma\u030a rom") == "sma-rom");  // the mark on its own, as macOS may write it
+  CHECK(own(u8"\u00d7 \u00f7 \u00de") == "nodetest" && own(u8"\u5ba2\u5385") == "nodetest" && own("...") == "nodetest");
+  CHECK(own(u8"\u5ba2\u5385 2") == "2");
+  for (size_t length = 28; length <= 34; ++length) {
+    // Never half of the two letters, and never too long
+    const std::string made = own((std::string(length, 'a') + u8"\u00e6").c_str());
+    CHECK(made == std::string(std::min<size_t>(length, 32), 'a') + (length <= 30 ? "ae" : ""));
+  }
+  CHECK(own("\xc3") == "nodetest" && own("a\xcc") == "a");  // cut off: does not read past the end
 
   char ssid[LANOT_NET_SSID_SIZE];
   const uint8_t mac[6] = {1, 2, 3, 0x0a, 0xbc, 0xde};

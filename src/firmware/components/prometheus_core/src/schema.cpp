@@ -181,6 +181,10 @@ void write_extended_schema(Dispatcher& dispatcher, TextSink& sink) {
   const CommandTable& table = dispatcher.table();
   sink.write("{\"version\": 1, \"device\": ");
   write_json_string(sink, dispatcher.root().class_name());
+  if (dispatcher.name().get()[0] != '\0') {
+    sink.write(", \"name\": ");
+    write_json_string(sink, dispatcher.name().get());
+  }
   sink.write(", \"nodes\": [");
   bool separator = false;
   for (size_t i = 0; i < table.size(); ++i) {

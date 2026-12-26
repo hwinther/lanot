@@ -513,7 +513,8 @@ void test_modules() {
               "{\"name\": \"value\", \"url\": \"api/button/value\", \"command\": \"sv\", \"replies\": true, "
               "\"kind\": \"read\", \"type\": \"bool\", \"unit\": null, \"args\": []}]}], "
               "\"commands\": [{\"command\": \"die\", \"auth\": \"signed\"}, {\"command\": \"reset\", \"auth\": \"signed\"}, "
-              "{\"command\": \"key\", \"auth\": \"local\"}, {\"command\": \"rescan\", \"auth\": \"open\"}]}");
+              "{\"command\": \"key\", \"auth\": \"local\"}, {\"command\": \"name\", \"auth\": \"signed_or_setup\"}, "
+              "{\"command\": \"rescan\", \"auth\": \"open\"}]}");
   }
   CHECK_STR(udp(dispatcher, "cap\r\n"), "\r\n");
 

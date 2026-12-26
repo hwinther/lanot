@@ -102,6 +102,12 @@ class SilentStore : public AuthStore {
   bool save_counter(uint32_t) override { return true; }
 };
 
+class SilentNames : public NameStore {
+ public:
+  void load(char (&name)[kMaxDeviceName + 1]) override { name[0] = '\0'; }
+  bool save(const char*) override { return true; }
+};
+
 constexpr char kDevice[] = "a0b1c2d3e4f5";
 constexpr uint8_t kNoKey[kDeviceKeySize] = {};
 uint32_t number = 0;
@@ -199,6 +205,8 @@ int main() {
   static Dispatcher dispatcher(root, platform);
   static SilentStore store;
   dispatcher.auth().begin(store, kDevice);
+  static SilentNames names;
+  dispatcher.name().begin(names);
   JsonApi api(dispatcher);
   Deepest http;
   Deepest text;
@@ -272,6 +280,19 @@ int main() {
     CHECK(status == HttpStatus::kForbidden);
   }
 
+  size_t naming = 0;
+  {
+    char arguments[256] = "value=Bl\xc3\xa5" "b\xc3\xa6rst\xc3\xb8 ved \xc3\xb8stre vindu, andre etasje 1234";  // as long as it can be
+    sign(arguments, sizeof arguments, "name");
+    char target[300];
+    snprintf(target, sizeof target, "name?%s", arguments);
+    static CopySink sink;
+    HttpStatus status = HttpStatus::kNotFound;
+    naming = depth([&] { status = api.handle(target, strlen(target), sink); });
+    CHECK(status == HttpStatus::kOk);
+    CHECK(sink.used == 15 && memcmp(sink.text, "{\"value\": \"ok\"}", 15) == 0);
+  }
+
   // Everything is lost and found again
   Deepest rescan;
   devices.i2c.clear();
@@ -307,6 +328,7 @@ int main() {
   printf("%5zu deepest as text, the console: %s\n", text.bytes, text.what);
   printf("%5zu the same without the drivers: %s\n", core_text.bytes, core_text.what);
   printf("%5zu checking a signature: %s\n", checking.bytes, checking.what);
+  printf("%5zu giving the device a name, signed\n", naming);
   printf("%5zu refusing a command without one\n", refusing);
   printf("%5zu rescan: %s\n", rescan.bytes, rescan.what);
   printf("%5zu sensor values on the display\n", events.bytes);
@@ -314,6 +336,7 @@ int main() {
   // The tasks have 6144, 4096 and 3072. The rest is for what is not in here
   CHECK(http.bytes < 4096);
   CHECK(checking.bytes < http.bytes);
+  CHECK(naming < http.bytes);
   CHECK(rescan.bytes < 4096);
   CHECK(text.bytes < 3072);
   CHECK(events.bytes < 2560);

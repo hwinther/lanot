@@ -69,6 +69,10 @@ typedef enum {
 typedef struct {
     /* Copied. Gives the hostname and, with the end of the MAC address, the name of the setup network. */
     const char *device_name;
+    /* Copied. The name that the owner gave this one device, in UTF-8. The host name is made of it when it is set, with the
+     * letters that a host name can have. NULL or empty when there is none. The setup network keeps the other name, so that
+     * it is what the documentation says, and tells the neighbours nothing. */
+    const char *own_name;
     /* How long the setup network stays open. 0 is LANOT_NET_SETUP_WINDOW_DEFAULT_S. */
     uint32_t setup_window_s;
     /* For a battery node that joins for a minute: never opens the setup network, waits up to 60 seconds between attempts
@@ -116,6 +120,9 @@ lanot_err_t lanot_net_get_link(lanot_net_link_t *link);
  * did before. `password` is NULL or empty for an open network. LANOT_ERR_INVALID_ARG if either has an
  * impossible length. This is for the console, a button or a display, and works at any time. */
 lanot_err_t lanot_net_set_credentials(const char *ssid, const char *password);
+
+/* Another own_name, NULL or empty for none. The device has the new host name from the next time it joins a network. */
+lanot_err_t lanot_net_set_own_name(const char *own_name);
 
 /* Erases the stored credentials and opens the setup network. */
 lanot_err_t lanot_net_forget(void);

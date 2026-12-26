@@ -127,10 +127,48 @@ These work on the console only, at any time:
 Over the network, `connect` and the `Network` commands `wc`, `wf`, `wa` and `wn` only work while the setup network is open.
 
 **Commands that restart, update or reconfigure the device need a signature over the network:** `reset`, `die`, `ota` and `os`,
-setting the clock with `dsv`, and `connect`, `wc`, `wf` and `wa` from outside the setup network. The console may run all of them. A device
+setting the clock with `dsv`, and `connect`, `wc`, `wf`, `wa` and setting the `name` from outside the setup network. The console may run all of them. A device
 without a key refuses them over the network. How to make a key and what a signed command looks like is in
 [command-authentication.md](../../docs/command-authentication.md). For now `allow_unsigned = true` in the nodetest configurations opens
 them all on a device without a key, see [issue 85](https://github.com/hwinther/lanot/issues/85).
+
+## A name for each device
+
+Devices with the same firmware are all `NodeTest` and all have the host name `nodetest`. To tell them apart, give each one a name:
+
+| | |
+|---|---|
+| `name` | Answers the name, or `None`. Anyone may ask |
+| `name Stue, vinduet` | Sets it, and answers `ok` or what is wrong with it. Over HTTP it is `/name?value=Stue%2C%20vinduet` |
+| `name none` | Removes it. So does an empty one |
+
+It can be set on the serial console, on the setup network (the setup page has a field for it), and with a
+[signature](../../docs/command-authentication.md) from anywhere else. Over UDP and TCP, a name with `&` only works in the form
+`name <name>`, since arguments are not decoded there.
+
+**What can be a name:** 1 to 48 bytes of UTF-8. `æ`, `ø` and `å` take two each, most emoji four. Letters of any language, digits,
+punctuation and single spaces inside it are fine. Not allowed are control characters and line breaks, characters that turn the
+direction of the text around them, and spaces and other characters that nobody sees. Spaces at the ends are cut off.
+
+**What it changes:**
+
+- `name` in `/schema/v2`, which the [web page](../ui/README.md) and the [hub](../hub/README.md) show. It counts at once.
+- **The host name**, which the router gets with DHCP, from the next time the device joins a network. It is made of the letters and
+  digits: `Stue, vinduet` becomes `stue-vinduet`, and `Blåbær på kjøkkenet` becomes `blabaer-pa-kjokkenet`. If nothing is left, it
+  is the one from `device` in the configuration. Two devices with the same name have the same host name. The firmware has no mDNS.
+
+**What it does not change:**
+
+- **`uname`**, and `device` in the schema. They say what kind of device it is. Clients split `uname` at the spaces, and the hub
+  compares the kind with what was approved, so a new name does not make it another device.
+- **The setup network** is always `<device>-<end of the MAC address>`, such as `nodetest-0abcde`. This is what the instructions tell
+  to look for, it is different for each device already, and everyone in range can read it.
+
+The name is in NVS and stays there during updates and restarts. **`forget` keeps it**, because that is for a device that moves to
+another network or gets a new router, and it is still the same device. Before giving a device away, use `erase-flash`, which
+also takes the device key and the WiFi credentials.
+
+A [battery node](../../docs/battery-node.md) has no commands, so it has no such name.
 
 ## First flash
 

@@ -10,6 +10,7 @@ and fixed buffers for everything that comes from the network (sizes in `limits.h
 | `lanot/lanot_core.h` | The C interface. The only header a module may include. |
 | `prometheus/dispatcher.hpp` | Runs commands: `cap`, `uname`, ..., the node tree, `reset`/`die`, custom commands |
 | `prometheus/auth.hpp`, `sha256.hpp` | [Who may run which command](../../../../docs/command-authentication.md): signatures, the counter and the device key |
+| `prometheus/device_name.hpp` | [The name of one device](../../README.md#a-name-for-each-device): what is allowed, and the command `name` |
 | `prometheus/json_api.hpp` | HTTP/JSON requests without the HTTP |
 | `prometheus/frame.hpp`, `args.hpp` | `command\rkey=value&flag\n` |
 | `prometheus/url_decode.hpp` | Percent-decoding of HTTP arguments |
@@ -36,6 +37,7 @@ static prometheus::ModuleManager modules(root);
 modules.load(config, board);
 static prometheus::Dispatcher dispatcher(root, platform);  // one for all servers
 dispatcher.auth().begin(store, device_id);  // or signed commands only run on the console
+dispatcher.name().begin(name_store);  // or it has no name of its own
 ```
 
 These objects are several kilobytes; make them static rather than putting them on a task stack.

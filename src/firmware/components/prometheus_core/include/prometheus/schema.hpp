@@ -24,6 +24,9 @@ void write_schema_uri(const CommandTable& table, TextSink& sink);
 // auth: who may run it, see lanot_auth_t: signed, signed_args, signed_or_setup, local or open. A method without it is open.
 // commands: what is not in the tree. There, auth is always given.
 //
+// After "device" comes "name": "Stue" when the owner has given the device one, see device_name.hpp. "device" is what kind of
+// device it is, and stays the same.
+//
 // Call it with the platform lock held.
 void write_extended_schema(Dispatcher& dispatcher, TextSink& sink);
 

@@ -147,6 +147,8 @@ int main(int argc, char** argv) {
   bool allow_unsigned = false;
   if (config.get("allow_unsigned") != nullptr && !parse_bool(config.get("allow_unsigned"), &allow_unsigned)) return 1;
   dispatcher.auth().begin(store, "a0b1c2d3e4f5", allow_unsigned);
+  static FakeNameStore names;
+  dispatcher.name().begin(names);
   static NetworkServer server(dispatcher, root, options);
   platform.server = &server;
   // Someone at the serial console sets the test key

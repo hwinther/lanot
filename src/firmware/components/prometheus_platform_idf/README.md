@@ -8,6 +8,7 @@ What [prometheus_core](../prometheus_core/README.md) needs from the chip, on ESP
 | `prometheus_idf/hal.hpp` | `IdfHal`: GPIO, ADC, I2C, 1-Wire, pulses and pixels |
 | `prometheus_idf/console.hpp` | `SerialConsole`: commands from the default console |
 | `prometheus_idf/auth_store.hpp` | Keeps the [device key and the counter](../../../../docs/command-authentication.md) in NVS |
+| `prometheus_idf/name_store.hpp` | Keeps the [name of the device](../../README.md#a-name-for-each-device) in NVS |
 | `prometheus_idf/stats.hpp` | The command `stats` |
 
 `auth_store.cpp`, `console.cpp` and `stats.cpp` also build with ESP8266_RTOS_SDK, for the [ESP8266 project](../../esp8266/README.md). The rest does not.

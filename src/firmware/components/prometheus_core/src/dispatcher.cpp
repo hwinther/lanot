@@ -16,7 +16,8 @@ struct SystemCommand {
 };
 
 // `die` and `reset` first: they can be turned off
-constexpr SystemCommand kSystemCommands[] = {{"die", LANOT_SIGNED}, {"reset", LANOT_SIGNED}, {"key", LANOT_LOCAL}};
+constexpr SystemCommand kSystemCommands[] = {{"die", LANOT_SIGNED}, {"reset", LANOT_SIGNED}, {"key", LANOT_LOCAL},
+                                             {"name", LANOT_SIGNED_OR_SETUP}};
 constexpr size_t kResetCommands = 2;
 constexpr size_t kSystemCommandCount = sizeof kSystemCommands / sizeof kSystemCommands[0];
 
@@ -174,6 +175,11 @@ DispatchResult Dispatcher::handle(const char* command, size_t length, const Args
     return run(*entry, args, reply);
   }
 
+  if (strcmp(text, "name") == 0 && !args.has("value")) {  // anyone may read it
+    name_.command(nullptr, reply);
+    return DispatchResult::kReplied;
+  }
+
   lanot_auth_t auth = LANOT_SIGNED;
   const char* name = nullptr;
   for (size_t i = 0; (name = other_command(i, &auth)) != nullptr && !first_word_is(text, name);) ++i;
@@ -182,6 +188,12 @@ DispatchResult Dispatcher::handle(const char* command, size_t length, const Args
 
   if (strcmp(name, "key") == 0) {
     auth_.key_command(text[3] == ' ' ? text + 4 : args.string("value"), origin, reply);
+    return DispatchResult::kReplied;
+  }
+  if (strcmp(name, "name") == 0) {
+    // A flag without = is an empty name, not a question: it needed a signature
+    const char* value = args.string("value");
+    name_.command(text[4] == ' ' ? text + 5 : value != nullptr ? value : "", reply);
     return DispatchResult::kReplied;
   }
   if (options_.reset_enabled) {

@@ -60,6 +60,9 @@ esp_err_t install_driver() {
 #endif
 }
 
+// A byte after the first one of a character in UTF-8, such as the second one of æ.
+bool continues_character(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
+
 // Waits for input.
 ssize_t read_input(char* data, size_t size) {
 #if CONFIG_IDF_TARGET_ESP8266
@@ -114,6 +117,7 @@ void SerialConsole::input(char c) {
   }
   if (c == '\b' || c == 0x7f) {
     if (length_ > 0) {
+      while (length_ > 1 && continues_character(line_[length_ - 1])) --length_;
       --length_;
       fputs("\b \b", stdout);
     }
@@ -128,7 +132,11 @@ void SerialConsole::input(char c) {
   const bool hidden =
       hides_key_input(line_, length_) || (hooks_.hides_input != nullptr && hooks_.hides_input(line_, length_));
   line_[length_++] = c;
-  putchar(hidden ? '*' : c);
+  if (!hidden) {
+    putchar(c);
+  } else if (!continues_character(c)) {
+    putchar('*');
+  }
 }
 
 bool SerialConsole::is_tree_command(const char* word, size_t length) {
