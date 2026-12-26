@@ -53,7 +53,7 @@ The API is in [the README of the UI](../ui/README.md#hub-api). The hub is not a 
 
 - Only devices in the list, by `id`. A request cannot name an address. Discovered devices count from when they are
   approved.
-- Only `schema/v2`, `version`, `uname`, `uptime`, `sysinfo`, `auth`, `reset`, and commands below `api/`. Not `die`, after which
+- Only `schema/v2`, `version`, `uname`, `uptime`, `sysinfo`, `auth`, `reset`, `name`, and commands below `api/`. Not `die`, after which
   a device has no network services, and not `key`.
 - [Signatures](../../docs/command-authentication.md) as they are. **The hub has no device keys**: the page signs in the browser,
   and the device checks. When it refuses, the hub answers 403 with the code `refused` and the reason from the device.
@@ -101,12 +101,12 @@ is not found; put it in `devices`.
 | Limit | Value |
 |---|---|
 | Datagrams | 50 per second in all, and 2 for an address in a scan: at most 2048 in a scan, which then takes about 45 seconds |
-| HTTP | One request to an address in a scan, 4 addresses at a time, 5 seconds each. It shares the two places for each device with the web UI. |
+| HTTP | Two requests to an address in a scan, `uname` and [`name`](#names), 4 addresses at a time, 5 seconds each. It shares the two places for each device with the web UI. |
 | Between scans | `interval` and up to 10% more or less. The first scan starts within 5 seconds. |
 | Something that answers UDP but is not a device | Skipped for 1, 3, 7, 15 and then 31 scans |
 | A device that was not approved and stops answering | Off the list after 3 scans |
 
-So a device gets at most three packets or connections from a scan, where its
+So a device gets at most four packets or connections from a scan, where its
 [limit](../firmware/components/prometheus_server/README.md#limits) is 100 per second after a burst of 200.
 
 The first and last address of a range are not scanned, since they are usually the network and its broadcast address. When
@@ -131,8 +131,7 @@ Devices prove nothing about themselves. Anything in the ranges can answer like o
 
 - **A found device waits for approval**, which is "Add" on the page. Until then it is listed under `found`, and the hub passes
   nothing on to it. The hub decides this for each request; the page has no part in it.
-- **A device cannot add, rename or replace anything.** Its id comes from its address, and its name from the person who added
-  it. One that gives the name of another device is one more device under `found`, also when the other one is gone.
+- **A device cannot add or replace anything, or change a [name](#names) that a person gave it here.** Its id comes from its address. One that gives the name of another device is one more device under `found`, also when the other one is gone.
 - **An approval is for an address and the name the device gives**, such as `NodeTest`. That name is the kind of device, so two
   of a kind have the same one; the address tells them apart. When another name answers at the address, the hub stops
   passing calls on and lists the device as `changed`, until it is approved again or the first one is back. A new
@@ -153,6 +152,22 @@ Devices prove nothing about themselves. Anything in the ranges can answer like o
 
 Everyone who can reach the hub can approve and forget, as there is no login, and sees the addresses of all devices.
 
+### Names
+
+A device is shown under the first of these that it has:
+
+1. The name that a person gave it in the hub: `name` in the configuration, or the one typed at "Add".
+2. The [name that it has itself](../firmware/README.md#a-name-for-each-device), which its owner set on the device.
+3. Its `id` from the configuration, or `NodeTest 192.0.2.10` for one that discovery found.
+
+The hub comes first because a device can claim any name, also that of another one, and because it should not change what people
+have chosen here. The name that a device has itself is on its card too when it is not the one shown. For a device that waits
+for approval it is only text on the card: it decides nothing, and a new one does not make a device `changed`.
+
+The hub asks for `name` together with `uname`. MicroPython devices are not asked, since they do not have it. A name that is not
+UTF-8, has more than 64 characters, or has control characters or invisible ones, is treated as none. "Rename" on the page of a
+device changes the name in the device, with a signature that the device checks.
+
 ### State file
 
 The hub replaces the file in one step, so its directory has to be writable for uid 65532: mount a directory, not the
@@ -170,6 +185,8 @@ the ones that wait:
     {
       "id": "d-192-0-2-10",
       "name": "Living room",
+      "named": true,
+      "ownName": "Stue",
       "source": "discovered",
       "address": "192.0.2.10:8080",
       "status": "online",
@@ -194,6 +211,8 @@ the ones that wait:
 
 | Field of a device | |
 |---|---|
+| `name`, `named` | What to call it, see [Names](#names). `named` is `true` when a person gave that name here, and missing otherwise. |
+| `ownName` | What it calls itself. Missing when it has no name, or none that can be shown. Those under `found` have it too. |
 | `source` | `config` or `discovered`. Only the second kind can be forgotten. |
 | `status` | `online`, `offline`, or `unknown` until the first check is done |
 | `device`, `chip`, `board` | From its `uname`. Missing when that is not known, or not one. |
@@ -213,7 +232,7 @@ Calls to `/hub/v1/devices/<id>/...` for a device that is not in `devices` get 40
 
 ### Whether devices answer
 
-Asking for the list makes the hub check on the devices in it, in the background: `version` and `uname`, at most every 15
+Asking for the list makes the hub check on the devices in it, in the background: `version`, `uname` and `name`, at most every 15
 seconds for a device however many pages are open, 16 devices at a time, 5 seconds each. The list itself does not wait. When
 nobody looks, nothing is checked. Devices under `found` are left alone.
 

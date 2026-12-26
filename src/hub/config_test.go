@@ -29,7 +29,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("config %+v", cfg)
 	}
 	want := []device{
-		{ID: "a", Name: "a", Address: "192.0.2.10:8080", Source: "config"}, {ID: "b", Name: "Greenhouse", Address: "greenhouse.example:80", Source: "config"},
+		{ID: "a", Name: "a", Address: "192.0.2.10:8080", Source: "config"}, {ID: "b", Name: "Greenhouse", Address: "greenhouse.example:80", Source: "config", named: true},
 		{ID: "c", Name: "c", Address: "[2001:db8::1]:8080", Source: "config"}, {ID: "d", Name: "d", Address: "[2001:db8::1]:8080", Source: "config"},
 	}
 	for i, d := range cfg.Devices {

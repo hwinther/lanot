@@ -125,6 +125,7 @@ type lanDevice struct {
 	mu      sync.Mutex
 	uname   string // what it answers over UDP
 	overWeb string // and over HTTP
+	own     string // the name that its owner gave it
 	probes  []string
 	web     []string
 }
@@ -196,7 +197,13 @@ func (l *lan) add(address, uname string) *lanDevice {
 			http.Redirect(w, r, "http://127.0.0.14:"+fmt.Sprint(l.cfg.Discovery.HTTPPort)+"/uname", http.StatusFound)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"value": dev.overWeb})
+		value := &dev.overWeb
+		if r.URL.Path == "/name" {
+			if value = &dev.own; *value == "" {
+				value = nil
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]*string{"value": value})
 	})}
 	go func() { _ = server.Serve(tcp) }()
 	go func() {
@@ -225,6 +232,12 @@ func (dev *lanDevice) answer(uname, overWeb string) {
 	dev.mu.Lock()
 	defer dev.mu.Unlock()
 	dev.uname, dev.overWeb = uname, overWeb
+}
+
+func (dev *lanDevice) call(own string) {
+	dev.mu.Lock()
+	defer dev.mu.Unlock()
+	dev.own = own
 }
 
 func (dev *lanDevice) asked() (probes, web string) {
@@ -282,7 +295,7 @@ func TestFoundDevicesWaitForApproval(t *testing.T) {
 	expect(t, do(l.h, "GET", device2+"version", ""), 404, "unknown_device")
 	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 404, "unknown_device")
 	for _, dev := range []*lanDevice{one, two} {
-		if probes, web := dev.asked(); probes != "uname\r\n" || web != "GET /uname" {
+		if probes, web := dev.asked(); probes != "uname\r\n" || web != "GET /uname,GET /name" {
 			t.Errorf("%s was asked %q and %q", dev.address, probes, web)
 		}
 	}
@@ -299,7 +312,7 @@ func TestFoundDevicesWaitForApproval(t *testing.T) {
 		strings.Contains(web, "reset") || strings.Contains(web, "die") {
 		t.Error(web)
 	}
-	if _, web := two.asked(); web != "GET /uname" {
+	if _, web := two.asked(); web != "GET /uname,GET /name" {
 		t.Error(web)
 	}
 	expect(t, do(l.h, "POST", discovered+"approve", `{"device": "NodeTest"}`), 200, "{}")

@@ -5,12 +5,15 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 type listed struct {
 	ID, Name, Source, Address, Status, Device, Chip, Board, Version string
+	OwnName                                                         string
+	Named                                                           bool
 	LastSeen                                                        time.Time
 }
 
@@ -61,11 +64,16 @@ func newBoard(t *testing.T, address string) (http.Handler, func()) {
 	}
 }
 
-func speaks(version, uname string) http.HandlerFunc {
+func speaks(version, uname string) http.HandlerFunc { return named(version, uname, "") }
+
+func named(version, uname, own string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		value := version
-		if r.URL.Path == "/uname" {
+		switch r.URL.Path {
+		case "/uname":
 			value = uname
+		case "/name":
+			value = own
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"value": value})
 	}
@@ -94,7 +102,7 @@ func TestStatus(t *testing.T) {
 	for range 20 {
 		listOf(t, h)
 	}
-	if d.asked() != "GET /version,GET /uname" {
+	if d.asked() != "GET /version,GET /uname,GET /name" {
 		t.Error(d.asked())
 	}
 
@@ -127,6 +135,49 @@ func TestStatusTextsAreBounded(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOwnName(t *testing.T) {
+	for own, want := range map[string]string{
+		"Blåbær på kjøkkenet": "Blåbær på kjøkkenet", "<b>Stue</b> & \"bod\"": "<b>Stue</b> & \"bod\"", "": "",
+		strings.Repeat("ø", maxName): strings.Repeat("ø", maxName), strings.Repeat("ø", maxName+1): "",
+		"a\nb": "", "a\x1b[1mb": "", "a\u0085b": "", "a\u202eb": "", "a\u2066b": "", "a\u200bb": "", "a\u00a0b": "",
+	} {
+		d := newDevice(t, named("1.0", unameEsp, own))
+		h, _ := newBoard(t, d.Listener.Addr().String())
+		got := until(t, h, hasStatus(statusOnline)).Devices[0]
+		if got.OwnName != want || got.Device != "NodeTest" || want != "" && !got.Named && got.Name != want {
+			t.Errorf("%q: %+v", own, got)
+		}
+	}
+	// A MicroPython device is not asked
+	d := newDevice(t, named("1.0", unameMicro, "x"))
+	h, _ := newBoard(t, d.Listener.Addr().String())
+	if got := until(t, h, hasStatus(statusOnline)).Devices[0]; got.OwnName != "" || strings.Contains(d.asked(), "/name") {
+		t.Errorf("%+v %s", got, d.asked())
+	}
+}
+
+// The new name is in the list at once, and not only after the next check.
+func TestRename(t *testing.T) {
+	var own atomic.Value
+	own.Store("Stue")
+	d := newDevice(t, func(w http.ResponseWriter, r *http.Request) {
+		if value := r.URL.Query().Get("value"); value != "" {
+			own.Store(value)
+			_, _ = io.WriteString(w, `{"value": "ok"}`)
+			return
+		}
+		named("1.0", unameEsp, own.Load().(string))(w, r)
+	})
+	h := start(t, config{}, d.Listener.Addr().String())
+	until(t, h, func(all listAnswer) bool { return all.Devices[0].OwnName == "Stue" })
+	expect(t, do(h, "GET", base+"name", ""), 200, `"Stue"`)
+	expect(t, do(h, "POST", base+"name", `{"value": "Loft & bod", "_n": "1", "_mac": "ab"}`), 200, "ok")
+	if !strings.Contains(d.asked(), "GET /name?_mac=ab&_n=1&value=Loft%20%26%20bod") {
+		t.Error(d.asked())
+	}
+	until(t, h, func(all listAnswer) bool { return all.Devices[0].OwnName == "Loft & bod" })
 }
 
 func TestACallCountsAsSeen(t *testing.T) {

@@ -17,7 +17,7 @@ test("only the page of the hub has the list of a hub", options, () => {
 
 test("both pages show and set up a device", options, () => {
   for (const name of ["index.html", "hub.html"]) {
-    for (const text of ["schema/v2", "Pause updates", "WiFi setup", "Device key"]) {
+    for (const text of ["schema/v2", "Pause updates", "WiFi setup", "Device key", "Rename", "Name of this device"]) {
       assert.ok(read(name).includes(text), `${name}: ${text}`);
     }
   }

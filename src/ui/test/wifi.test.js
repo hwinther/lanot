@@ -199,7 +199,11 @@ test("the setup page is for a device that says so", async () => {
   const methods = Object.entries(wifi).map(([name, url]) => ({ name, url, kind: "read", type: "string", args: [] }));
   const schema = { version: 1, device: "D", nodes: [{ path: "root.net", class: "Network", methods }] };
   const device = (open) => ({ schema: async () => schema, call: async () => open });
-  assert.deepEqual(await findSetup(device(true)), wifi);
+  assert.deepEqual(await findSetup(device(true)), { ...wifi, own: null });
+  schema.commands = [{ command: "name", auth: "signed_or_setup" }];
+  assert.equal((await findSetup(device(true))).own, "");
+  schema.name = "Stue";
+  assert.equal((await findSetup(device(true))).own, "Stue");
   assert.equal(await findSetup(device(false)), null);
   assert.equal(await findSetup({ schema: async () => ({ ...schema, nodes: [] }) }), null);
   assert.equal(await findSetup({ schema: () => Promise.reject(offline()) }), null);

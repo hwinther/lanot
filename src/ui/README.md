@@ -42,7 +42,7 @@ node dev/server.mjs --device http://192.0.2.10:8080   # a real device, or the si
 ```
 
 They serve the built page at <http://localhost:5173/>; run `npm run build` after a change.
-`UNAME` is what the made-up device answers to `uname`, such as `UNAME="esp8266 NodeTest v0.4.0 v3.4 lolin-d1-mini ESP8266_RTOS_SDK"`.
+`NAME` is a name that the made-up device has been given. `UNAME` is what it answers to `uname`, such as `UNAME="esp8266 NodeTest v0.4.0 v3.4 lolin-d1-mini ESP8266_RTOS_SDK"`.
 
 The simulator is the firmware's own node tree and HTTP server, built for Linux with made-up hardware (`dev/sim`). It
 serves the page too, as a device does:
@@ -65,8 +65,15 @@ To update it: `docker build --target sim-schema --output src/ui/test -f src/ui/D
 
 ## Which device it is
 
-Devices of one kind have the same name, so below the name the page shows the chip, the board and the firmware version, and
-the address when it came from the device itself. The tab has the name, the chip and the board.
+The heading is the first of these that there is: the name that someone gave the device in the hub, the
+[name that it has itself](../firmware/README.md#a-name-for-each-device), and the name of its class, which all devices with the same
+firmware have. The line below has the others, the chip, the board and the firmware version, and the address when the page came
+from the device itself. The tab has the heading, the chip and the board.
+
+**"Rename"** sets the name in the device, also through a hub. It needs a signature, as [below](#the-device-key), and the form shows
+the reason when the device refuses. An empty name removes it. Where the hub has a name for the device, that one stays the
+heading, and the new one is in the line below. The button is there when the schema has `name` in its `commands`, so not with older
+firmware.
 
 They are from `uname`, which the page asks for when it connects, and not again while the device answers. `parseUname` in
 `src/model.js` reads it by the same rules as the hub does for its list. What a device leaves out is not shown. Through a
@@ -104,7 +111,7 @@ Things to know:
 ## The list of a hub
 
 `hub-view.js` shows the added devices, each with its status, address, board and version, and below them the ones that
-[discovery](../hub/README.md#discovery) has found, with "Add" and a field for a name. Added ones have "Forget", which asks once
+[discovery](../hub/README.md#discovery) has found, with "Add" and a field for a name. Both kinds of cards tell what a device calls itself. Added ones have "Forget", which asks once
 more, unless they are from the configuration of the hub. Which devices may be used is decided by the hub, not here.
 
 - The page asks for the list every 5 seconds, and every second while the hub has not checked on all devices yet. It waits longer
@@ -137,7 +144,9 @@ a network instead of its functions. The page of a hub does not have it. On a pho
    and on the display if it has one.
 2. Open `http://192.168.4.1:8080/`. It has to be typed: nothing leads the phone there, see below.
 3. Pick the network from the list, or type its name. See [below](#networks-in-range).
-4. Enter the password and send the form. The device makes three attempts, and the page asks every second how it goes. After
+4. Enter the password. The field for a name is optional. The device gets the name before it connects, so that the router gets
+   the host name made of it. If the device refuses the name, the form says why, and nothing has been sent about the network.
+   Send the form. The device makes three attempts, and the page asks every second how it goes. After
    the last one it says what was wrong, and the setup network stays open.
 5. When the device has connected, the page shows its new address. That has to be read now or kept: the setup network
    closes 10 seconds later, and the phone goes back to its own network. The result stays on the screen without a
@@ -182,15 +191,16 @@ with it, so the last step would need another solution.
 
 What the page needs from a hub. The paths of a device are the same as on the device, below a base for each device.
 
-| Request                                                                  | Answer                                                                                                                    |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `GET /hub/v1/devices`                                                    | `{"devices": [{"id": "greenhouse", "name": "Greenhouse"}]}`, with more, see [the README of the hub](../hub/README.md#api) |
-| `POST /hub/v1/discovery/<id>/approve`, `forget`                          | `{}`                                                                                                                      |
-| `GET /hub/v1/firmware`                                                   | The [images for updates](../hub/README.md#in-the-api) that the hub has, and files it cannot use                           |
-| `GET /hub/v1/devices/<id>/schema/v2`                                     | As the device answers                                                                                                     |
-| `GET /hub/v1/devices/<id>/version`, `uname`, `uptime`, `sysinfo`, `auth` | `{"value": ...}`                                                                                                          |
-| `POST /hub/v1/devices/<id>/reset`                                        | `{"value": ...}`                                                                                                          |
-| `POST /hub/v1/devices/<id>/api/<path>/<method>`                          | `{"value": ...}`                                                                                                          |
+| Request                                                                          | Answer                                                                                                                    |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /hub/v1/devices`                                                            | `{"devices": [{"id": "greenhouse", "name": "Greenhouse"}]}`, with more, see [the README of the hub](../hub/README.md#api) |
+| `POST /hub/v1/discovery/<id>/approve`, `forget`                                  | `{}`                                                                                                                      |
+| `GET /hub/v1/firmware`                                                           | The [images for updates](../hub/README.md#in-the-api) that the hub has, and files it cannot use                           |
+| `GET /hub/v1/devices/<id>/schema/v2`                                             | As the device answers                                                                                                     |
+| `GET /hub/v1/devices/<id>/version`, `uname`, `uptime`, `sysinfo`, `auth`, `name` | `{"value": ...}`                                                                                                          |
+| `POST /hub/v1/devices/<id>/reset`                                                | `{"value": ...}`                                                                                                          |
+| `POST /hub/v1/devices/<id>/name`                                                 | `{"value": "ok"}`, or what is wrong with the name. The body has it as `value`, with the signature                         |
+| `POST /hub/v1/devices/<id>/api/<path>/<method>`                                  | `{"value": ...}`                                                                                                          |
 
 - **Every command is a `POST`**, also one that only reads, since the hub does not know which do. The body is JSON, with
   the arguments as strings: `{"value": "true"}`, or `{}`. They are not encoded; the hub does that for the device. `Content-Type: application/json` is required. Another web
@@ -200,6 +210,8 @@ What the page needs from a hub. The paths of a device are the same as on the dev
   `device_offline` (status 502 or 504), the code `unknown_device` (status 404, the hub does not pass calls on to this device), and
   any other 404, for what the device does not know. For anything else it shows the message, such as the reason of a device that
   refuses a command (status 403, code `refused`).
+- **`name`** in the list is what to call the device, and `named` is `true` when a person gave it that name in the hub. `ownName` is
+  what the device calls itself. It is left out when there is none, or one that the hub does not want to show.
 - **`id`** is made of letters, digits, `-` and `_`. The address of a device is only for people to read: no request takes one.
 
 ### Updating a device

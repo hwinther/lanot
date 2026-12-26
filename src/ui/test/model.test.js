@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildModel, collectArgs, formatUptime, formatValue, friendly, parseUname, SchemaError } from "../src/model.js";
+import {
+  buildModel,
+  collectArgs,
+  formatUptime,
+  formatValue,
+  friendly,
+  namesOf,
+  parseUname,
+  SchemaError,
+} from "../src/model.js";
 
 // Written by the firmware code itself: see dev/sim in README.md
 const schema = JSON.parse(readFileSync(new URL("schema.json", import.meta.url), "utf8"));
@@ -198,4 +207,22 @@ test("texts", () => {
 
 test("empty inputs are left out", () => {
   assert.deepEqual(collectArgs([{ name: "a" }, { name: "b" }], ["1", ""]), { a: "1" });
+});
+
+test("a device has a name of its own, none yet, or cannot have one", () => {
+  assert.equal(model.own, "");
+  assert.equal(buildModel({ ...schema, name: "Blåbær på kjøkkenet" }).own, "Blåbær på kjøkkenet");
+  assert.equal(buildModel({ ...schema, name: "x".repeat(1000) }).own.length, 64);
+  assert.equal(buildModel({ ...schema, commands: undefined, name: "x" }).own, null);
+});
+
+test("the name from the hub comes before the own one, and the class stays in sight", () => {
+  const added = (name, named) => ({ name, about: { named } });
+  assert.deepEqual(namesOf({}, undefined, undefined), ["Device"]);
+  assert.deepEqual(namesOf({}, "", "NodeTest"), ["NodeTest"]);
+  assert.deepEqual(namesOf({}, null, "NodeTest"), ["NodeTest"]);
+  assert.deepEqual(namesOf({}, "Stue", "NodeTest"), ["Stue", "NodeTest"]);
+  assert.deepEqual(namesOf(added("Lamp", true), "Stue", "NodeTest"), ["Lamp", "Stue", "NodeTest"]);
+  assert.deepEqual(namesOf(added("NodeTest 192.0.2.9"), "Stue", "NodeTest"), ["Stue", "NodeTest"]);
+  assert.deepEqual(namesOf(added("NodeTest 192.0.2.9"), "", "NodeTest"), ["NodeTest 192.0.2.9"]);
 });
