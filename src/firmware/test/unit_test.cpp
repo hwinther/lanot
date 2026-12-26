@@ -584,6 +584,11 @@ void test_stats() {
   CHECK_STR(stats({35000, 30000, 0, 48000}, {}), "35000 free, 30000 lowest, 48000 with instruction memory\r\n");
   CHECK_STR(stats({1, 0, 0, 0}, {{"0123456789abcdefghijkl", 4000000000u}}),
             "1 free, 0 lowest; unused stack: 0123456789abcdef 4000000000\r\n");
+  StringSink sink;
+  Reply reply(sink, ReplyFormat::kText);
+  const TaskStats net = {"net", 2204};
+  write_stats({1, 0, 0, 0}, &net, 1, reply, [](lanot_reply_t* more) { lanot_reply_write(more, "; and more", 10); });
+  CHECK_STR(sink.text, "1 free, 0 lowest; unused stack: net 2204; and more\r\n");
 }
 
 }  // namespace

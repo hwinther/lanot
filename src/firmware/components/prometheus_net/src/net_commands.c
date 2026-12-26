@@ -201,6 +201,123 @@ static lanot_err_t network_rssi(lanot_node_t *node, const lanot_args_t *args, la
     return err;
 }
 
+static void write_text(lanot_reply_t *reply, const char *text) {
+    lanot_reply_write(reply, text, strlen(text));
+}
+
+static void write_number(lanot_reply_t *reply, const char *before, uint32_t number, const char *after) {
+    char digits[11];
+    snprintf(digits, sizeof digits, "%lu", (unsigned long)number);
+    write_text(reply, before);
+    write_text(reply, digits);
+    write_text(reply, after);
+}
+
+static void write_reason(lanot_reply_t *reply, const lanot_net_link_t *link) {
+    write_number(reply, "", link->reason, " ");
+    write_text(reply, link->reason_name);
+}
+
+static void write_signal(lanot_reply_t *reply, const char *before, int rssi) {
+    write_text(reply, before);
+    write_number(reply, "-", (uint32_t)-rssi, " dBm");
+}
+
+void lanot_net_write_link(lanot_reply_t *reply) {
+    lanot_net_link_t link;
+    if (lanot_net_get_link(&link) != LANOT_OK) {
+        return;
+    }
+    if (link.connected) {
+        write_number(reply, "; WiFi: connected for ", link.connected_s, " s");
+    } else {
+        write_text(reply, "; WiFi: not connected");
+    }
+    if (link.lowest_rssi != 0) {
+        write_signal(reply, ", lowest signal ", link.lowest_rssi);
+    }
+    write_number(reply, ", ", link.disconnects, link.disconnects == 1 ? " disconnect" : " disconnects");
+    if (link.reason_name != NULL) {
+        write_number(reply, ", the last ", link.last_disconnect_s, " s ago");
+        if (link.last_rssi != 0) {
+            write_signal(reply, " at ", link.last_rssi);
+        }
+        write_text(reply, ": ");
+        write_reason(reply, &link);
+    }
+}
+
+static lanot_err_t network_disconnects(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_link_t link;
+    const lanot_err_t err = lanot_net_get_link(&link);
+    if (err == LANOT_OK) {
+        lanot_reply_int(reply, link.disconnects);
+    }
+    return err;
+}
+
+/* The next two answer None when there was none. */
+static lanot_err_t network_last_disconnect(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_link_t link;
+    const lanot_err_t err = lanot_net_get_link(&link);
+    if (err == LANOT_OK && link.reason_name != NULL) {
+        lanot_reply_int(reply, link.last_disconnect_s);
+    }
+    return err;
+}
+
+static lanot_err_t network_disconnect_reason(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_link_t link;
+    const lanot_err_t err = lanot_net_get_link(&link);
+    if (err == LANOT_OK && link.reason_name != NULL) {
+        lanot_reply_begin(reply);
+        write_reason(reply, &link);
+        lanot_reply_end(reply);
+    }
+    return err;
+}
+
+/* The next two answer None until something has been measured, and the second one until there was a disconnect. */
+static lanot_err_t network_lowest_rssi(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_link_t link;
+    const lanot_err_t err = lanot_net_get_link(&link);
+    if (err == LANOT_OK && link.lowest_rssi != 0) {
+        lanot_reply_int(reply, link.lowest_rssi);
+    }
+    return err;
+}
+
+static lanot_err_t network_disconnect_rssi(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_link_t link;
+    const lanot_err_t err = lanot_net_get_link(&link);
+    if (err == LANOT_OK && link.last_rssi != 0) {
+        lanot_reply_int(reply, link.last_rssi);
+    }
+    return err;
+}
+
+/* None when it is not connected. */
+static lanot_err_t network_connected_for(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
+    (void)node;
+    (void)args;
+    lanot_net_link_t link;
+    const lanot_err_t err = lanot_net_get_link(&link);
+    if (err == LANOT_OK && link.connected) {
+        lanot_reply_int(reply, link.connected_s);
+    }
+    return err;
+}
+
 /* For the web UI, which offers its setup page then. `mode` does not tell: it is `connected` when the setup network was
  * opened by hand on a device that is on a network. */
 static lanot_err_t network_setup_open(lanot_node_t *node, const lanot_args_t *args, lanot_reply_t *reply) {
@@ -306,6 +423,12 @@ static const lanot_command_t network_commands[] = {
     {"ip", "i", true, LANOT_OPEN, network_ip, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
     {"rssi", "r", true, LANOT_OPEN, network_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
     {"setup_open", "o", true, LANOT_OPEN, network_setup_open, LANOT_READ, LANOT_TYPE_BOOL, NULL, NULL},
+    {"connected_for", "t", true, LANOT_OPEN, network_connected_for, LANOT_READ, LANOT_TYPE_INT, "s", NULL},
+    {"disconnects", "d", true, LANOT_OPEN, network_disconnects, LANOT_READ, LANOT_TYPE_INT, NULL, NULL},
+    {"last_disconnect", "l", true, LANOT_OPEN, network_last_disconnect, LANOT_READ, LANOT_TYPE_INT, "s", NULL},
+    {"disconnect_reason", "y", true, LANOT_OPEN, network_disconnect_reason, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
+    {"disconnect_rssi", "x", true, LANOT_OPEN, network_disconnect_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
+    {"lowest_rssi", "b", true, LANOT_OPEN, network_lowest_rssi, LANOT_READ, LANOT_TYPE_INT, "dBm", NULL},
     {"connect", "c", true, LANOT_SIGNED_OR_SETUP, network_connect, LANOT_ACTION, LANOT_TYPE_STRING, NULL, connect_args},
     {"scan", "a", true, LANOT_SIGNED_OR_SETUP, network_scan, LANOT_ACTION, LANOT_TYPE_STRING, NULL, NULL},
     {"networks", "n", true, LANOT_OPEN, network_networks, LANOT_READ, LANOT_TYPE_STRING, NULL, NULL},
@@ -319,7 +442,29 @@ static const lanot_module_t network_module = {
     "Network", 1, LANOT_ABI_VERSION, network_probe, NULL, network_commands, NULL,
 };
 
+static lanot_net_power_save_t power_save = LANOT_NET_POWER_SAVE_OFF;
+
+lanot_net_power_save_t lanot_net_configured_power_save(void) {
+    return power_save;
+}
+
+/* A mistake is no reason to go without the module: the device has to stay reachable. */
+static lanot_net_power_save_t read_power_save(const char *value) {
+    if (value == NULL || strcmp(value, "off") == 0) {
+        return LANOT_NET_POWER_SAVE_OFF;
+    }
+    if (strcmp(value, "min") == 0) {
+        return LANOT_NET_POWER_SAVE_MIN;
+    }
+    if (strcmp(value, "max") == 0) {
+        return LANOT_NET_POWER_SAVE_MAX;
+    }
+    lanot_log(LANOT_LOG_ERROR, "Network: power_save is none of off, min and max, taking it as off");
+    return LANOT_NET_POWER_SAVE_OFF;
+}
+
 static lanot_err_t network_probe(const lanot_config_t *cfg, lanot_node_t *parent) {
+    power_save = read_power_save(lanot_config_str(cfg, "power_save"));
     return lanot_node_create(parent, &network_module, lanot_config_name(cfg), lanot_config_prefix(cfg), NULL, NULL);
 }
 

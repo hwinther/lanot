@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "lanot/lanot_net.h"
+#include "net_link.hpp"
 #include "net_machine.hpp"
 #include "net_scan.hpp"
 #include "net_text.hpp"
@@ -236,7 +237,7 @@ static void test_lost_connection() {
   CHECK(f.last_event(LANOT_NET_EVENT_DOWN) && f.machine.mode() == LANOT_NET_CONNECTING);
   f.run_failing(3600000);
   CHECK(!f.radio.setup);  // an outage must not open the setup network
-  CHECK(f.radio.attempts.size() > 50 && f.radio.attempts.size() < 75);
+  CHECK(f.radio.attempts.size() > 110 && f.radio.attempts.size() < 135);
 
   Fixture lost;
   lost.start("home");
@@ -507,15 +508,173 @@ static void test_text() {
   CHECK(make_credentials("x", password, &credentials));
 }
 
+// --- How steady the connection is ---
+
+static void test_link_history() {
+  Fixture f;
+  const LinkHistory& link = f.machine.link();
+  f.start("home");
+  CHECK(!link.connected && link.disconnects == 0);
+  // Attempts that fail do not count, and neither does their reason
+  f.machine.on_disconnected(LANOT_NET_ERROR_NOT_FOUND, f.now, 201);
+  CHECK(link.disconnects == 0 && link.reason == 0);
+  f.advance();
+  f.now += 500;
+  f.machine.on_connected(f.now);
+  CHECK(link.connected && link.connected_at == f.now && link.disconnects == 0);
+
+  // The access point goes away and takes four attempts to come back
+  f.now += 60000;
+  const int64_t lost = f.now;
+  f.machine.on_disconnected(LANOT_NET_ERROR_OTHER, f.now, 200);
+  CHECK(!link.connected && link.disconnects == 1 && link.reason == 200 && link.lost_at == lost);
+  for (const uint8_t reason : {201, 201, 4, 15}) {
+    f.advance();
+    f.machine.on_disconnected(LANOT_NET_ERROR_NOT_FOUND, f.now, reason);
+  }
+  CHECK(link.disconnects == 1 && link.reason == 200 && link.lost_at == lost);
+  f.advance();
+  f.machine.on_connected(f.now);
+  CHECK(link.connected && link.connected_at == f.now && link.disconnects == 1 && link.reason == 200);
+  // An address that is renewed is no new connection
+  const int64_t connected = f.now;
+  f.machine.on_connected(f.now + 5000);
+  CHECK(link.connected_at == connected);
+
+  // The address, not the radio. The event of the driver that follows is not a second one
+  f.now += 1000;
+  f.machine.on_address_lost(f.now);
+  CHECK(!link.connected && link.disconnects == 2 && link.reason == 0 && link.lost_at == f.now);
+  f.machine.on_disconnected(LANOT_NET_ERROR_OTHER, f.now, 8);
+  CHECK(link.disconnects == 2 && link.reason == 0);
+
+  // Ended by a command
+  f.advance();
+  f.machine.on_connected(f.now);
+  f.machine.set_credentials(credentials_for("other"), f.now);
+  f.machine.on_disconnected(LANOT_NET_ERROR_OTHER, f.now, 8);
+  CHECK(!link.connected && link.disconnects == 2);
+  f.advance();
+  f.machine.on_connected(f.now);
+  CHECK(link.connected);
+  f.machine.forget(f.now);
+  CHECK(!link.connected && link.disconnects == 2);
+}
+
+// The pauses between attempts, which start over after every connection.
+static void test_back_off(bool station_only) {
+  Fixture f(300000, station_only);
+  f.start("home");
+  f.machine.on_connected(f.now);
+  const std::vector<int> mains = {1, 2, 4, 8, 16, 30, 30};
+  const std::vector<int> battery = {1, 2, 4, 8, 16, 32, 60, 60};
+  for (int round = 0; round < 2; ++round) {
+    f.machine.on_disconnected(LANOT_NET_ERROR_OTHER, f.now, 200);
+    CHECK(f.machine.next() - f.now == 1000);
+    for (const int seconds : station_only ? battery : mains) {
+      f.advance();
+      f.machine.on_disconnected(LANOT_NET_ERROR_NOT_FOUND, f.now, 201);
+      CHECK(f.machine.next() - f.now == seconds * 1000);
+    }
+    f.advance();
+    f.machine.on_connected(f.now);
+  }
+}
+
+// Slower while the setup network is open, because an attempt disturbs it
+static void test_setup_retry() {
+  Fixture f;
+  f.start("home");
+  f.run_failing(16000);
+  CHECK(f.radio.setup);
+  for (int i = 0; i < 2; ++i) {
+    f.now = f.machine.next();
+    f.machine.tick(f.now);
+    f.machine.on_disconnected(LANOT_NET_ERROR_NOT_FOUND, f.now, 201);
+    CHECK(f.machine.next() - f.now == 60000);
+  }
+}
+
+static void test_signal() {
+  Fixture f;
+  const LinkHistory& link = f.machine.link();
+  f.machine.on_signal(-50);  // not started
+  f.start("home");
+  f.machine.on_signal(-50);  // not connected
+  CHECK(link.rssi == 0 && link.lowest_rssi == 0);
+  f.machine.on_connected(f.now);
+  for (const int rssi : {-61, -78, -70, 0, 3, -200}) f.machine.on_signal(rssi);  // the last three make no sense
+  CHECK(link.rssi == -70 && link.lowest_rssi == -78 && link.lost_rssi == 0);
+  f.machine.on_disconnected(LANOT_NET_ERROR_OTHER, f.now, 200);
+  CHECK(link.lost_rssi == -70 && link.lowest_rssi == -78);
+  f.machine.on_signal(-90);
+  CHECK(link.lost_rssi == -70 && link.lowest_rssi == -78);
+
+  f.advance();
+  f.machine.on_connected(f.now);
+  f.machine.on_signal(-60);
+  CHECK(link.lost_rssi == -70 && link.lowest_rssi == -78);
+  lanot_net_link_t described = describe_link(link, f.now, Sdk::kIdf);
+  CHECK(described.lowest_rssi == -78 && described.last_rssi == -70);
+  // Lost again before anything was measured: not the number of an older connection
+  f.machine.on_disconnected(LANOT_NET_ERROR_OTHER, f.now, 200);
+  f.advance();
+  f.machine.on_connected(f.now);
+  f.machine.on_disconnected(LANOT_NET_ERROR_OTHER, f.now, 200);
+  described = describe_link(link, f.now, Sdk::kIdf);
+  CHECK(described.lowest_rssi == -78 && described.last_rssi == 0);
+}
+
+static void test_describe_link() {
+  LinkHistory history;
+  lanot_net_link_t link = describe_link(history, 5000, Sdk::kIdf);
+  CHECK(!link.connected && link.connected_s == 0 && link.disconnects == 0 && link.reason_name == nullptr);
+
+  history.connected = true;
+  history.connected_at = 10000;
+  link = describe_link(history, 71999, Sdk::kIdf);
+  CHECK(link.connected && link.connected_s == 61 && link.last_disconnect_s == 0);
+
+  history.disconnects = 3;
+  history.reason = 200;
+  history.lost_at = 2000;
+  // longer than 32 bits of milliseconds
+  link = describe_link(history, 2000 + 5000000000, Sdk::kEsp8266);
+  CHECK(link.disconnects == 3 && link.last_disconnect_s == 5000000 && link.reason == 200);
+  CHECK(std::string(link.reason_name) == "beacon timeout");
+  link = describe_link(history, 1000, Sdk::kIdf);  // never below zero
+  CHECK(link.last_disconnect_s == 0 && link.connected_s == 0);
+  history.connected = false;
+  CHECK(describe_link(history, 71999, Sdk::kIdf).connected_s == 0);
+}
+
+static void test_reason_names() {
+  const auto name = [](int reason, Sdk sdk) { return std::string(reason_name(static_cast<uint8_t>(reason), sdk)); };
+  for (const Sdk sdk : {Sdk::kIdf, Sdk::kEsp8266}) {
+    CHECK(name(0, sdk) == "address lost" && name(4, sdk) == "inactivity" && name(8, sdk) == "disassociated, leaving");
+    CHECK(name(15, sdk) == "4-way handshake timeout" && name(200, sdk) == "beacon timeout");
+    CHECK(name(201, sdk) == "no AP found" && name(202, sdk) == "auth fail");
+    CHECK(name(99, sdk) == "other" && name(255, sdk) == "other");
+  }
+  // The SDKs go different ways here
+  CHECK(name(207, Sdk::kIdf) == "roaming" && name(207, Sdk::kEsp8266) == "basic rate not supported");
+  CHECK(name(212, Sdk::kIdf) == "no AP with enough signal" && name(212, Sdk::kEsp8266) == "other");
+}
+
 // --- Commands ---
 
 static lanot_net_status_t fake_status;
+static lanot_net_link_t fake_link;
 static std::string set_ssid;
 static std::string set_password;
 static int forgotten = 0;
 
 lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
   *status = fake_status;
+  return LANOT_OK;
+}
+lanot_err_t lanot_net_get_link(lanot_net_link_t* link) {
+  *link = fake_link;
   return LANOT_OK;
 }
 lanot_err_t lanot_net_set_credentials(const char* ssid, const char* password) {
@@ -591,7 +750,7 @@ static void test_commands() {
     return answer.substr(0, answer.find("\r\n"));
   };
 
-  CHECK(send("cap") == "wc we wf wi wm wn wr wa wo ws");
+  CHECK(send("cap") == "wc wt wy wx wd we wf wi wl wb wm wn wr wa wo ws");
   fake_status = {};
   fake_status.mode = LANOT_NET_CONNECTED;
   snprintf(fake_status.ssid, sizeof fake_status.ssid, "home");
@@ -601,6 +760,13 @@ static void test_commands() {
   CHECK(send("wr") == "None");
   fake_status.rssi = -61;
   CHECK(send("wr") == "-61");
+
+  fake_link = {};
+  CHECK(send("wt") == "None" && send("wd") == "0" && send("wl") == "None" && send("wy") == "None");
+  CHECK(send("wb") == "None" && send("wx") == "None");
+  fake_link = {true, 812, 2, 874, -78, -76, 200, "beacon timeout"};
+  CHECK(send("wb") == "-78" && send("wx") == "-76");
+  CHECK(send("wt") == "812" && send("wd") == "2" && send("wl") == "874" && send("wy") == "200 beacon timeout");
 
   // Connected: nothing can be changed.
   CHECK(send("wo") == "False");
@@ -667,6 +833,53 @@ static void test_commands() {
   fake_networks.assign(NetworkList::kCapacity, "Twenty names of 24 bytes");
   CHECK(json().size() == 20 * 24 + 19 * 2 + 13);  // all of them
   CHECK(platform.logged.find("MARK") == std::string::npos);
+}
+
+static void test_stats_text() {
+  const auto text = [] {
+    char buffer[256];
+    BufferSink sink(buffer, sizeof buffer);
+    Reply reply(sink, ReplyFormat::kText);
+    reply.begin_string();
+    lanot_net_write_link(&reply);
+    reply.end_string();
+    const std::string answer(buffer, sink.length());
+    return answer.substr(0, answer.find("\r\n"));
+  };
+  fake_link = {};
+  CHECK(text() == "; WiFi: not connected, 0 disconnects");
+  fake_link = {true, 812, 1, 874, -78, -76, 200, "beacon timeout"};
+  CHECK(text() == "; WiFi: connected for 812 s, lowest signal -78 dBm, 1 disconnect, the last 874 s ago at -76 dBm: 200 beacon timeout");
+  fake_link = {true, 5, 0, 0, -128, 0, 0, nullptr};
+  CHECK(text() == "; WiFi: connected for 5 s, lowest signal -128 dBm, 0 disconnects");
+  fake_link = {false, 0, 4294967295u, 4294967295u, 0, 0, 0, "address lost"};
+  CHECK(text() == "; WiFi: not connected, 4294967295 disconnects, the last 4294967295 s ago: 0 address lost");
+}
+
+static void test_power_save_option() {
+  static TestPlatform platform;
+  core_init(&platform, nullptr);  // the module is registered already
+  const auto load = [](const std::string& option) {
+    platform.logged.clear();
+    const std::string text = "[Network net]\nprefix = w\n" + option;
+    DeviceConfig config;
+    BoardProfile board;
+    CHECK(config.parse(text.data(), text.size(), nullptr) == LANOT_OK);
+    Node root("Test");
+    ModuleManager modules(root);
+    CHECK(modules.load(config, board) == LANOT_OK);
+    CHECK(root.first_child() != nullptr);  // also after a mistake
+    return lanot_net_configured_power_save();
+  };
+  CHECK(load("power_save = max\n") == LANOT_NET_POWER_SAVE_MAX && platform.logged.empty());
+  CHECK(load("") == LANOT_NET_POWER_SAVE_OFF && platform.logged.empty());
+  CHECK(load("power_save = min\n") == LANOT_NET_POWER_SAVE_MIN && platform.logged.empty());
+  CHECK(load("power_save = off\n") == LANOT_NET_POWER_SAVE_OFF && platform.logged.empty());
+  for (const char* wrong : {"none", "true", "MAX", "minimum", "0"}) {
+    CHECK(load("power_save = min\n") == LANOT_NET_POWER_SAVE_MIN);
+    CHECK(load(std::string("power_save = ") + wrong + "\n") == LANOT_NET_POWER_SAVE_OFF);
+    CHECK(platform.logged.find("power_save") != std::string::npos);
+  }
 }
 
 static uint32_t ip(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
@@ -767,7 +980,16 @@ int main() {
   test_network_list();
   test_scan_result();
   test_text();
+  test_link_history();
+  test_back_off(false);
+  test_back_off(true);
+  test_setup_retry();
+  test_signal();
+  test_describe_link();
+  test_reason_names();
   test_commands();
+  test_stats_text();
+  test_power_save_option();
   test_setup_client();
   test_local_commands();
   test_hidden_input();
