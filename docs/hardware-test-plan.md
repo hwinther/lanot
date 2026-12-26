@@ -413,6 +413,30 @@ with a `stateFile`, as in [`src/hub/README.md`](../src/hub/README.md#discovery),
       needed: ______
 - [ ] In Kubernetes with a volume for `stateFile`: the approval is still there after the pod was replaced.
 
+### 5.5 Updating a device through the hub
+
+Do 6.6 (ESP8266) or part 7 (ESP32) first: they test the update itself, and this only where it comes from. The hub needs a
+[catalogue](../src/hub/README.md#updates-from-the-hub), and the image on the device a `url` that points to it, as in
+[`src/hub/deploy/README.md`](../src/hub/deploy/README.md#firmware-images). There is no button on the page yet, so start with
+the serial console or with `src/firmware/tools/send_command.py`. Do not commit the address.
+
+For each, with an image one commit newer than the one on the device:
+
+| | ESP8266 | ESP32 |
+|---|---|---|
+| `curl -I` of the address, from the network of the device and without a login: 200, and the right `Content-Length` | [ ] over `http://`, no redirect | [ ] over `https://` |
+| The same host and port with `/hub/v1/devices` instead: not the list, but 404 or the login | [ ] | [ ] |
+| `-add-firmware` prints the device, the chip, the board and the version, and `signature: valid` | [ ] | [ ] |
+| `/hub/v1/devices` in the browser: the device has `firmware` with `newer` | [ ] | [ ] |
+| `ota`: it is fetched and restarts. Seconds: | [ ] ______ | [ ] ______ |
+| `ot` says `True` and then `False`, and the hub has `same` within half a minute | [ ] | [ ] |
+| Nothing for the board, after `-remove-firmware`: `oe` says `the server answered with status 404`, and the device goes on | [ ] | [ ] |
+| The older image in the catalogue: the hub has `older`. The ESP8266 refuses it, the ESP32 installs it | [ ] | [ ] |
+
+- [ ] ESP32: the log shows no error about the certificate. Which one the gateway uses, and the chain (`openssl s_client
+  -connect <host>:443 -servername <host>`): ______
+- [ ] ESP8266: the console shows that only the trailer was fetched for `already installed`: it takes about a second.
+
 ## Part 6: C/C++ firmware on an ESP8266 (Lolin and NodeMCU)
 
 Boot, WiFi and the servers have run on one NodeMCU. The buses and drivers in 6.5 have never run on this chip. It replaces MicroPython on the board, so use one that can be spared. What it does and does not have is in

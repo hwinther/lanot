@@ -32,7 +32,8 @@ url = https://example.com/lanot-nodetest-{target}.ota.bin
 running image was built with. With more than one board per chip, use both, and one configuration fits all of them:
 `https://example.com/lanot-nodetest-{target}-{board}.ota.bin`. The build writes the file as
 `build/<target>/lanot-nodetest-<target>.ota.bin`; the other `.bin` files are for USB and are refused. Its
-name has no board, so give it one when you publish it.
+name has no board, so give it one when you publish it. [The hub](../../../hub/README.md#updates-from-the-hub) can be that
+server; its addresses are `https://hub.example/firmware/nodetest/{target}/{board}.ota.bin`.
 
 | Method | Key | Answer |
 |---|---|---|
@@ -66,7 +67,8 @@ name has no board, so give it one when you publish it.
 ## Which server is trusted
 
 The certificate of the server is always checked, against the public authorities in the certificate bundle of ESP-IDF, in
-the selection called "most common". That covers GitHub and every server with a certificate from Let's Encrypt.
+the selection called "most common". That covers GitHub and every server with a certificate from Let's Encrypt: ISRG Root X1
+and X2 are in it. Its newer Root YE and Root YR are not, but the default chains end at X1.
 
 - There is nothing secret in the image, and nothing to renew: a certificate pinned in the image would lock devices out
   when the server gets a new one.

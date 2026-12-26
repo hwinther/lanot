@@ -61,6 +61,11 @@ spec:
         - name: http
           containerPort: 8080
           protocol: TCP
+        # Images for devices, without a login. Nothing else is there, and nothing listens until
+        # `firmware` is in the configuration.
+        - name: firmware
+          containerPort: 8081
+          protocol: TCP
         # Says that the hub runs. It contacts no device and starts no scan, and works under any host name.
         readinessProbe:
           httpGet:
@@ -79,7 +84,8 @@ spec:
         - name: config
           mountPath: /etc/lanot-hub
           readOnly: true
-        # The directory and not the file, which the hub replaces. `stateFile` has to be in here.
+        # The directory and not the file, which the hub replaces. `stateFile` has to be in here,
+        # and so does the directory with the firmware images.
         - name: state
           mountPath: /var/lib/lanot-hub
       volumes:

@@ -172,7 +172,7 @@ src/firmware/tools/ota_image.py show lanot-nodetest-esp8266-<board>.ota.bin
 ```
 
 1. Set `url` under `[Ota ota]` in `../devices/nodetest/nodetest.esp8266.conf` to where the signed files will be, on any web
-   server that serves plain HTTP. One that answers requests for a part of a file saves reading it twice. The device puts its
+   server that serves plain HTTP, such as [the hub](../../hub/README.md#updates-from-the-hub). One that answers requests for a part of a file saves reading it twice. The device puts its
    own board in the place of `{board}`, so this is right for all of them:
    `url = http://<server>/lanot-nodetest-{target}-{board}.ota.bin`. A NodeMCU in the carrier board then asks for
    `lanot-nodetest-esp8266-lanot-pcb-rev-c.ota.bin`. With the names filled in it can have 191 characters.
