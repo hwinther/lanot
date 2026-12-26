@@ -50,6 +50,14 @@ class LowPowerHal {
   virtual lanot_err_t radio_set_channel(uint8_t channel) = 0;
   // Sends once and waits for the answer. True when the receiver has acknowledged it.
   virtual bool radio_send(const char* data, size_t length) = 0;
+  // Keeps what the receiver sends to this chip from now on, for radio_receive(). The radio is receiving anyway while it is
+  // on.
+  virtual lanot_err_t radio_listen() = 0;
+  // Waits for the next message, until `until_us` in the time of now_us(). Returns its length, or 0 when the time is over.
+  // One that is longer than `size` is left out. The sender can be forged.
+  virtual size_t radio_receive(char* data, size_t size, int64_t until_us) = 0;
+  // Unpredictable, with the radio on.
+  virtual void random(uint8_t* data, size_t size) = 0;
 
   // Switches the radio off and sleeps. Memory is lost, except what the caller keeps in RTC memory, and the program starts
   // from the beginning afterwards: on the chip this does not return.

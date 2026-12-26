@@ -26,6 +26,9 @@ class FakeLowPowerHal : public prometheus::LowPowerHal {
   std::vector<int> forbidden_channels;
   std::vector<std::string> received;        // by the bridge
   std::function<void()> while_sending;
+  // What the bridge sends back for a message, and how many microseconds after it was sent
+  std::function<std::vector<std::pair<int64_t, std::string>>(const std::string&)> answer;
+  int64_t listened_us = 0;  // in radio_receive()
 
   bool radio_broken = false;
   int radio_starts = 0;
@@ -45,6 +48,7 @@ class FakeLowPowerHal : public prometheus::LowPowerHal {
   // Sleeps as planned, and starts the chip again. The next node reads its pins after that.
   void deep_sleep(const prometheus::SleepPlan& plan) override {
     radio_on_ = false;
+    listening_ = false;
     reason = {};
     slept_from = clock_us;
     while (true) {
@@ -102,7 +106,45 @@ class FakeLowPowerHal : public prometheus::LowPowerHal {
     if (while_sending) while_sending();
     if (!radio_on_ || !bridge_on || radio_channel != bridge_channel) return false;
     received.emplace_back(data, length);
+    if (answer && listening_) {
+      for (const auto& [after, text] : answer(received.back())) on_the_way.insert({clock_us + after, text});
+    }
     return !answers_lost;
+  }
+
+  std::multimap<int64_t, std::string> on_the_way;
+
+  lanot_err_t radio_listen() override {
+    if (!radio_on_) return LANOT_ERR_INVALID_STATE;
+    listening_ = true;
+    on_the_way.clear();
+    return LANOT_OK;
+  }
+  size_t radio_receive(char* data, size_t size, int64_t until_us) override {
+    const int64_t start = clock_us;
+    std::string text;
+    while (text.empty() && !on_the_way.empty() && on_the_way.begin()->first < until_us) {
+      clock_us = std::max(clock_us, on_the_way.begin()->first);
+      if (on_the_way.begin()->second.size() <= size) text = on_the_way.begin()->second;
+      on_the_way.erase(on_the_way.begin());
+    }
+    if (text.empty()) clock_us = std::max(clock_us, until_us);
+    listened_us += clock_us - start;
+    text.copy(data, text.size());
+    return text.size();
+  }
+  void random(uint8_t* data, size_t size) override {
+    random_with_radio_off |= !radio_on_;
+    for (size_t i = 0; i < size; ++i) data[i] = static_cast<uint8_t>(++random_ * 167 >> 3);
+  }
+  bool random_with_radio_off = false;
+
+  // Without a sleep: what was on is off, and the clock goes on, as it may do on the chip.
+  void reset(bool fault) {
+    radio_on_ = false;
+    listening_ = false;
+    reason = {0, fault};
+    clock_us += 300000;
   }
 
  private:
@@ -114,4 +156,6 @@ class FakeLowPowerHal : public prometheus::LowPowerHal {
   }
 
   bool radio_on_ = false;
+  bool listening_ = false;
+  unsigned random_ = 0;
 };

@@ -101,7 +101,7 @@ class MutexGuard {
 class Network final : public Radio {
  public:
   explicit Network(const lanot_net_config_t& config)
-      : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config)) {
+      : callback_(config.callback), callback_ctx_(config.callback_ctx), machine_(*this, window_ms(config), config.station_only) {
     make_hostname(config.device_name, status_.hostname);
     uint8_t mac[6] = {};
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));

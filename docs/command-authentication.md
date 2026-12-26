@@ -7,6 +7,10 @@ only in the C/C++ firmware: the MicroPython version has no signatures.
 A signature is an HMAC-SHA-256 over the command, with a key that only the device and its owner have, and a number that
 only goes up. It is made by whoever holds the key: a hub or a proxy in between passes it on and needs no key.
 
+> **For now the nodetest images are open.** Both nodetest configurations have `allow_unsigned = true` until the devices have keys, see
+> [issue 85](https://github.com/hwinther/lanot/issues/85). Until a device has a key, anyone on the network can restart, stop, update and
+> reconfigure it, as before there were signatures. A device with a key always wants signatures.
+
 ## Which commands
 
 The property is `auth` in the table of each command (`lanot_auth_t` in
@@ -67,7 +71,8 @@ The device refuses these commands over the network and says so on the console wh
 network are enough to get it on a network and give it a key, so nobody is locked out.
 
 `allow_unsigned = true` at the top of the device configuration opens them to everyone for as long as there is no key, as it was
-before. The console warns about it at every start. Once a key is set, the option does nothing.
+before. The console warns about it at every start, and `auth` answers `unsigned`. Once a key is set, the option does nothing. It is
+on in the nodetest configurations [for now](https://github.com/hwinther/lanot/issues/85); without the option the firmware refuses.
 
 ## Sending a signed command
 
@@ -99,7 +104,7 @@ lanot1 a0b1c2d3e4f5 128 key
 ```
 
 That is the scheme, the ID of the device (its MAC address), the last number that was used, and `key`, `nokey`, `unsigned`
-(no key, and `allow_unsigned`) or `error` (the storage cannot be read; everything is refused).
+(no key, and `allow_unsigned`: everything is open) or `error` (the storage cannot be read; everything is refused).
 
 A signed command has two more arguments:
 
@@ -164,6 +169,9 @@ A random number per start instead of a stored one would need no flash at all. It
 these chips are only good while the radio is on, and because it needs a second question for each command.
 
 ## What this stops, and what it does not
+
+This is for a device **with a key**. While `allow_unsigned` is on and there is no key, none of it is stopped: the device is as open as
+before. That includes undoing an update of an ESP8266 with three `reset`s in the first minute of the new image.
 
 | Threat | |
 |---|---|

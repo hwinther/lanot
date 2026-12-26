@@ -143,12 +143,15 @@ jobs:
             -DLANOT_DEVICE=room-sensor -DLANOT_BOARD="$BOARD" \
             build merge-bin -o "room-sensor-$BOARD.bin"
 
-      # With the example configuration, which has no address of a bridge: it starts and says so. See docs/battery-node.md
+      # With the example configuration, which has no address of a bridge: it uses the one that is stored on the node, or says
+      # that there is none. The .ota.bin is the same image for updates, not signed. See docs/battery-node.md
       - name: Upload the firmware image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: room-sensor-${{ matrix.board }}
-          path: src/firmware/build/room-sensor-${{ matrix.board }}/room-sensor-${{ matrix.board }}.bin
+          path: |
+            src/firmware/build/room-sensor-${{ matrix.board }}/room-sensor-${{ matrix.board }}.bin
+            src/firmware/build/room-sensor-${{ matrix.board }}/lanot-room-sensor-esp32c6.ota.bin
           if-no-files-found: error
           retention-days: 30
 

@@ -13,6 +13,8 @@
 namespace prometheus {
 
 constexpr int kNoPin = -1;
+// The middle part of the message with the version of the firmware.
+constexpr char kFirmwareSource[] = "firmware";
 
 // Which GPIOs can do what, as bit masks.
 struct ChipPins {
@@ -46,6 +48,13 @@ struct BatteryConfig {
   int battery_gpio;  // kNoPin when the battery is not measured
   int32_t battery_divider_permille;
 
+  // Updates over the network, [Ota]. See NodeUpdater
+  const char* update_url;  // nullptr without them
+  uint32_t listen_ms;      // how long to wait for the answer of the bridge
+  uint32_t update_pause_s;
+  int32_t min_battery_mv;  // 0: updates whatever the battery has
+  bool allow_unsigned_images;  // also with a firmware that has no public key to check them with
+
   int climate_section;  // where [Hdc1080 ...] is in the DeviceConfig, or -1
   int sda;
   int scl;
@@ -63,5 +72,11 @@ struct BatteryConfigError {
 // is not to be used.
 lanot_err_t load_battery_config(const DeviceConfig& device, const BoardProfile& board, const ChipPins& chip,
                                 BatteryConfig* out, BatteryConfigError* error);
+
+// The first of `texts` that can work, or -1. An image that was made for every node of a board has only an example in it,
+// and the node's own configuration is stored. errors[i] is why text i cannot be used; `device` is what `out` refers to.
+// A nullptr or an empty text is left out, with an empty message.
+int load_first_config(const char* const* texts, size_t count, const BoardProfile& board, const ChipPins& chip,
+                      DeviceConfig* device, BatteryConfig* out, BatteryConfigError* errors);
 
 }  // namespace prometheus

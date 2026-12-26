@@ -12,7 +12,8 @@ namespace {
 
 constexpr int64_t kUsPerS = 1000000;
 // Two names of kMaxName and a value, with underscores between. ESP-NOW takes 250 bytes.
-constexpr size_t kMaxMessage = 2 * kMaxName + LANOT_HDC1080_TEXT_SIZE;
+constexpr size_t kMaxMessage = 2 * kMaxName + kVersionSize;
+static_assert(kVersionSize >= LANOT_HDC1080_TEXT_SIZE, "the longest value is a version");
 
 __attribute__((format(printf, 2, 3))) void log_line(lanot_log_level_t level, const char* format, ...) {
   char message[kMaxMessage + 48];
@@ -33,6 +34,7 @@ SleepPlan BatteryNode::wake_up() {
     state_ = {};
     state_.initialised = true;
     state_.channel = config_.channel;
+    if (updater_ != nullptr) updater_->begin(now);
     // The radio is what an empty battery cannot feed. Without a pause it would go from reset to reset until it is flat.
     if (reason.after_fault) {
       log_line(LANOT_LOG_WARN, "restarted after a fault, waiting before the radio is used");
@@ -59,6 +61,7 @@ SleepPlan BatteryNode::wake_up() {
       pending = false;
     } else {
       back_off();
+      if (updater_ != nullptr) updater_->unreachable();
     }
   }
 
@@ -69,6 +72,8 @@ SleepPlan BatteryNode::wake_up() {
     const int64_t deadline = state_.sensors[i].deadline_us;
     if (deadline != 0) plan.wake_at_us = std::min(plan.wake_at_us, deadline);
   }
+  // Last, with everything reported and ready for sleep: a pin that changes meanwhile ends the sleep at once
+  if (updater_ != nullptr) updater_->update_if_offered(battery_mv_);
   return plan;
 }
 
@@ -105,9 +110,8 @@ bool BatteryNode::anything_to_send() const {
 // False as soon as one message does not arrive: the others would not either, and trying costs a lot.
 bool BatteryNode::send_all() {
   // Measured before the radio starts. It pulls the voltage down, and would be on for nothing meanwhile.
-  char battery[24] = {};
   Climate climate = {};
-  const bool has_battery = state_.values_due && battery_text(battery, sizeof battery);
+  if (state_.values_due) measure_battery();
   bool has_climate = false;
   if (state_.values_due && climate_ != nullptr) {
     const lanot_err_t error = climate_->read(&climate);
@@ -128,22 +132,30 @@ bool BatteryNode::send_all() {
     state_.acked_valid = static_cast<uint8_t>(state_.acked_valid | bit);
     state_.acked_state = static_cast<uint8_t>(state ? state_.acked_state | bit : state_.acked_state & ~bit);
   }
-  if (has_battery && !send(config_.battery_source, battery)) return false;
+  if (battery_mv_ >= 0) {
+    char battery[12];
+    snprintf(battery, sizeof battery, "%" PRId32, battery_mv_);
+    if (!send(config_.battery_source, battery)) return false;
+  }
   if (has_climate && (!send("temperature", climate.temperature) || !send("humidity", climate.humidity))) return false;
+  if (state_.values_due && updater_ != nullptr) {
+    char version[kVersionSize];
+    copy_word(updater_->node().version, version, sizeof version);
+    if (!send(kFirmwareSource, version) || !updater_->ask()) return false;
+  }
   state_.values_due = false;
   return true;
 }
 
-bool BatteryNode::battery_text(char* text, size_t size) {
-  if (config_.battery_gpio == kNoPin) return false;
+void BatteryNode::measure_battery() {
+  if (config_.battery_gpio == kNoPin) return;
   int32_t millivolts = 0;
   const lanot_err_t error = hal_.read_millivolts(config_.battery_gpio, &millivolts);
   if (error != LANOT_OK || millivolts < 0) {
     log_line(LANOT_LOG_WARN, "cannot measure the battery: error 0x%x", static_cast<unsigned>(error));
-    return false;
+    return;
   }
-  snprintf(text, size, "%" PRId64, int64_t{millivolts} * config_.battery_divider_permille / 1000);
-  return true;
+  battery_mv_ = static_cast<int32_t>(int64_t{millivolts} * config_.battery_divider_permille / 1000);
 }
 
 bool BatteryNode::send(const char* source, const char* value) {

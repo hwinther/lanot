@@ -236,7 +236,9 @@ Whoever can change what the device receives, or pretend to be the server or the 
 | Read the image | Possible. There are no secrets in it |
 
 `ota` and `reset` need a [signature](../../../docs/command-authentication.md) with the key of the device. Whoever has that key, or
-anyone if the image was built with `allow_unsigned = true` and the device has no key, can still:
+anyone if the image was built with `allow_unsigned = true` and the device has no key, can still do the following. The images have that
+option [for now](https://github.com/hwinther/lanot/issues/85).
+
 
 - send `ota` as often as once a minute: one short transfer and one signature check each time, or the whole file from a server
   that cannot send a part. Nothing is written, and the servers keep running, unless there is a newer signed image.

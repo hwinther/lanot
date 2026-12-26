@@ -63,6 +63,8 @@ typedef struct {
     const char *device_name;
     /* How long the setup network stays open. 0 is LANOT_NET_SETUP_WINDOW_DEFAULT_S. */
     uint32_t setup_window_s;
+    /* Never opens the setup network, for a battery node that joins for a minute. Without credentials nothing happens. */
+    bool station_only;
     lanot_net_callback_t callback; /* may be NULL */
     void *callback_ctx;
 } lanot_net_config_t;

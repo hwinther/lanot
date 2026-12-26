@@ -167,8 +167,8 @@ after 1.1 to 1.4 and the loop above, and again at the end of 1.9.
       still answers.
 - [ ] `reset` restarts the board and the servers answer again.
 - [ ] `reset` sent over the network (`printf 'reset\r\n' | nc -u -w1 $ip 9195`)
-      answers `Refused: this device has no key yet`, and the board does not
-      restart. With a key and a signature it does, see part 9.
+      answers `ok` and the board restarts, while the images have
+      `allow_unsigned = true` and the board has no key. Part 9 tests signatures.
 
 ### 1.8 Existing clients
 
@@ -663,7 +663,7 @@ version. See `src/firmware/components/prometheus_ota/README.md`.
       says `the image is for another board: ...` with both names, and after `reset` it runs the image from before.
 - [ ] `reset_enabled = false`: `reset` and `die` get no answer over the network.
 
-Without a key on the device, start these with `ota` on the serial console.
+On a device with a key, sign `ota` or start these on the serial console.
 
 ## Part 8: battery node on ESP32-C6
 
@@ -671,7 +671,7 @@ Deep sleep, waking up, ESP-NOW and the current draw have never run on a chip, an
 decides is tested on a computer; that the chip does it is what this part is for. Background and settings are in
 [battery-node.md](battery-node.md).
 
-Do 8.1 to 8.4 on a XIAO ESP32C6 on a breadboard first. `room-sensor-01a` comes after that, since its design waits for the
+Do 8.1 to 8.5 on a XIAO ESP32C6 on a breadboard first. `room-sensor-01a` comes after that, since its design waits for the
 measurements.
 
 You need the ESP-NOW bridge running, a second ESP32 to play the bridge if you do not want to unplug the real one, a door
@@ -754,7 +754,48 @@ unplugged: a USB cable feeds the board past the meter.
       the two pins has to be held at a level in sleep. The radio may not reach the bridge without them.
 - [ ] With the pull-ups of the I2C module removed: ______ uA
 
-### 8.5 The same on room-sensor-01a
+### 8.5 Updates
+
+Read [Updating a node that sleeps](battery-node.md#updating-a-node-that-sleeps) first. **Steps marked (bridge) need a bridge that answers**, which
+does not exist yet: they wait for the bridge module of the C++ firmware. Use a key made for this test and no real one.
+
+Prepare: a configuration as in 8.1 with `heartbeat = 60` and `[Ota ota]` enabled, with `pause = 600`, `min_battery = 0`,
+`allow_unsigned_images = true` and the `url` of a web server as in part 7. Do not build it in: flash the CI image, then write the
+configuration, the key and the WiFi network as in [Preparing a node](battery-node.md#preparing-a-node).
+
+- [ ] The log says `stored configuration` and the right room. (If it is the placeholder error of 8.1, the second file was not written, or was
+      written before the first.)
+- [ ] The topic `espnow-bridge/test/firmware/state` has the version. The MicroPython bridge prints `Unknown message format` for the
+      question and goes on.
+- [ ] Nothing else changes with that bridge: 8.2 still holds. The log says `the bridge does not answer questions` once per heartbeat.
+- [ ] `awake = 0`, with the current meter: a heartbeat without `[Ota]`, with it, and the difference. The listening is a flat stretch at 70 to
+      90 mA after the last peak of sending, **50 ms** long: ______ ms, ______ mA. Charge of a heartbeat without: ______ uAh, with: ______ uAh
+      (estimate: 1.3 more)
+- [ ] `listen = 200`: the flat stretch gets longer by 150 ms.
+- [ ] (bridge) With no update waiting, the flat stretch ends with the answer, after ______ ms (estimate: 10).
+- [ ] (bridge) An update waits: `staying awake to update to ...`, the node joins, downloads and restarts. Time awake: ______ s
+      (estimate: 30). Charge: ______ mAh (estimate: 0.8). Highest peak: ______ mA. Joining alone: ______ s
+- [ ] (bridge) The first heartbeat after it has the new version, and the log says `the new image is confirmed`. Press RESET: the new version
+      starts again. Room, key and WiFi are still there.
+- [ ] (bridge) A bridge with another key for this node: `ignored a message that is not an answer from the bridge`, and no update.
+- [ ] (bridge) Wrong WiFi password: it gives up after 20 s and sleeps. The next attempt is not before 10 minutes, the one after that not before
+      20.
+- [ ] (bridge) `min_battery` above the voltage of the battery: `not now: the battery is too low`, and the radio is not on for longer.
+- [ ] (bridge) The image for the other board at the address: refused after the download, and the old version goes on.
+- [ ] (bridge) Pull the power during the download: the old version starts, and does not try again before `pause` is over.
+
+To provoke going back, publish a new version and:
+
+- [ ] (bridge) **Bridge away:** pull its plug when the node restarts. 6 attempts, after about 1, 2, 4, 8 and 16 minutes, then `going back to the
+      previous one`, and the old version reports as soon as the bridge is there again: ______ minutes. The sleeps in between do not
+      make it go back earlier.
+- [ ] (bridge) **Reset on trial:** pull the plug of the bridge as before and press RESET on the node: the old version starts at once.
+- [ ] (bridge) **A crash:** publish an image with `abort();` at the start of `app_main`. The old version is back after one crash, waits a minute
+      without radio, and does not try again before `pause` is over.
+- [ ] (bridge) Voltage at 3V3 while joining and downloading, with a battery at 3.6 V: lowest ______ V. If the node resets, `min_battery` has to be
+      higher: ______ mV
+
+### 8.6 The same on room-sensor-01a
 
 Not before the board has been reviewed and built; see its
 [README](../src/pcb/room-sensor-01a/README.md). Its serial port is J2, 3.3 V: hold BOOT, tap RESET, flash.
@@ -773,11 +814,12 @@ commands with `src/firmware/tools/send_command.py`.
 
 | | ESP32 | ESP8266 |
 |---|---|---|
-| Without a key: the console warns at the start, `auth` ends in `nokey`, `reset`, `ota` and `die` over UDP, TCP and HTTP answer `Refused:` (HTTP 403), and `reset` on the console works | [ ] | [ ] |
+| Without a key, as shipped (`allow_unsigned = true`): the console says `is OPEN` at the start, `auth` ends in `unsigned`, and `reset` over the network works | [ ] | [ ] |
+| Without a key, in an image built without that option: the console warns at the start, `auth` ends in `nokey`, `reset`, `ota` and `die` over UDP, TCP and HTTP answer `Refused:` (HTTP 403), and `reset` on the console works | [ ] | [ ] |
 | Phone on the setup network of a new device: the setup page scans and connects, still without a key | [ ] | [ ] |
 | `key <64 hex digits>` on the console shows stars, answers `Key stored`, and `auth` ends in `key` | [ ] | [ ] |
 | The device ID in `auth` is the MAC address that the router shows | [ ] | [ ] |
-| `reset` without a signature is refused; signed, over UDP and over HTTP, it answers `ok` and the board restarts | [ ] | [ ] |
+| With the key set and still `allow_unsigned = true`, also after a restart: `reset` without a signature is refused; signed, over UDP and over HTTP, it answers `ok` and the board restarts | [ ] | [ ] |
 | The same signed datagram again, before and after the restart: `Refused: number already used` | [ ] | [ ] |
 | `auth` after the restart: the number is at most 64 higher than the one used, and the key is still there | [ ] | [ ] |
 | Power cut right after a signed command, ten times: the number in `auth` never goes down | [ ] | [ ] |
@@ -796,4 +838,4 @@ commands with `src/firmware/tools/send_command.py`.
   from 1.5, 1.9 and 6.4 to 6.6.
 - The whole boot log of the first boot in part 1, with the setup password
   removed.
-- The two tables in 8.3.
+- The two tables in 8.3, and the numbers from 8.5.

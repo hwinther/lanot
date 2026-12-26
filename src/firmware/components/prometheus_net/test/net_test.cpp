@@ -73,7 +73,7 @@ struct Fixture {
   FakeRadio radio;
   Machine machine;
   int64_t now = 1000;
-  explicit Fixture(int64_t window = 300000) : machine(radio, window) {}
+  explicit Fixture(int64_t window = 300000, bool station_only = false) : machine(radio, window, station_only) {}
 
   void start(const char* ssid) {
     if (ssid == nullptr) {
@@ -129,6 +129,21 @@ static void test_first_boot() {
   CHECK(!f.radio.setup && f.radio.station);
   CHECK(f.last_event(LANOT_NET_EVENT_SETUP_CLOSED));
   CHECK(f.machine.next() == Machine::kNever);
+}
+
+static void test_station_only() {
+  Fixture f(300000, true);
+  f.start(nullptr);
+  CHECK(!f.radio.setup && !f.radio.station && f.radio.events.empty());
+  CHECK(f.machine.mode() == LANOT_NET_OFF && f.machine.next() == Machine::kNever);
+
+  Fixture g(300000, true);
+  g.start("home");
+  g.run_failing(600000);
+  CHECK(g.radio.attempts.size() > Machine::kFallbackAttempts && !g.radio.setup && g.radio.events.empty());
+  g.advance();
+  g.machine.on_connected(g.now);
+  CHECK(g.machine.mode() == LANOT_NET_CONNECTED && g.last_event(LANOT_NET_EVENT_UP));
 }
 
 static void test_window_closes() {
@@ -736,6 +751,7 @@ static void test_hidden_input() {
 
 int main() {
   test_first_boot();
+  test_station_only();
   test_window_closes();
   test_wrong_credentials_in_setup();
   test_boot_with_credentials();
