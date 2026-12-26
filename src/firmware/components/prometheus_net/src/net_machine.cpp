@@ -53,10 +53,14 @@ void Machine::failed(lanot_net_error_t error, int64_t now) {
     setup_fallback_used_ = true;
     show_setup(false, now);
   }
-  // An attempt disturbs the setup network, so make few of them while it is open.
-  int64_t delay = setup_ ? kLastRetry : kFirstRetry;
-  for (int i = 1; i < failures_ && delay < kLastRetry; ++i) delay *= 2;
-  wait(delay < kLastRetry ? delay : kLastRetry, now);
+  if (setup_) {
+    wait(kSetupRetry, now);
+    return;
+  }
+  const int64_t last = station_only_ ? kLastRetryStationOnly : kLastRetry;
+  int64_t delay = kFirstRetry;
+  for (int i = 1; i < failures_ && delay < last; ++i) delay *= 2;
+  wait(delay < last ? delay : last, now);
 }
 
 // After credentials that did not work.
@@ -64,7 +68,7 @@ void Machine::resume_stored(int64_t now) {
   failures_ = 0;
   if (has_stored_) {
     if (setup_) restart_window(now);
-    wait(setup_ ? kLastRetry : kFirstRetry, now);
+    wait(setup_ ? kSetupRetry : kFirstRetry, now);
     return;
   }
   station_ = Station::kIdle;
@@ -84,6 +88,9 @@ void Machine::on_connected(int64_t now) {
   failures_ = 0;
   error_ = LANOT_NET_ERROR_NONE;
   has_worked_ = true;
+  link_.connected = true;
+  link_.connected_at = now;
+  link_.rssi = 0;
   const bool was_trial = trial_;
   if (trial_) {
     trial_ = false;
@@ -99,13 +106,24 @@ void Machine::on_connected(int64_t now) {
   radio_.notify(LANOT_NET_EVENT_UP);
 }
 
-void Machine::on_disconnected(lanot_net_error_t error, int64_t now) {
+void Machine::on_disconnected(lanot_net_error_t error, int64_t now, uint8_t reason) {
   if (station_ == Station::kConnecting) {
     failed(error, now);
   } else if (station_ == Station::kConnected) {
+    link_.connected = false;
+    ++link_.disconnects;
+    link_.lost_at = now;
+    link_.reason = reason;
+    link_.lost_rssi = link_.rssi;
     wait(kFirstRetry, now);
     radio_.notify(LANOT_NET_EVENT_DOWN);
   }
+}
+
+void Machine::on_signal(int rssi) {
+  if (!link_.connected || rssi >= 0 || rssi < INT8_MIN) return;
+  link_.rssi = static_cast<int8_t>(rssi);
+  if (link_.rssi < link_.lowest_rssi) link_.lowest_rssi = link_.rssi;
 }
 
 void Machine::on_address_lost(int64_t now) {
@@ -179,6 +197,7 @@ void Machine::cancel_scan() {
 void Machine::set_credentials(const Credentials& credentials, int64_t now) {
   cancel_scan();  // the pause below is also for the radio to get over it
   const bool was_connected = station_ == Station::kConnected;
+  link_.connected = false;
   if (was_connected || station_ == Station::kConnecting) radio_.disconnect();
   candidate_ = credentials;
   trial_ = true;
@@ -196,6 +215,7 @@ void Machine::set_credentials(const Credentials& credentials, int64_t now) {
 void Machine::forget(int64_t now) {
   cancel_scan();
   const bool was_connected = station_ == Station::kConnected;
+  link_.connected = false;
   if (was_connected || station_ == Station::kConnecting) radio_.disconnect();
   stored_ = {};
   candidate_ = {};
@@ -231,7 +251,7 @@ void Machine::tick(int64_t now) {
     failed(LANOT_NET_ERROR_TIMEOUT, now);
   } else if (station_ == Station::kWaiting) {
     if (setup_clients_ > 0 && !trial_) {
-      step_at_ = now + kLastRetry;  // someone is using the setup network
+      step_at_ = now + kSetupRetry;  // someone is using the setup network
     } else if (scanning()) {
       step_at_ = now + kFirstRetry;
     } else {

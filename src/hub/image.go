@@ -269,6 +269,7 @@ func parseRelease(version string) (numbers [4]int, ok bool) {
 type offer struct {
 	Version   string    `json:"version"`
 	Signature signature `json:"signature"`
+	Source    string    `json:"source"` // "directory" or "release"
 	// Relation of that version to the one that runs: "newer", "older", "same", or "different" if they have no order.
 	Relation string `json:"relation"`
 	// Refused is why the device will not install it, or empty if the hub knows no reason.

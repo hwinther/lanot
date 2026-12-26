@@ -149,9 +149,7 @@ esp_err_t start_radio() {
   esp_now_deinit();  // an error when it has not been started. Forgets the peers; send() adds them again
   ESP_RETURN_ON_ERROR(esp_now_init(), kTag, "esp_now_init");
   ESP_RETURN_ON_ERROR(esp_now_register_recv_cb(on_received), kTag, "esp_now_register_recv_cb");
-  ESP_RETURN_ON_ERROR(esp_now_register_send_cb(on_sent), kTag, "esp_now_register_send_cb");
-  // By default the radio of a station sleeps between the beacons of its access point
-  return esp_wifi_set_ps(WIFI_PS_NONE);
+  return esp_now_register_send_cb(on_sent);
 }
 
 void bridge_task(void* argument) {

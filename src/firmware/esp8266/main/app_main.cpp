@@ -83,7 +83,7 @@ void start_core(Device& device) {
   ESP_ERROR_CHECK(lanot_drivers_register());
   ESP_ERROR_CHECK(prometheus::register_local_events());
   ESP_ERROR_CHECK(lanot_ota_register());
-  ESP_ERROR_CHECK(prometheus::register_stats_command());
+  ESP_ERROR_CHECK(prometheus::register_stats_command(lanot_net_write_link));
 
   prometheus::ConfigError error = {};
   if (device.board.parse(lanot_board_conf, strlen(lanot_board_conf), &error) == LANOT_OK) {
@@ -175,6 +175,7 @@ void start_network(Device& device, esp_err_t storage) {
     const char* name = device.config.get("device");
     lanot_net_config_t config = {};
     config.device_name = name != nullptr ? name : "lanot";
+    config.power_save = lanot_net_configured_power_save();
     config.callback = on_network;
     config.callback_ctx = &device;
     error = lanot_net_start(&config);

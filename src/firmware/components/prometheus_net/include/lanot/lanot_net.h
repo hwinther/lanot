@@ -58,13 +58,23 @@ typedef enum {
  * below, but WiFi events wait until it returns. */
 typedef void (*lanot_net_callback_t)(void *ctx, lanot_net_event_t event);
 
+/* Whether the radio sleeps between the beacons of the access point while it is connected. */
+typedef enum {
+    LANOT_NET_POWER_SAVE_SDK = 0, /* whatever the SDK does by itself: `min` with ESP-IDF, `off` on ESP8266 */
+    LANOT_NET_POWER_SAVE_OFF = 1, /* always listening, for a device with mains power */
+    LANOT_NET_POWER_SAVE_MIN = 2, /* wakes for every DTIM beacon, so it misses no broadcasts */
+    LANOT_NET_POWER_SAVE_MAX = 3, /* wakes for every third beacon, and can miss broadcasts */
+} lanot_net_power_save_t;
+
 typedef struct {
     /* Copied. Gives the hostname and, with the end of the MAC address, the name of the setup network. */
     const char *device_name;
     /* How long the setup network stays open. 0 is LANOT_NET_SETUP_WINDOW_DEFAULT_S. */
     uint32_t setup_window_s;
-    /* Never opens the setup network, for a battery node that joins for a minute. Without credentials nothing happens. */
+    /* For a battery node that joins for a minute: never opens the setup network, waits up to 60 seconds between attempts
+     * instead of 30, and does not look at the signal. Without credentials nothing happens. */
     bool station_only;
+    lanot_net_power_save_t power_save;
     lanot_net_callback_t callback; /* may be NULL */
     void *callback_ctx;
 } lanot_net_config_t;
@@ -81,12 +91,26 @@ typedef struct {
     int rssi;                         /* dBm; 0 when not connected */
 } lanot_net_status_t;
 
+/* How steady the connection has been since the start, in RAM only. A disconnect is a connection that was lost: neither an attempt that
+ * failed, nor one that a command ended. */
+typedef struct {
+    bool connected;
+    uint32_t connected_s;       /* how long now; 0 when not connected */
+    uint32_t disconnects;
+    uint32_t last_disconnect_s; /* how long ago. This and the rest only when there was one */
+    int lowest_rssi;            /* dBm, since the start; 0 when not known, as always with station_only */
+    int last_rssi;              /* dBm, at most 5 seconds before the last disconnect; 0 when not known */
+    uint8_t reason;             /* why, a number of the SDK (wifi_err_reason_t); 0 when only the address was lost */
+    const char *reason_name;    /* static, NULL when there was none */
+} lanot_net_link_t;
+
 /* Call once, after nvs_flash_init(). Connects with the stored credentials, or opens the setup network. */
 lanot_err_t lanot_net_start(const lanot_net_config_t *config);
 
 /* The functions below return LANOT_ERR_INVALID_STATE before lanot_net_start has succeeded. */
 
 lanot_err_t lanot_net_get_status(lanot_net_status_t *status);
+lanot_err_t lanot_net_get_link(lanot_net_link_t *link);
 
 /* Tries the credentials, and stores them once they have worked. If they do not, it goes back to what it
  * did before. `password` is NULL or empty for an open network. LANOT_ERR_INVALID_ARG if either has an
@@ -117,6 +141,15 @@ lanot_err_t lanot_net_setup_password(char *buffer, size_t size);
 /* Registers the module "Network" and the command `connect <ssid>:<password>`. Call it once, after
  * core_init and before the configuration is loaded. */
 lanot_err_t lanot_net_register(void);
+
+/* The option `power_save` of the module "Network", for lanot_net_start. LANOT_NET_POWER_SAVE_OFF when it is not set, makes no
+ * sense, or there is no such module. */
+lanot_net_power_save_t lanot_net_configured_power_save(void);
+
+/* For register_stats_command: "; WiFi: connected for 812 s, lowest signal -78 dBm, 2 disconnects, the last 874 s ago at -76
+ * dBm: 200 beacon timeout". Between
+ * lanot_reply_begin and lanot_reply_end. */
+void lanot_net_write_link(lanot_reply_t *reply);
 
 /* Whether a TCP connection comes from a client of the setup network: the address of the client and the one of the device
  * that it uses, in network byte order. For ServerOptions::is_setup_client. No for all of them when the other network has

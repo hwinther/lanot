@@ -105,7 +105,7 @@ From the documentation of ESP-IDF 6.1.1 (`docs/en` in the build image) and `esp_
 |---|---|---|
 | A station's home channel is the one of its access point, and a peer with channel 0 uses the current one | `api-guides/wifi-driver/overview.rst`, Home Channel; `api-reference/network/esp_now.rst`, Add Paired Device | **The bridge listens on the channel of its access point**, and nowhere else |
 | A station follows an access point that announces another channel. Without that it loses the connection | `overview.rst`, about radar on 5 GHz. For 2.4 GHz it is assumed | Nodes have to look for the bridge again, see below |
-| By default, a station sleeps between the beacons (`WIFI_PS_MIN_MODEM`) | `wifi-performance-and-power-save.rst`, Station Sleep; `esp_wifi.h` | The bridge sets `WIFI_PS_NONE`. The window of ESP-NOW is open all the time by default as well, but this also counts for the traffic of the access point |
+| By default, a station sleeps between the beacons (`WIFI_PS_MIN_MODEM`) | `wifi-performance-and-power-save.rst`, Station Sleep; `esp_wifi.h` | `power_save` under `[Network]` has to stay `off`, as in `bridge.conf`: then the radio always listens. The window of ESP-NOW is open all the time by default as well, but this also counts for the traffic of the access point |
 | Unencrypted messages to the own address arrive without the sender being known | `esp_now.rst`, Add Paired Device | Any number of nodes can report. 16 can ask |
 | 20 peers at most, needed to send | `esp_now.h`, `ESP_NOW_MAX_TOTAL_PEER_NUM` | A node is added with its first answer |
 | The sender learns that the radio has acknowledged its message, not that the program got it | `esp_now.rst`, Send ESP-NOW Data | `lost` in `ns` counts what was acknowledged and then dropped |
@@ -192,7 +192,7 @@ Other differences:
 
 ## What it costs
 
-Measured in builds without the page, against `nodetest` from the commit before:
+Measured at f051653, in builds without the page, against `nodetest` without this component. Later changes to other parts move all of them:
 
 | | ESP32 | ESP32-C6 | ESP32-S31 |
 |---|---|---|---|

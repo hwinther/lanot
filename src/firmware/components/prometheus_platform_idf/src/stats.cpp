@@ -14,6 +14,8 @@ namespace prometheus {
 
 namespace {
 
+StatsExtra g_extra = nullptr;
+
 // Looking at the stacks turns interrupts off on ESP-IDF, for about a millisecond.
 bool stats_command(void*, const char* command, const lanot_args_t*, lanot_reply_t* reply) {
   if (strcmp(command, "stats") != 0) return false;
@@ -33,7 +35,7 @@ bool stats_command(void*, const char* command, const lanot_args_t*, lanot_reply_
   UBaseType_t count = 0;  // no tasks in the answer when there is no memory to list them
   if (states != nullptr && tasks != nullptr) count = uxTaskGetSystemState(states, capacity, nullptr);
   for (UBaseType_t i = 0; i < count; ++i) tasks[i] = {states[i].pcTaskName, states[i].usStackHighWaterMark};
-  write_stats(memory, tasks, count, *static_cast<Reply*>(reply));
+  write_stats(memory, tasks, count, *static_cast<Reply*>(reply), g_extra);
   lanot_free(tasks);
   lanot_free(states);
   return true;
@@ -41,7 +43,8 @@ bool stats_command(void*, const char* command, const lanot_args_t*, lanot_reply_
 
 }  // namespace
 
-lanot_err_t register_stats_command() {
+lanot_err_t register_stats_command(StatsExtra extra) {
+  g_extra = extra;
   return lanot_custom_command_register("stats", LANOT_OPEN, stats_command, nullptr);
 }
 

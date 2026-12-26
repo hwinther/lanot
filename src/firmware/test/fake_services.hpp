@@ -11,6 +11,10 @@ lanot_err_t lanot_net_get_status(lanot_net_status_t* status) {
   *status = {};
   return LANOT_OK;
 }
+lanot_err_t lanot_net_get_link(lanot_net_link_t* link) {
+  *link = {};
+  return LANOT_OK;
+}
 lanot_err_t lanot_net_set_credentials(const char*, const char*) { return LANOT_OK; }
 lanot_err_t lanot_net_forget(void) { return LANOT_OK; }
 lanot_err_t lanot_net_open_setup(void) { return LANOT_OK; }
