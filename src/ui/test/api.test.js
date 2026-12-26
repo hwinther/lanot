@@ -90,6 +90,22 @@ test("404 for the device list means the page came from a device", async () => {
   await assert.rejects(hubDevices(), { kind: "hub" });
 });
 
+test("renaming tells what the device calls itself now, or why not", async () => {
+  let answer = "ok";
+  let now = "Stue";
+  const device = new Device();
+  device.call = async (url, args = {}, { sign } = {}) => {
+    assert.deepEqual([url, args.value, sign], ["name", " Stue ", "name"]);
+    return answer;
+  };
+  device.info = async (name) => (assert.equal(name, "name"), now);
+  assert.equal(await device.rename(" Stue "), "Stue");
+  now = null;
+  assert.equal(await device.rename(" Stue "), "");
+  answer = "A name has to be UTF-8";
+  await assert.rejects(device.rename(" Stue "), { message: "A name has to be UTF-8" });
+});
+
 test("a device that the hub no longer has is not one without a schema", async () => {
   const device = new Device({ base: "hub/v1/devices/a/", viaHub: true });
   answer(404, { error: "unknown_device", message: "Forgotten" });

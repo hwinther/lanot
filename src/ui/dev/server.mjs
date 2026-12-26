@@ -9,7 +9,8 @@
 //   node dev/server.mjs --hub --empty           a hub without devices and without discovery
 //   node dev/server.mjs --device http://host:8080   a real device or the simulator, read and controlled for real
 //
-// Listens on 127.0.0.1:5173 only; PORT changes the port. UNAME is what the made-up device answers to `uname`.
+// Listens on 127.0.0.1:5173 only; PORT changes the port. UNAME is what the made-up device answers to `uname`, and NAME is
+// the name that it has been given.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -46,8 +47,9 @@ class FakeDevice {
   #network = { mode: "connected", error: "none", ssid: "Home", ip: "192.0.2.10", rssi: -58, setup_open: false };
 
   // `setup`: "" is on a network, "new" has never been on one, "opened" is on one and someone has opened its setup network
-  constructor(uname, setup = "") {
+  constructor(uname, setup = "", name = "") {
     this.uname = uname;
+    this.name = name;
     if (setup === "new") this.#forget();
     this.#network.setup_open = setup !== "";
   }
@@ -83,14 +85,22 @@ class FakeDevice {
     return `Connecting to ${ssid}`;
   }
 
+  #rename(name) {
+    if (Buffer.byteLength(name) > 48) return "A name has at most 48 bytes, and letters like æ take two or more";
+    this.name = name === "none" ? "" : name;
+    return "ok";
+  }
+
   // The body of the answer, or null for 404.
   answer(path, args) {
     const seconds = Math.floor((Date.now() - this.#started) / 1000);
     const wave = Math.sin(seconds / 20);
-    if (path === "schema/v2") return schema;
+    if (path === "schema/v2") return JSON.stringify({ ...JSON.parse(schema), name: this.name || undefined });
     const value = (() => {
       if (path === "version") return "0.4.0/0.4.0";
       if (path === "uname") return this.uname;
+      if (path === "auth") return "lanot1 a0b1c2d3e4f5 0 unsigned"; // it takes every command
+      if (path === "name") return args.has("value") ? this.#rename(args.get("value").trim()) : this.name || null;
       if (path === "uptime") return `${98000 + seconds} seconds`;
       const method = this.#methods.get(path);
       if (method === undefined) return undefined;
@@ -126,10 +136,17 @@ const devices = new Map(
         ["living-room", { name: "Living room", source: "config", address: "192.0.2.10:8080", uname: ESP32 }],
         [
           "greenhouse",
-          { name: "Greenhouse", source: "config", address: "192.0.2.11:8080", uname: ESP32, setup: "opened" },
+          {
+            name: "Greenhouse",
+            source: "config",
+            address: "192.0.2.11:8080",
+            uname: ESP32,
+            own: "Drivhuset",
+            setup: "opened",
+          },
         ],
         ["garage", { name: "Garage", source: "config", address: "192.0.2.12:8080", uname: "", offline: true }],
-        ["d-192-0-2-20", { address: "192.0.2.20", uname: ESP32, approved: null }],
+        ["d-192-0-2-20", { address: "192.0.2.20", uname: ESP32, own: "Blåbær på kjøkkenet", approved: null }],
         [
           "d-192-0-2-21",
           { address: "192.0.2.21", uname: ESP32.replace("nodemcu-32s", "<b>board</b>"), approved: null },
@@ -144,7 +161,8 @@ const devices = new Map(
         ],
       ],
 );
-for (const entry of devices.values()) entry.device = entry.offline ? null : new FakeDevice(entry.uname, entry.setup);
+for (const entry of devices.values())
+  entry.device = entry.offline ? null : new FakeDevice(entry.uname, entry.setup, entry.own);
 const kindOf = ({ uname }) => uname.split(" ")[1];
 const isAdded = (entry) => entry.source === "config" || entry.approved?.device === kindOf(entry);
 
@@ -153,16 +171,31 @@ function hubList() {
   for (const [id, entry] of devices) {
     const { source = "discovered", address, uname, approved, offline } = entry;
     const [chip, device, version, , board] = uname.split(" ");
+    const ownName = entry.device?.name || undefined;
     if (isAdded(entry)) {
       const status = offline ? { status: "offline" } : { status: "online", lastSeen: new Date().toISOString() };
-      const name = entry.name ?? approved.name;
-      list.devices.push({ id, name, source, address, ...status, device, chip, board, version });
+      const given = entry.name ?? approved.name;
+      const name = given || ownName || `${device} ${address}`;
+      list.devices.push({
+        id,
+        name,
+        named: given ? true : undefined,
+        ownName,
+        source,
+        address,
+        ...status,
+        device,
+        chip,
+        board,
+        version,
+      });
     } else {
       list.found.push({
         id,
         device,
         address,
         uname,
+        ownName,
         state: approved ? "changed" : "new",
         approved: approved ?? undefined,
       });
@@ -177,11 +210,11 @@ function changeHub(response, id, action, { device, name }) {
   if (action === "approve" && device !== kindOf(entry)) {
     return fail(response, 409, "changed", "Another kind of device answers at this address now; look at the list again");
   }
-  entry.approved = action === "approve" ? { device, name: name?.trim() || `${device} ${entry.address}` } : null;
+  entry.approved = action === "approve" ? { device, name: name?.trim() ?? "" } : null;
   send(response, 200, "{}");
 }
 
-const single = new FakeDevice(process.env.UNAME ?? ESP32, mode === "--setup" ? "new" : "");
+const single = new FakeDevice(process.env.UNAME ?? ESP32, mode === "--setup" ? "new" : "", process.env.NAME);
 
 function send(response, status, body, type = "application/json") {
   response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-cache" });
@@ -206,7 +239,8 @@ async function hub(request, response, path) {
     return fail(response, 504, "device_offline", "The device does not answer");
   }
   const command = rest.startsWith("api/");
-  if (request.method !== (command ? "POST" : "GET")) return fail(response, 405, "method_not_allowed", "Wrong method");
+  if (request.method !== (command ? "POST" : "GET") && rest !== "name")
+    return fail(response, 405, "method_not_allowed", "Wrong method");
   const body = device.answer(rest, new Map(Object.entries(args)));
   if (body === null) return fail(response, 404, "not_found", "The device does not know this command");
   send(response, 200, body);

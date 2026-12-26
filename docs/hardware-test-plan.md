@@ -90,6 +90,17 @@ On the serial console, arguments come after a space (`bv value=true`).
       printf 'connect <ssid>:<password>\r\n' | nc -w3 192.168.4.1 9195
       ```
 
+The name of the board, best on two boards with the same image:
+
+- [ ] `name` answers `None`. `forget`, then join the setup network with a phone and open `http://192.168.4.1:8080/`: type a name
+      with `æ`, `ø` or `å` under "Name", and connect as in 5.2.
+- [ ] The router lists the board under that name, with `ae`, `o` and `a`: ______
+- [ ] After `reset` the page of the board has the name at the top, and `NodeTest` below it. `uname` still says `NodeTest`.
+- [ ] `name Prøve 2` on the console, in a terminal with UTF-8: `name` answers it as typed. Backspace after `ø` takes one character.
+- [ ] `forget`: the setup network is `nodetest-` and six characters as before, and `name` still answers the name.
+- [ ] Without a key and with `allow_unsigned = true`, "Rename" on the page works. With a key (part 9) it is refused until the key is
+      entered on the page, and works after that.
+
 ### 1.4 Servers
 
 From a computer on the same network:

@@ -124,6 +124,7 @@ export function hubView(list, update) {
 
   function addedCard({ id, name, about }) {
     const badge = statusBadge();
+    const own = text();
     const address = text();
     const board = text();
     const version = text();
@@ -142,6 +143,7 @@ export function hubView(list, update) {
       { class: `${CARD} hover:border-teal-600 dark:hover:border-teal-500` },
       h("h2", { class: "font-semibold wrap-anywhere" }, link),
       badge.element,
+      own,
       address,
       board,
       version,
@@ -154,6 +156,7 @@ export function hubView(list, update) {
       update({ name, about }) {
         put(link, name);
         badge.set(about.status === "online" || about.status === "offline" ? about.status : "connecting");
+        put(own, about.ownName && about.ownName !== name ? `Calls itself ${about.ownName}` : "");
         put(address, about.address ?? "");
         put(board, [about.chip, about.board].filter(Boolean).join(", "));
         put(version, about.version ? `Version ${about.version}` : "");
@@ -203,6 +206,7 @@ export function hubView(list, update) {
   }
 
   function foundCard({ id, device, address: where, approved }) {
+    const own = text();
     const uname = text();
     const address = text();
     const failure = h("p", { role: "alert", class: `${style.note.error} empty:hidden` });
@@ -232,6 +236,7 @@ export function hubView(list, update) {
       "li",
       { class: CARD },
       h("h3", { class: "font-semibold wrap-anywhere" }, device),
+      own,
       address,
       uname,
       approved
@@ -247,6 +252,8 @@ export function hubView(list, update) {
     return {
       element,
       update(now) {
+        put(own, now.ownName ? `Calls itself ${now.ownName}` : "");
+        name.placeholder = now.ownName ?? ""; // what it is called without another name
         put(address, now.address);
         put(uname, now.uname);
       },

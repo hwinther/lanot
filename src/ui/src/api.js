@@ -37,7 +37,7 @@ export function isCommandUrl(url) {
 }
 
 // The commands outside the node tree that the page uses.
-const OTHERS = ["reset", "key"];
+const OTHERS = ["reset", "key", "name"];
 
 // Runs one task at a time, because a device has places for three HTTP clients and other programs use them too.
 // Urgent tasks, the ones a person is waiting for, go first.
@@ -115,7 +115,7 @@ export class Device {
     return this.#get("schema/v2");
   }
 
-  // "uname", "uptime" or "auth"
+  // "uname", "uptime", "auth" or "name"
   async info(name) {
     return (await this.#get(name)).value;
   }
@@ -134,6 +134,13 @@ export class Device {
       if (this.viaHub) return (await request(this.base + url, post(all), true, timeout)).value;
       return (await request(this.base + url + (query && `?${query}`), {}, false, timeout)).value;
     }, urgent);
+  }
+
+  // Gives the device another name, or none if it is empty. Returns what it is called now: it cuts off spaces, for example.
+  async rename(name) {
+    const answer = await this.call("name", { value: name }, { urgent: true, sign: "name" });
+    if (answer !== "ok") throw new ApiError("failed", String(answer));
+    return (await this.info("name")) ?? "";
   }
 
   // What signing needs: the ID of the device, the last number it has seen, and "key", "nokey", "unsigned" or "error".

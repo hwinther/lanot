@@ -26,11 +26,11 @@ export function credentialsProblem(ssid, password) {
   return null;
 }
 
-// The addresses that the setup page needs, or null when the device is not in setup mode.
+// The addresses that the setup page needs, and the name of the device as `own`, or null when it is not in setup mode.
 export async function findSetup(device) {
   try {
-    const { wifi } = buildModel(await device.schema());
-    return wifi && (await device.call(wifi.setup_open)) === true ? wifi : null;
+    const { wifi, own } = buildModel(await device.schema());
+    return wifi && (await device.call(wifi.setup_open)) === true ? { ...wifi, own } : null;
   } catch {
     return null; // the page of the device tells what is wrong, and tries again
   }

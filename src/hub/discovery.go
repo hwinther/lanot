@@ -42,6 +42,21 @@ var validDeviceName = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,64}$`)
 type identity struct {
 	device string // the class name of its root node, such as NodeTest. Devices of the same kind share it.
 	uname  string
+	// own is the name that its owner gave this one device, if any. It is only shown: approvals are for the kind above.
+	own string
+}
+
+// ownName asks a device for the name that its owner gave it, and returns "" when it has none that can be shown. get is a
+// request for a text. MicroPython devices do not have the command.
+func ownName(id identity, get func(path string) (string, error)) string {
+	if strings.HasSuffix(id.uname, " MicroPython") {
+		return ""
+	}
+	name, err := get("name")
+	if err != nil || !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxName || !printable(name) {
+		return ""
+	}
+	return strings.TrimSpace(name)
 }
 
 // parts returns the chip and the board, for people. "esp32 NodeTest v1.2.0 v6.1.1 nodemcu-32s ESP-IDF" from the C++
@@ -154,17 +169,18 @@ func (d *discovery) devices() []device {
 	defer d.mu.Unlock()
 	var list []device
 	d.sorted(func(address netip.Addr, e *entry) {
-		name := ""
+		name, named := "", false
 		switch {
 		case e.approved():
 			name = e.approval.Name
+			named = name != defaultName(address, e.approval.Device) // which approve() writes when nobody chose one
 		case d.cfg.AutoAdd:
 			name = defaultName(address, e.seen.device)
 		default:
 			return
 		}
 		list = append(list, device{
-			ID: idOf(address), Name: name, Source: "discovered",
+			ID: idOf(address), Name: name, named: named, Source: "discovered",
 			Address: netip.AddrPortFrom(address, d.cfg.HTTPPort).String(),
 			seen:    e.seen, lastSeen: e.lastSeen,
 		})
@@ -177,6 +193,7 @@ type foundDevice struct {
 	Device  string `json:"device"`
 	Address string `json:"address"`
 	Uname   string `json:"uname"`
+	OwnName string `json:"ownName,omitempty"`
 	// State is "new", or "changed" when another kind of device was approved at this address.
 	State string `json:"state"`
 	// Approved is what was approved, when the state is "changed".
@@ -192,7 +209,7 @@ func (d *discovery) found() []foundDevice {
 		if d.cfg.AutoAdd || e.approved() {
 			return
 		}
-		one := foundDevice{ID: idOf(address), Device: e.seen.device, Address: address.String(), Uname: e.seen.uname, State: "new"}
+		one := foundDevice{ID: idOf(address), Device: e.seen.device, Address: address.String(), Uname: e.seen.uname, OwnName: e.seen.own, State: "new"}
 		if e.changed() {
 			was := *e.approval
 			one.State, one.Approved = "changed", &was
@@ -461,18 +478,24 @@ func (d *discovery) uname(ctx context.Context, address netip.Addr) (identity, er
 	ctx, cancel := context.WithTimeout(ctx, confirmTimeout)
 	defer cancel()
 	target := device{Address: netip.AddrPortFrom(address, d.cfg.HTTPPort).String()}
-	body, err := d.client.get(ctx, target, "uname", "")
+	get := func(path string) (string, error) {
+		body, err := d.client.get(ctx, target, path, "")
+		if err != nil {
+			return "", err
+		}
+		var answer struct{ Value string }
+		err = json.Unmarshal(body, &answer)
+		return answer.Value, err
+	}
+	text, err := get("uname")
 	if err != nil {
 		return identity{}, err
 	}
-	var answer struct{ Value string }
-	if err := json.Unmarshal(body, &answer); err != nil {
-		return identity{}, err
-	}
-	id, ok := parseUname(answer.Value)
+	id, ok := parseUname(text)
 	if !ok {
 		return identity{}, errors.New("this is not a uname")
 	}
+	id.own = ownName(id, get)
 	return id, nil
 }
 

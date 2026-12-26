@@ -25,6 +25,8 @@ export function setupView(device, wifi, leave) {
   const ssid = input({ type: "text" });
   const password = input({ type: "password" });
   const reveal = revealable(password);
+  let own = wifi.own;
+  const name = input({ type: "text", autocapitalize: "sentences", maxlength: "48", value: own ?? "" });
   const scan = wifi.scan && wifi.networks ? networkPicker(device, wifi, ssid) : null;
   const field = (label, element) =>
     h("label", { class: "block text-sm" }, h("span", { class: "mb-1 block font-medium" }, label), element);
@@ -34,6 +36,7 @@ export function setupView(device, wifi, leave) {
     scan && scan.element,
     field("Network name", ssid),
     field("Password, empty for an open network", reveal.element),
+    own === null ? null : field("Name of this device, optional", name),
     h("button", { class: style.primary }, "Connect"),
   );
   const form = h(
@@ -68,6 +71,18 @@ export function setupView(device, wifi, leave) {
     const mistake = credentialsProblem(credentials.ssid, credentials.password);
     showProblem(...(mistake ? [mistake] : []));
     if (mistake) return;
+    if (own !== null && name.value.trim() !== own) {
+      // First, because the device tells the network its name when it joins
+      fields.disabled = true;
+      try {
+        name.value = own = await device.rename(name.value);
+      } catch (error) {
+        showProblem(`${error.message}.`);
+      }
+      fields.disabled = false;
+      if (problem.firstChild) return name.focus();
+    }
+    if (closed) return;
     scan?.stop(); // the device ends it too
     password.value = ""; // the device has it from here on
     reveal.hide();

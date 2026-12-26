@@ -116,7 +116,8 @@ func (c *config) validate() error {
 			return fmt.Errorf("devices[%d]: id %q looks like the one of a discovered device", i, d.ID)
 		}
 		seen[d.ID] = true
-		if d.Name == "" {
+		d.named = d.Name != ""
+		if !d.named {
 			d.Name = d.ID
 		}
 		address, err := parseAddress(d.Address)

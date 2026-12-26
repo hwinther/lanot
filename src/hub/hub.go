@@ -18,10 +18,13 @@ import (
 const maxBody = 4 << 10
 
 // What can be read from a device without a command.
-var readable = []string{"schema/v2", "version", "uname", "uptime", "sysinfo", "auth"}
+var readable = []string{"schema/v2", "version", "uname", "uptime", "sysinfo", "auth", "name"}
 
-// The only command outside the node tree. Devices take it with a signature, which the hub passes on: it has no keys.
-const restart = "reset"
+// The only commands outside the node tree. Devices take them with a signature, which the hub passes on: it has no keys.
+const (
+	restart = "reset"
+	rename  = "name"
+)
 
 type hub struct {
 	cfg    config
@@ -57,6 +60,7 @@ func newHub(cfg config, client *deviceClient, devices source, found *discovery) 
 	api.HandleFunc("GET /hub/v1/devices/{id}/{path...}", h.read)
 	api.HandleFunc("POST /hub/v1/devices/{id}/api/{path...}", h.command)
 	api.HandleFunc("POST /hub/v1/devices/{id}/"+restart, h.restart)
+	api.HandleFunc("POST /hub/v1/devices/{id}/"+rename, h.rename)
 	if found != nil {
 		api.HandleFunc("POST /hub/v1/discovery/{id}/approve", h.approve)
 		api.HandleFunc("POST /hub/v1/discovery/{id}/forget", h.forget)
@@ -117,6 +121,8 @@ func (h *hub) list(w http.ResponseWriter, _ *http.Request) {
 	type item struct {
 		ID       string    `json:"id"`
 		Name     string    `json:"name"`
+		Named    bool      `json:"named,omitempty"`
+		OwnName  string    `json:"ownName,omitempty"`
 		Source   string    `json:"source"`
 		Address  string    `json:"address"`
 		Status   string    `json:"status"`
@@ -132,8 +138,13 @@ func (h *hub) list(w http.ResponseWriter, _ *http.Request) {
 	for _, d := range devices {
 		now := known[d.ID]
 		chip, board := now.seen.parts()
+		// What a person called it here comes first: a device can say anything about itself
+		name := d.Name
+		if !d.named && now.seen.own != "" {
+			name = now.seen.own
+		}
 		items = append(items, item{
-			d.ID, d.Name, d.Source, d.Address, now.status, now.seen.device, chip, board, now.version,
+			d.ID, name, d.named, now.seen.own, d.Source, d.Address, now.status, now.seen.device, chip, board, now.version,
 			now.lastSeen.UTC().Truncate(time.Second),
 		})
 	}
@@ -183,6 +194,13 @@ func (h *hub) command(w http.ResponseWriter, r *http.Request) {
 func (h *hub) restart(w http.ResponseWriter, r *http.Request) {
 	if d, ok := h.find(w, r); ok {
 		h.run(w, r, d, restart)
+	}
+}
+
+func (h *hub) rename(w http.ResponseWriter, r *http.Request) {
+	if d, ok := h.find(w, r); ok {
+		h.run(w, r, d, rename)
+		h.status.renamed(d.ID)
 	}
 }
 

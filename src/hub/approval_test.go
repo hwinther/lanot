@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestNothingIsPassedOnBeforeApproval(t *testing.T) {
 		l.expect("", "d-127-0-0-2=NodeTest/new")
 	}
 	time.Sleep(50 * time.Millisecond)
-	if _, web := dev.asked(); web != "GET /uname" { // the scan
+	if _, web := dev.asked(); web != "GET /uname,GET /name" { // the scan
 		t.Error(web)
 	}
 }
@@ -72,7 +73,34 @@ func TestTheNameOfAnotherDeviceGivesNothing(t *testing.T) {
 	l.expect("d-127-0-0-2=Lamp/discovered", "d-127-0-0-3=Lamp/new")
 }
 
-// What a device says about itself later does not change its name on the page.
+// The name that a person gave a device here stays, whatever the device calls itself. Without one, its own name is shown.
+func TestTheNameGivenHereComesFirst(t *testing.T) {
+	l := newLAN(t)
+	dev := l.add("127.0.0.2", unameEsp)
+	l.cfg.Discovery.StateFile = filepath.Join(t.TempDir(), "state.json")
+	l.start()
+	dev.call("Kjøkken")
+	l.scan()
+	expect(t, do(l.h, "GET", "/hub/v1/devices", ""), 200, `"ownName":"Kjøkken","state":"new"`)
+	l.expect("", "d-127-0-0-2=NodeTest/new") // still the same kind, waiting
+
+	expect(t, do(l.h, "POST", discovered+"approve", `{"device": "NodeTest"}`), 200, "")
+	until(t, l.h, func(all listAnswer) bool { return all.Devices[0].Name == "Kjøkken" })
+	dev.call("Stue") // another name is not another device
+	l.scan()
+	expect(t, do(l.h, "POST", device2+"api/led/on", "{}"), 200, "")
+
+	l.start() // from the state file: the choice of no name is kept too
+	until(t, l.h, func(all listAnswer) bool { return all.Devices[0].Name == "Stue" })
+
+	expect(t, do(l.h, "POST", discovered+"approve", `{"device": "NodeTest", "name": "Lamp"}`), 200, "")
+	got := until(t, l.h, func(all listAnswer) bool { return all.Devices[0].OwnName == "Stue" }).Devices[0]
+	if got.Name != "Lamp" || !got.Named || got.Device != "NodeTest" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The rest of what a device says about itself does not change its name on the page.
 func TestADeviceCannotRenameItself(t *testing.T) {
 	l := newLAN(t)
 	dev := l.add("127.0.0.2", unameEsp)
@@ -112,7 +140,7 @@ func TestAStatusCheckAddsNothing(t *testing.T) {
 	l.add("127.0.0.2", unameEsp)
 	l.start()
 	l.scan()
-	spoof := identity{"Spoof", "esp32 Spoof v1 v1 board ESP-IDF"}
+	spoof := identity{device: "Spoof", uname: "esp32 Spoof v1 v1 board ESP-IDF", own: "Lamp"}
 	for _, id := range []string{"d-127-0-0-2", "d-127-0-0-9", "d-169-254-169-254", "lamp", ""} {
 		l.d.told(id, spoof)
 	}

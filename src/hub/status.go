@@ -86,6 +86,9 @@ func (b *statusBoard) check(d device, h *health) {
 		if text, err := b.ask(d, "uname"); err == nil {
 			seen, isDevice = parseUname(text)
 		}
+		if isDevice {
+			seen.own = ownName(seen, func(path string) (string, error) { return b.ask(d, path) })
+		}
 	}
 	if isDevice && b.told != nil {
 		b.told(d.ID, seen)
@@ -126,6 +129,15 @@ func (b *statusBoard) answered(id string) {
 	defer b.mu.Unlock()
 	if h := b.known[id]; h != nil {
 		h.lastSeen = time.Now()
+	}
+}
+
+// renamed makes the next look at the list check on a device again, since it is called something else now.
+func (b *statusBoard) renamed(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if h := b.known[id]; h != nil {
+		h.checked = time.Time{}
 	}
 }
 

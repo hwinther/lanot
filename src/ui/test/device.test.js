@@ -72,6 +72,12 @@ test("text arrives at the device as it was written", options, async () => {
   }
 });
 
+test("a device without a key does not take a name from the network", options, async () => {
+  const device = new Device({ base });
+  await assert.rejects(device.rename("Stue"), { message: "Refused: this device has no key yet" });
+  assert.equal(buildModel(await device.schema()).own, "");
+});
+
 test("the firmware refuses what the page refuses", options, async () => {
   const device = new Device({ base });
   await device.call("api/display/text", { text: "before" });
@@ -123,6 +129,13 @@ test("commands that need the device key are signed with the one that was entered
   const forget = nodes.flatMap((node) => node.controls).find((c) => c.name === "forget");
   assert.equal(await device.call(forget.url, {}, { sign: forget.sign }), "Only available in setup mode");
   assert.equal((await device.auth()).number, 3);
+  // The name, as it was typed
+  for (const name of ['Blåbær & co = "best"', "100 % 🌱", ""]) {
+    assert.equal(await device.rename(name), name);
+    assert.equal(buildModel(await device.schema()).own, name);
+  }
+  await assert.rejects(device.rename("æ".repeat(25)), /at most 48 bytes/);
+  await assert.rejects(device.rename("a\u202eb"), /invisible characters/);
   keepKey(id);
   await stop();
   await start();
@@ -134,6 +147,7 @@ test("an open device takes commands without a key and says so", options, async (
   const device = new Device({ base });
   assert.equal((await device.auth()).state, "unsigned");
   assert.equal(await device.call("reset", {}, { sign: "reset" }), "ok");
+  assert.equal(await device.rename(" Bod "), "Bod");
   await stop();
   await start("--unsigned", "--key"); // with a key it is not open, whatever the option says
   assert.equal((await device.auth()).state, "key");
@@ -149,8 +163,10 @@ test("WiFi setup: a wrong password, then the right one", options, async () => {
   assert.equal(await findSetup(device), null); // on a network, as the other tests want it
   await stop();
   await start("--setup");
+  assert.equal((await findSetup(device)).own, "");
+  assert.equal(await device.rename("Stue på hjørnet"), "Stue på hjørnet"); // without a key, as in the form
   const wifi = await findSetup(device);
-  assert.ok(wifi);
+  assert.equal(wifi.own, "Stue på hjørnet");
 
   // Not in the list: a hidden network, a name that is not UTF-8 and one with a line break
   const inRange = ["Home", 'Blåbær & co = "best"', "Guest", "Cafe upstairs 2.4 GHz only 32 b."];

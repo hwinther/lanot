@@ -50,6 +50,8 @@ function control(method) {
   return { ...base, control: "field" };
 }
 
+// `own` is the name that the owner gave the device, "" when there is none, or null when it cannot have one.
+//
 // `wifi` has the addresses for the setup page, or is null. `scan` and `networks` may be missing in it. With `setupPage` that
 // page has the form, so the node of the network does not.
 //
@@ -91,9 +93,11 @@ export function buildModel(schema, { setupPage = false } = {}) {
       setupOpen,
     };
   });
+  const has = (command) => Array.isArray(schema.commands) && schema.commands.some((c) => c.command === command);
   // Older firmware restarts without a signature, but the page has never had a button for it
-  const signs = Array.isArray(schema.commands) && schema.commands.some((c) => c.command === "reset");
-  return { device: String(schema.device), wifi, signs, nodes: nodes.filter((node) => node.controls.length > 0) };
+  const signs = has("reset");
+  const own = has("name") ? String(schema.name ?? "").slice(0, 64) : null;
+  return { device: String(schema.device), own, wifi, signs, nodes: nodes.filter((node) => node.controls.length > 0) };
 }
 
 export function formatValue(value) {
@@ -145,4 +149,11 @@ export function collectArgs(args, texts) {
     if (texts[i] !== "") result[arg.name] = texts[i];
   });
   return result;
+}
+
+// What to call a device, and after that its other names. The name that someone gave it in the hub comes first, then `own`,
+// which it has itself. `kind` is the name of all devices like it.
+export function namesOf({ name, about }, own, kind) {
+  const title = (about?.named && name) || own || name || kind || "Device";
+  return [title, ...new Set([own, kind].filter((other) => other && !title.includes(other)))];
 }

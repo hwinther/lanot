@@ -1,7 +1,7 @@
 // The page of one device.
 import { accessCard } from "./access-card.js";
 import { h, revealable, statusBadge, style } from "./dom.js";
-import { buildModel, collectArgs, formatUptime, formatValue, parseUname } from "./model.js";
+import { buildModel, collectArgs, formatUptime, formatValue, namesOf, parseUname } from "./model.js";
 import { Monitor } from "./monitor.js";
 
 const INPUT = {
@@ -14,13 +14,17 @@ const INPUT = {
 export function deviceView(device, back, openSetup = null) {
   let views = new Map(); // url -> function(value, error)
   const badge = statusBadge();
-  const title = h("h1", { class: "text-2xl font-semibold wrap-anywhere", tabindex: "-1" }, device.name || "Device");
+  const title = h("h1", { class: "text-2xl font-semibold wrap-anywhere", tabindex: "-1" });
   const identity = h("p", { class: "text-sm wrap-anywhere" });
   const facts = h("p", { class: style.muted });
   const problem = h("div", { role: "alert" });
   const setup = h("div");
   const nodes = h("fieldset", { class: "grid min-w-0 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3" });
   const pause = h("button", { type: "button", class: style.plain, onclick: togglePause }, "Pause updates");
+  const naming = nameForm(device, (name) => {
+    own = name;
+    identify();
+  });
   const element = h(
     "main",
     {},
@@ -28,8 +32,9 @@ export function deviceView(device, back, openSetup = null) {
       "header",
       { class: "flex flex-wrap items-end justify-between gap-4 py-6" },
       h("div", { class: "min-w-0 space-y-1" }, back, title, identity, badge.element, facts),
-      pause,
+      h("div", { class: "flex flex-wrap gap-2" }, naming.button, pause),
     ),
+    naming.form,
     problem,
     setup,
     nodes,
@@ -37,11 +42,15 @@ export function deviceView(device, back, openSetup = null) {
 
   // Several devices can have the same name, so the page and its tab also tell the chip and the board. A hub knows them
   // before the device has answered.
+  let own = device.about?.ownName;
+  let kind = device.about?.device;
   let about = { chip: device.about?.chip, board: device.about?.board };
   function identify() {
     const { chip, board, version } = about;
     const join = (...parts) => parts.filter(Boolean).join(" · ");
-    identity.textContent = join(chip, board, version, !device.viaHub && location.host);
+    const [name, ...others] = namesOf(device, own, kind);
+    if (title.textContent !== name) title.textContent = name;
+    identity.textContent = join(...others, chip, board, version, !device.viaHub && location.host);
     document.title = join(title.textContent, chip, board);
   }
   identify();
@@ -58,14 +67,16 @@ export function deviceView(device, back, openSetup = null) {
       },
       schema(schema) {
         const model = buildModel(schema, { setupPage: openSetup !== null });
-        if (!device.name) title.textContent = model.device.slice(0, 64);
+        kind = model.device.slice(0, 64);
+        own = model.own;
+        naming.set(own);
         identify();
         views = new Map();
         nodes.replaceChildren(...model.nodes.map((node) => nodeCard(node, monitor, views)));
         if (model.signs) nodes.append(accessCard(device, monitor));
         setup.replaceChildren();
         if (openSetup && model.wifi) {
-          const notice = setupNotice(() => openSetup(model.wifi));
+          const notice = setupNotice(() => openSetup({ ...model.wifi, own }));
           watch(views, model.wifi.setup_open, (open) => {
             if (open !== true) notice.remove();
             else if (!notice.isConnected) setup.append(notice);
@@ -118,6 +129,60 @@ export function deviceView(device, back, openSetup = null) {
     close() {
       document.removeEventListener("visibilitychange", onVisible);
       monitor.stop();
+    },
+  };
+}
+
+// "Rename", and what it opens. `done(name)` gets the new name.
+function nameForm(device, done) {
+  let own = "";
+  const note = h("p", { role: "alert", class: `${style.note.error} empty:hidden` });
+  const input = h("input", { class: style.input, maxlength: "48", autocomplete: "off" });
+  const toggle = () => {
+    form.hidden = !form.hidden;
+    button.setAttribute("aria-expanded", !form.hidden);
+    note.textContent = "";
+    input.value = own;
+    (form.hidden ? button : input).focus();
+  };
+  const button = h(
+    "button",
+    { type: "button", class: style.plain, hidden: true, "aria-expanded": "false", onclick: toggle },
+    "Rename",
+  );
+  const form = h(
+    "form",
+    {
+      class: `${style.card} mb-4 space-y-3 p-4`,
+      hidden: true,
+      async onsubmit(event) {
+        event.preventDefault();
+        note.textContent = "";
+        try {
+          own = await device.rename(input.value);
+          done(own);
+          toggle();
+        } catch (error) {
+          note.textContent = error.message;
+        }
+      },
+    },
+    h(
+      "label",
+      { class: "block text-sm" },
+      h("span", { class: "mb-1 block font-medium" }, "Name of this device, empty for none"),
+      input,
+    ),
+    h("button", { class: style.primary }, "Save name"),
+    note,
+  );
+  return {
+    button,
+    form,
+    // null when the device cannot have a name
+    set(name) {
+      own = name ?? "";
+      button.hidden = name === null;
     },
   };
 }

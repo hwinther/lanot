@@ -23,6 +23,8 @@ type device struct {
 	Address string `json:"address"`
 	// Source tells how the hub knows the device: "config" or "discovered".
 	Source string `json:"-"`
+	// named tells that a person chose Name. If not, the name that the device has itself is better.
+	named bool
 
 	// What discovery has seen, if the device is from there.
 	seen     identity
