@@ -65,7 +65,7 @@ goes before the one in the configuration and stays through updates and `forget`:
 - Not while an update runs. With NVS erased the address is gone too; on the ESP32 chips that includes writing the merged file over USB.
 
 One setting, and not a way to change any option: `url` is the only one that has to be private and different from the others in an image for
-everybody. An override of any option would need room for its text, of which an ESP8266 has 11 bytes left, and could turn on `allow_unsigned`
+everybody. An override of any option would need room for its text, of which an ESP8266 has 35 bytes left, and could turn on `allow_unsigned`
 or move a pin.
 
 | Method | Key | Answer |
