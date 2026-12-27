@@ -54,11 +54,12 @@ def tftpd(timeout=None):
                 # make it an explicit path in case current working dir is not / (that used to be the assumption)
                 name = b'/' + name
             logging.info('Writing to file: %s len: %d' % (repr(name), len(content)))
-            f = open(name, 'w')
+            f = open(name, 'wb')
             f.write(content)
             f.close()
-        if data.find(b'quit') != -1:
+        elif data.find(b'quit') != -1:
             logging.notice('tftpd ending listener loop')
+            client.close()
             break
         client.close()
         del client

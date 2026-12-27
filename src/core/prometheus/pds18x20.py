@@ -39,13 +39,18 @@ class Ds18x20(prometheus.Prometheus):
 
     @prometheus.Registry.register('Ds18x20', 'v', str)
     def value(self, **kwargs):
-        self.ds.convert_temp()
+        try:
+            self.ds.convert_temp()
+        except onewire.OneWireError:
+            # nothing on the bus answered
+            return 'timeout'
         time.sleep_ms(750)
         temps = list()
         for rom in self.roms:
             try:
                 temps.append(self.ds.read_temp(rom))
-            except onewire.OneWireError:
+            except Exception:
+                # OneWireError, or the plain Exception that ds18x20 raises for a CRC error
                 pass
         lt = len(temps)
         if lt == 0:

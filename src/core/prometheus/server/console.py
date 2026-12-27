@@ -29,7 +29,7 @@ class Console(prometheus.server.Server):
         for pair in self.poll_compat.poll(0):
             if prometheus.pollcompat.PollCompat.POLLIN & pair[1]:
                 command = sys.stdin.readline()
-                if command[-1] == '\n':
+                if command[-1:] == '\n':
                     command = command[:-1]
                 self.handle_data(command, None)
 

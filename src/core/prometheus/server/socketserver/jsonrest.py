@@ -74,11 +74,11 @@ class JsonRestServer(socketserver.SocketServer):
             sock.settimeout(self.settimeout)
         except prometheus.psocket.socket_error as exception:
             if prometheus.is_micro:
-                if exception.args[0] != 11 and exception.args[0] != 110 and exception.args[0] != 23:
+                if exception.args[0] not in prometheus.psocket.accept_errors:
                     logging.error(exception)
                     raise
             else:
-                if exception.errno != 11 and exception.errno != 110 and exception.errno != 10035:
+                if exception.errno not in prometheus.psocket.accept_errors:
                     logging.error(exception)
                     raise
 
@@ -88,6 +88,9 @@ class JsonRestServer(socketserver.SocketServer):
             # data = None
             view = self.memoryview  # temporary replacement
             received_bytes = 0
+            # received_bytes cant be trusted (see below), so make sure that nothing is left of the previous request
+            for i in range(self.recv_size):
+                view[i] = 0
             try:
                 # data = sock.recv(self.recv_size)
                 received_bytes = sock.readinto(self.memoryview)
@@ -100,13 +103,18 @@ class JsonRestServer(socketserver.SocketServer):
                 #  whereas cPython will not..
                 # print(exception)
                 if prometheus.is_micro:
-                    if exception.args[0] != 11 and exception.args[0] != 110 and exception.args[0] != 23:
+                    if not isinstance(exception, OSError):
+                        # socket_error is Exception here, this is not about the socket (e.g. MemoryError)
                         logging.error(exception)
                         raise
+                    error = exception.args[0]
                 else:
-                    if exception.errno != 11 and exception.errno != 110 and exception.errno != 10035:
-                        logging.error(exception)
-                        raise
+                    error = exception.errno
+                if error != 11 and error != 110 and error != 23 and error != 10035:
+                    # connection reset or similar, which only concerns this client
+                    logging.warn('could not receive request: %s' % exception)
+                    sock.close()
+                    return
 
             # print('parsing:')
             # print(received_bytes)
@@ -124,12 +132,12 @@ class JsonRestServer(socketserver.SocketServer):
             start = 0
             current = 0
             for byte in view:
+                if (type(byte) is int and byte == 0) or (type(byte) is bytes and byte == b'\x00'):
+                    # EOS
+                    break
                 if (type(byte) is int and byte != 10) or (type(byte) is bytes and byte != b'\n'):
                     current += 1
                     continue
-                if (type(byte) is int and byte == 0) or (type(byte) is bytes and byte == 'b\x00'):
-                    # EOS
-                    break
 
                 # if prometheus.is_micro:
                 #     line = bytes(view[start:current+1])
@@ -159,9 +167,6 @@ class JsonRestServer(socketserver.SocketServer):
                         else:
                             path = line[5:line_counter].tobytes()
                         break
-                    if (type(byte) is int and byte == 0) or (type(byte) is bytes and byte == 'b\x00'):
-                        # EOS
-                        break
                     line_counter += 1
 
                 # failed to parse path
@@ -173,7 +178,11 @@ class JsonRestServer(socketserver.SocketServer):
                 query = dict()
                 if path.find(b'?') != -1:
                     path, querystr = path.split(b'?', 1)
-                    query = prometheus.parse_args(querystr)
+                    try:
+                        query = prometheus.parse_args(querystr)
+                    except UnicodeError:
+                        logging.error('invalid args: %s' % repr(querystr))
+                        break
 
                 logging.notice('get: %s (%s)' % (path, query))
 
@@ -183,7 +192,7 @@ class JsonRestServer(socketserver.SocketServer):
 
             if not found:
                 logging.warn('Returning 404')
-                sock.send(b'HTTP/1.1 404 Not found\r\n')
+                self.send(sock, b'HTTP/1.1 404 Not found\r\nContent-Length: 0\r\n\r\n')
 
             sock.close()
 
@@ -259,7 +268,7 @@ class JsonRestServer(socketserver.SocketServer):
                 msg = '%s(%s)' % (callback, msg)
 
             # convert to bytes
-            msg = msg.encode('ascii')
+            msg = msg.encode('utf-8')
             if True:  # prometheus.server.debug:
                 logging.notice('returning %s to %s' % (msg, repr(source)))
             else:
@@ -275,4 +284,11 @@ class JsonRestServer(socketserver.SocketServer):
         response = response + msg
         # logging.notice(repr(response))
 
-        source.send(response)
+        self.send(source, response)
+
+    def send(self, sock, data):
+        try:
+            sock.send(data)
+        except OSError as exception:
+            # the client is gone
+            logging.warn('could not reply: %s' % exception)

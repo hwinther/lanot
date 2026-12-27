@@ -56,7 +56,12 @@ Convert to JSON format
         :return: JSON as string
         """
         import json
-        return json.dumps({'node': self.node, 'sensor': self.sensor, 'value': self.value, 'timestamp': self.timestamp})
+        data = {'node': self.node, 'sensor': self.sensor, 'value': self.value, 'timestamp': self.timestamp}
+        for key in data:
+            if isinstance(data[key], bytes):
+                # json cant serialize the bytes that from_packet returns
+                data[key] = data[key].decode('utf-8')
+        return json.dumps(data)
 
     @staticmethod
     def from_json(data):
@@ -161,7 +166,7 @@ Append packet to file
         import datetime
         date_time = datetime.datetime.now()
         filename = '%s.json' % date_time.strftime('%Y.%m.%d')
-        folder = packet.node
+        folder = packet.node.decode('utf-8')
         if not os.path.exists('data'):
             os.mkdir('data')
         folder = os.path.join('data', folder)
@@ -170,7 +175,7 @@ Append packet to file
         filepath = os.path.join(folder, filename)
         prometheus.logging.info('writing to %s' % filepath)
         with open(filepath, 'a') as file_descriptor:
-            file_descriptor.write(packet.to_json() + b'\r\n')
+            file_descriptor.write(packet.to_json() + '\r\n')
 
 
 def client(host, port, *nodedatas):

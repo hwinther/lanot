@@ -84,11 +84,14 @@ class UdpPollSocketServer(socketserver.SocketServer):
             if command is None:
                 # logging.notice('Breaking command loop')
                 break
-            if type(command.packet) is bytes:
-                command.packet = command.packet.decode('ascii')
             if prometheus.server.debug:
                 logging.debug('Calling handle data')
-            self.handle_data(command.packet, addr)
+            try:
+                args = prometheus.parse_args(command.args)
+            except UnicodeError:
+                logging.error('invalid args: %s' % repr(command.args))
+                continue
+            self.handle_data(command.packet, addr, context=args)
 
         gc.collect()
 
@@ -107,12 +110,17 @@ class UdpPollSocketServer(socketserver.SocketServer):
         socketserver.SocketServer.reply(self, return_value, **kwargs)
 
         if type(return_value) is str:
-            return_value = return_value.encode('ascii')
+            return_value = return_value.encode('utf-8')
         elif type(return_value) is bytes:
             pass
         else:
-            return_value = b'%s' % return_value
+            # convert to string first, then bytes
+            return_value = b'%s' % str(return_value).encode('utf-8')
         logging.notice('Returning %s to %s' % (return_value, repr(source)))
-        self.socket.sendto(b'%s%s%s' % (return_value, self.end_chars.encode('ascii'),
-                                        self.split_chars.encode('ascii')), source)
+        try:
+            self.socket.sendto(b'%s%s%s' % (return_value, self.end_chars.encode('ascii'),
+                                            self.split_chars.encode('ascii')), source)
+        except OSError as exception:
+            # e.g. no route to host while the wifi connection is down
+            logging.warn('could not reply: %s' % exception)
         gc.collect()
