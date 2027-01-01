@@ -53,7 +53,7 @@ jobs:
       attestations: write
       security-events: write
       pull-requests: write # the reusable workflow asks for it, for its comment on pull requests
-    uses: hwinther/reusable-workflows/.github/workflows/docker-container.yml@a06a4e2c50c67c1c7e8cef8985971b07d5b3479e # v2.54.0
+    uses: hwinther/reusable-workflows/.github/workflows/docker-container.yml@a7852dbd317783ddc1aa1e2e9badfecb0111fecc # v2.55.1
     with:
       container_registry: ghcr.io
       container_image_name_postfix: hub
@@ -94,7 +94,7 @@ jobs:
 
       - name: Render, validate, push and sign
         id: push
-        uses: hwinther/reusable-workflows/.github/actions/manifests@a06a4e2c50c67c1c7e8cef8985971b07d5b3479e # v2.54.0
+        uses: hwinther/reusable-workflows/.github/actions/manifests@a7852dbd317783ddc1aa1e2e9badfecb0111fecc # v2.55.1
         with:
           mode: push
           artifact: ghcr.io/hwinther/lanot/manifests

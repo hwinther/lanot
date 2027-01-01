@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
 
       - name: Render, validate and report
-        uses: hwinther/reusable-workflows/.github/actions/manifests@a06a4e2c50c67c1c7e8cef8985971b07d5b3479e # v2.54.0
+        uses: hwinther/reusable-workflows/.github/actions/manifests@a7852dbd317783ddc1aa1e2e9badfecb0111fecc # v2.55.1
         with:
           mode: diff
           renders_file: .github/manifest-renders.txt
